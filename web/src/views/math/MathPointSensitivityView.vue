@@ -1,0 +1,563 @@
+<!-- 这个文件用于渲染数学知识点敏感度测试页，并管理单卡训练工作区。 -->
+<template>
+  <section class="math-point-sensitivity-page">
+    <div v-if="isWorkspace" class="toolbar-actions">
+      <n-tag size="small" type="default">{{ stageLabel }}</n-tag>
+      <n-button
+        v-if="pointSensitivityStore.status === 'error'"
+        secondary
+        :disabled="retrying"
+        :loading="retrying"
+        @click="handleRetry"
+      >
+        重新生成
+      </n-button>
+      <n-button secondary @click="handleClear">
+        清空结果
+      </n-button>
+    </div>
+
+    <section v-if="!isWorkspace" class="panel control-panel">
+      <header class="panel-header">选择内容</header>
+
+      <p class="panel-description">
+        先选一组知识点来源，再开始生成联想型问答卡片。
+      </p>
+
+      <n-radio-group v-model:value="preset" class="preset-group">
+        <div class="preset-grid">
+          <n-radio-button
+            v-for="option in presetOptions"
+            :key="option.value"
+            :value="option.value"
+          >
+            {{ option.label }}
+          </n-radio-button>
+        </div>
+      </n-radio-group>
+
+      <div class="control-actions">
+        <n-button type="primary" size="large" @click="handleGenerate">
+          开始生成
+        </n-button>
+      </div>
+    </section>
+
+    <section v-else class="panel workspace-panel">
+      <n-alert v-if="pointSensitivityStore.errorMessage" type="error" :show-icon="false" class="top-alert">
+        {{ pointSensitivityStore.errorMessage }}
+      </n-alert>
+
+      <div class="workspace-meta">
+        <div>
+          <h3 class="workspace-title">知识点敏感度测试</h3>
+          <p class="workspace-summary">
+            {{ presetSummary }} · 已生成 {{ pointSensitivityStore.generatedCount }} 张 · 跳过 {{ pointSensitivityStore.skippedCount }} 条
+            <template v-if="pointSensitivityStore.totalPlanned > 0">
+              · 计划处理 {{ pointSensitivityStore.totalPlanned }} 条知识点
+            </template>
+          </p>
+        </div>
+      </div>
+
+      <div v-if="pointSensitivityStore.status === 'generating'" class="streaming-banner">
+        <n-spin size="small" />
+        <span>{{ stageBanner }}</span>
+      </div>
+
+      <template v-if="currentCard">
+        <article class="card-shell">
+          <div class="card-shell__head">
+            <div class="card-head-main">
+              <div class="card-index">第 {{ pointSensitivityStore.currentIndex + 1 }} / {{ pointSensitivityStore.generatedCount }} 张</div>
+              <h4 class="card-title">看到这些条件，你应该立刻想到什么？</h4>
+              <n-button
+                v-if="showSourceButton"
+                secondary
+                size="small"
+                class="source-button"
+                @click="openSourceModal"
+              >
+                来源知识点
+              </n-button>
+            </div>
+            <div class="tag-list">
+              <n-tag v-for="tagName in currentCard.tagNames" :key="tagName" size="small" round>{{ tagName }}</n-tag>
+            </div>
+          </div>
+
+          <section class="qa-panel">
+            <div class="qa-block">
+              <div class="qa-label">提问</div>
+              <div class="qa-content">
+                <app-markdown-renderer :content="currentCard.question" />
+              </div>
+            </div>
+
+            <div class="qa-block qa-block--answer">
+              <div class="qa-label-row">
+                <div class="qa-label">答案</div>
+                <n-button secondary size="small" @click="toggleAnswer">
+                  {{ pointSensitivityStore.showAnswer ? '隐藏答案' : '查看答案' }}
+                </n-button>
+              </div>
+              <div v-if="pointSensitivityStore.showAnswer" class="qa-content">
+                <app-markdown-renderer :content="currentCard.answer" />
+              </div>
+              <div v-else class="answer-placeholder">
+                先自己回忆，再点击查看答案。
+              </div>
+            </div>
+          </section>
+        </article>
+
+        <section class="action-bar">
+          <n-button secondary :disabled="!canGoPrevious" @click="handlePrevious">
+            上一张
+          </n-button>
+          <n-button secondary :disabled="!canTriggerNext" @click="handleNext">
+            下一张
+          </n-button>
+        </section>
+      </template>
+
+      <n-empty
+        v-else
+        :description="pointSensitivityStore.status === 'generating' ? '正在生成第一张卡片...' : '当前没有可用卡片，请重新生成。'"
+      />
+    </section>
+
+    <n-modal v-model:show="showSourceModal" preset="card" class="source-modal" :bordered="false">
+      <div v-if="currentCard" class="source-modal-body">
+        <h3 class="source-modal-title">来源知识点</h3>
+        <div class="source-modal-content">
+          <app-markdown-renderer :content="currentCard.pointContentMd" />
+        </div>
+      </div>
+    </n-modal>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { NAlert, NButton, NEmpty, NModal, NRadioButton, NRadioGroup, NSpin, NTag, useMessage } from 'naive-ui'
+
+import AppMarkdownRenderer from '../../components/AppMarkdownRenderer.vue'
+import { type MathPointSensitivityPreset } from '../../app/api/math'
+import { useMathPointSensitivityStore } from '../../app/store/math-point-sensitivity'
+
+const message = useMessage()
+const pointSensitivityStore = useMathPointSensitivityStore()
+const retrying = ref(false)
+const preset = ref<MathPointSensitivityPreset>('yesterday')
+const showSourceModal = ref(false)
+const sourceUnlockedCardIds = ref<string[]>([])
+
+const presetOptions: Array<{
+  value: MathPointSensitivityPreset
+  label: string
+}> = [
+  {
+    value: 'yesterday',
+    label: '昨日知识点',
+  },
+  {
+    value: 'latest-10',
+    label: '最近10条知识点',
+  },
+  {
+    value: 'random-3',
+    label: '随机3条',
+  },
+  {
+    value: 'recent-3d-random-10',
+    label: '最近3天随机10条',
+  },
+  {
+    value: 'recent-7d-random-15',
+    label: '最近7天随机15条',
+  },
+  {
+    value: 'today',
+    label: '今日知识点',
+  },
+]
+
+const isWorkspace = computed(() => pointSensitivityStore.viewMode === 'workspace')
+const currentCard = computed(() => pointSensitivityStore.cards[pointSensitivityStore.currentIndex] ?? null)
+const hasAnyCard = computed(() => pointSensitivityStore.cards.length > 0)
+const canGoPrevious = computed(() => pointSensitivityStore.currentIndex > 0)
+const canGoNext = computed(() => pointSensitivityStore.currentIndex < pointSensitivityStore.cards.length - 1)
+const canTriggerNext = computed(() => hasAnyCard.value && (canGoNext.value || pointSensitivityStore.status === 'generating'))
+const showSourceButton = computed(() => (
+  !!currentCard.value && sourceUnlockedCardIds.value.includes(currentCard.value.id)
+))
+const presetLabelMap: Record<MathPointSensitivityPreset, string> = {
+  yesterday: '昨日知识点',
+  'latest-10': '最近10条知识点',
+  'random-3': '随机3条',
+  'recent-3d-random-10': '最近3天随机10条',
+  'recent-7d-random-15': '最近7天随机15条',
+  today: '今日知识点',
+}
+
+const presetSummary = computed(() => presetLabelMap[pointSensitivityStore.preset])
+const stageLabel = computed(() => {
+  if (pointSensitivityStore.status === 'error') {
+    return '生成失败'
+  }
+
+  if (pointSensitivityStore.status === 'ready') {
+    return '训练就绪'
+  }
+
+  if (pointSensitivityStore.status === 'generating') {
+    return '生成中'
+  }
+
+  return '等待开始'
+})
+const stageBanner = computed(() => {
+  if (pointSensitivityStore.generatedCount === 0) {
+    return '正在生成第一张卡片...'
+  }
+
+  return '后续卡片继续生成中，可先开始训练。'
+})
+
+onMounted(() => {
+  pointSensitivityStore.restorePersistedState()
+  preset.value = pointSensitivityStore.hydrateForm().preset
+
+  if (pointSensitivityStore.viewMode === 'workspace' && pointSensitivityStore.status === 'generating') {
+    void pointSensitivityStore.ensureGenerationRunning()
+  }
+})
+
+function handleGenerate() {
+  pointSensitivityStore.startGenerationSession({
+    preset: preset.value,
+  })
+
+  void pointSensitivityStore.ensureGenerationRunning()
+}
+
+async function handleRetry() {
+  retrying.value = true
+
+  try {
+    await pointSensitivityStore.retryGeneration()
+  } finally {
+    retrying.value = false
+  }
+}
+
+function handleClear() {
+  showSourceModal.value = false
+  sourceUnlockedCardIds.value = []
+  pointSensitivityStore.clearWorkflow()
+}
+
+function toggleAnswer() {
+  if (!pointSensitivityStore.showAnswer && currentCard.value) {
+    unlockSourceButton(currentCard.value.id)
+  }
+
+  pointSensitivityStore.setShowAnswer(!pointSensitivityStore.showAnswer)
+}
+
+function handlePrevious() {
+  showSourceModal.value = false
+  pointSensitivityStore.goToPreviousCard()
+}
+
+function handleNext() {
+  if (pointSensitivityStore.goToNextCard()) {
+    showSourceModal.value = false
+    return
+  }
+
+  if (pointSensitivityStore.status === 'generating') {
+    message.info('下一张还在生成中。')
+    return
+  }
+
+  message.info('已经是最后一张。')
+}
+
+function unlockSourceButton(cardId: string) {
+  if (sourceUnlockedCardIds.value.includes(cardId)) {
+    return
+  }
+
+  sourceUnlockedCardIds.value = [...sourceUnlockedCardIds.value, cardId]
+}
+
+function openSourceModal() {
+  if (!currentCard.value) {
+    return
+  }
+
+  showSourceModal.value = true
+}
+</script>
+
+<style scoped>
+.math-point-sensitivity-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.panel {
+  padding: 24px;
+  border: 1px solid var(--upan-panel-border);
+  border-radius: 20px;
+  background: var(--upan-panel-bg);
+  box-shadow: var(--upan-panel-shadow);
+}
+
+.panel-header {
+  margin-bottom: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.control-panel {
+  max-width: 820px;
+}
+
+.panel-description {
+  margin: 0 0 18px;
+  color: var(--upan-soft-text);
+  line-height: 1.7;
+}
+
+.preset-group {
+  display: block;
+  width: 100%;
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.preset-grid :deep(.n-radio-button) {
+  width: 100%;
+}
+
+.preset-grid :deep(.n-radio-button__state-border),
+.preset-grid :deep(.n-radio-button__button) {
+  width: 100%;
+}
+
+.preset-grid :deep(.n-radio-button__button) {
+  justify-content: center;
+  min-height: 46px;
+}
+
+.control-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+
+.workspace-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.top-alert {
+  margin-bottom: 2px;
+}
+
+.workspace-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.workspace-summary {
+  margin: 10px 0 0;
+  color: var(--upan-soft-text);
+}
+
+.streaming-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--upan-surface-border);
+  border-radius: 14px;
+  background: var(--upan-surface-bg);
+  color: var(--upan-muted-text);
+}
+
+.card-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.card-shell__head {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.card-head-main {
+  position: relative;
+  min-width: 0;
+  padding-right: 110px;
+}
+
+.card-index {
+  font-size: 12px;
+  color: var(--upan-soft-text);
+}
+
+.card-title {
+  margin: 8px 0 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.source-button {
+  position: absolute;
+  top: 20px;
+  right: 0;
+}
+
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.qa-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.qa-block {
+  padding: 18px;
+  border: 1px solid var(--upan-surface-border);
+  border-radius: 18px;
+  background: var(--upan-surface-bg);
+}
+
+.qa-block--answer {
+  background: var(--upan-panel-bg);
+}
+
+.qa-label,
+.qa-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--upan-strong-text);
+}
+
+.qa-content {
+  line-height: 1.8;
+}
+
+.answer-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  border: 1px dashed var(--upan-panel-border);
+  border-radius: 16px;
+  color: var(--upan-soft-text);
+  background: var(--upan-surface-bg);
+}
+
+.action-bar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.source-modal {
+  width: min(720px, calc(100vw - 32px));
+}
+
+.source-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.source-modal-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.source-modal-content {
+  max-height: min(60vh, 560px);
+  overflow: auto;
+  padding: 18px;
+  border: 1px solid var(--upan-surface-border);
+  border-radius: 16px;
+  background: var(--upan-surface-bg);
+  line-height: 1.8;
+}
+
+@media (max-width: 960px) {
+  .panel {
+    padding: 20px;
+  }
+
+  .preset-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .toolbar-actions,
+  .action-bar,
+  .card-shell__head {
+    flex-wrap: wrap;
+  }
+
+  .card-head-main {
+    width: 100%;
+    padding-right: 0;
+  }
+
+  .source-button {
+    position: static;
+    margin-top: 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  .preset-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .control-actions {
+    justify-content: stretch;
+  }
+
+  .control-actions :deep(.n-button) {
+    width: 100%;
+  }
+}
+</style>

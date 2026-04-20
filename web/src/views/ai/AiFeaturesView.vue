@@ -1,0 +1,749 @@
+<!-- 这个文件用于渲染带模块分类和筛选的 AI 功能绑定页。 -->
+<template>
+  <section class="ai-page">
+    <div class="page-toolbar">
+      <div class="toolbar-copy">
+        <h2 class="section-title">功能绑定</h2>
+        <p class="section-description">
+          先按模块筛选 AI 功能，再在当前模块里完成模板和模型绑定。展示层分类，不改后端绑定结构。
+        </p>
+      </div>
+
+      <div class="toolbar-summary">
+        <n-tag size="small" round>{{ features.length }} 个功能</n-tag>
+        <n-tag size="small" type="success" round>{{ boundFeatureCount }} 个已绑定</n-tag>
+      </div>
+    </div>
+
+    <section class="panel module-strip-panel">
+      <header class="panel-header">
+        <span>模块分类</span>
+      </header>
+
+      <div class="module-strip-body">
+        <n-tabs
+          type="segment"
+          :value="activeModuleKey"
+          animated
+          @update:value="handleModuleChange"
+        >
+          <n-tab-pane
+            v-for="item in moduleTabOptions"
+            :key="item.key"
+            :name="item.key"
+            :tab="item.label"
+          />
+        </n-tabs>
+      </div>
+    </section>
+
+    <section class="panel content-panel">
+        <header class="panel-header panel-header-with-filters">
+          <span>功能列表</span>
+
+          <div class="filter-bar">
+            <n-input
+              :value="keyword"
+              clearable
+              placeholder="搜索功能名、说明或 key"
+              @update:value="handleKeywordChange"
+            />
+
+            <n-select
+              :value="statusFilter"
+              :options="statusOptions"
+              class="status-select"
+              @update:value="handleStatusChange"
+            />
+          </div>
+        </header>
+
+        <div v-if="loading" class="loading-state">
+          <n-spin size="small" />
+        </div>
+
+        <n-alert v-else-if="errorMessage" type="error" :show-icon="false" class="top-alert">
+          {{ errorMessage }}
+        </n-alert>
+
+        <div v-else-if="filteredSections.length === 0" class="empty-state">
+          <n-empty description="当前筛选条件下没有功能" />
+        </div>
+
+        <div v-else class="section-list">
+          <section
+            v-for="section in filteredSections"
+            :key="section.key"
+            class="feature-section"
+          >
+            <div class="feature-section-header">
+              <div>
+                <h3 class="feature-section-title">{{ section.label }}</h3>
+                <p class="feature-section-description">{{ section.description }}</p>
+              </div>
+
+              <n-tag size="small" round>{{ section.items.length }} 个功能</n-tag>
+            </div>
+
+            <div class="feature-list">
+              <article v-for="feature in section.items" :key="feature.key" class="feature-item">
+                <div class="feature-main">
+                  <div class="feature-copy">
+                    <h4 class="feature-name">{{ feature.name }}</h4>
+                    <p class="feature-description">{{ feature.description }}</p>
+                  </div>
+
+                  <div class="feature-status">
+                    <n-tag v-if="isFeatureDirty(feature)" size="small" type="warning" ghost>
+                      未保存
+                    </n-tag>
+                    <n-tag size="small" :type="feature.binding ? 'success' : 'default'">
+                      {{ feature.binding ? '已绑定' : '未绑定' }}
+                    </n-tag>
+                  </div>
+                </div>
+
+                <div class="feature-form">
+                  <div class="field">
+                    <label class="field-label">模板</label>
+                    <n-select
+                      :value="drafts[feature.key]?.templateId ?? null"
+                      :options="templateOptions"
+                      placeholder="选择模板"
+                      @update:value="handleTemplateChange(feature.key, $event)"
+                    />
+                  </div>
+
+                  <div class="field">
+                    <label class="field-label">模型</label>
+                    <n-select
+                      :value="drafts[feature.key]?.model ?? null"
+                      :options="getModelOptions(drafts[feature.key]?.templateId ?? '')"
+                      :disabled="!drafts[feature.key]?.templateId"
+                      placeholder="先选择模板"
+                      @update:value="handleModelChange(feature.key, $event)"
+                    />
+                  </div>
+
+                  <div class="field">
+                    <label class="field-label">温度</label>
+                    <n-input-number
+                      :value="drafts[feature.key]?.temperature ?? null"
+                      :min="0"
+                      :max="2"
+                      :step="0.1"
+                      class="short-number-input"
+                      placeholder="默认 0.7"
+                      @update:value="handleTemperatureChange(feature.key, $event)"
+                    />
+                  </div>
+
+                  <div class="field">
+                    <label class="field-label">超时时间（秒）</label>
+                    <n-input-number
+                      :value="drafts[feature.key]?.timeoutSeconds ?? null"
+                      :min="1"
+                      :step="1"
+                      class="short-number-input"
+                      placeholder="默认 30"
+                      @update:value="handleTimeoutChange(feature.key, $event)"
+                    />
+                  </div>
+
+                  <div class="field action-field">
+                    <label class="field-label">操作</label>
+                    <n-button
+                      type="primary"
+                      :loading="savingFeatureKey === feature.key"
+                      @click="handleSave(feature.key)"
+                    >
+                      保存绑定
+                    </n-button>
+                  </div>
+                </div>
+
+                <n-text v-if="feature.binding" depth="3" class="binding-text">
+                  当前绑定：{{ getTemplateName(feature.binding.templateId) }} / {{ feature.binding.model }} /
+                  temp {{ feature.binding.temperature }} / {{ Math.floor(feature.binding.timeoutMs / 1000) }} 秒
+                </n-text>
+              </article>
+            </div>
+          </section>
+        </div>
+    </section>
+</section>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import {
+  NAlert,
+  NButton,
+  NEmpty,
+  NInput,
+  NInputNumber,
+  NSelect,
+  NSpin,
+  NTabPane,
+  NTabs,
+  NTag,
+  NText,
+  useMessage,
+} from 'naive-ui'
+
+import {
+  fetchAiFeatures,
+  saveAiFeatureBinding,
+  type AiFeatureItem,
+} from '../../app/api/ai'
+import { getErrorMessage } from '../../app/utils/error'
+
+type TemplateOption = {
+  id: string
+  name: string
+  models: Array<{ id: string; supportsStructuredOutputs: boolean; supportsVision: boolean }>
+  defaultModel: string
+}
+
+type ModuleKey = 'all' | 'english' | 'math' | 'uagent' | 'cs408' | 'politics' | 'demo' | 'other'
+type FeatureStatusFilter = 'all' | 'bound' | 'unbound'
+
+type ModuleMeta = {
+  key: Exclude<ModuleKey, 'all'>
+  label: string
+  description: string
+}
+
+type FeatureSection = {
+  key: Exclude<ModuleKey, 'all'>
+  label: string
+  description: string
+  items: AiFeatureItem[]
+}
+
+const moduleMetaMap: Record<Exclude<ModuleKey, 'all'>, ModuleMeta> = {
+  english: {
+    key: 'english',
+    label: '英语',
+    description: '英语相关的 AI 功能，比如文章生成、背诵例句。',
+  },
+  math: {
+    key: 'math',
+    label: '数学',
+    description: '数学相关的 AI 功能，比如标签推荐、题目生成。',
+  },
+  uagent: {
+    key: 'uagent',
+    label: 'UAgent',
+    description: 'UAgent 沉浸式工作台使用的主 Agent 能力与后续工具链绑定。',
+  },
+  cs408: {
+    key: 'cs408',
+    label: '408',
+    description: '408 学科相关的 AI 功能。',
+  },
+  politics: {
+    key: 'politics',
+    label: '政治',
+    description: '政治学科相关的 AI 功能。',
+  },
+  demo: {
+    key: 'demo',
+    label: '通用',
+    description: '不归属于某个学科的通用 AI 功能。',
+  },
+  other: {
+    key: 'other',
+    label: '其他',
+    description: '暂时无法识别模块前缀的功能。',
+  },
+}
+
+const statusOptions = [
+  { label: '全部状态', value: 'all' },
+  { label: '只看已绑定', value: 'bound' },
+  { label: '只看未绑定', value: 'unbound' },
+]
+
+const message = useMessage()
+const features = ref<AiFeatureItem[]>([])
+const templates = ref<TemplateOption[]>([])
+const loading = ref(false)
+const errorMessage = ref('')
+const savingFeatureKey = ref('')
+const activeModuleKey = ref<ModuleKey>('all')
+const keyword = ref('')
+const statusFilter = ref<FeatureStatusFilter>('all')
+const drafts = reactive<
+  Record<string, { templateId: string; model: string; temperature: number | null; timeoutSeconds: number | null }>
+>({})
+
+const templateOptions = computed(() =>
+  templates.value.map((template) => ({
+    label: template.name,
+    value: template.id,
+  })),
+)
+
+const boundFeatureCount = computed(() => features.value.filter((feature) => feature.binding).length)
+
+const moduleCounts = computed(() => {
+  const counts: Record<Exclude<ModuleKey, 'all'>, number> = {
+    english: 0,
+    math: 0,
+    uagent: 0,
+    cs408: 0,
+    politics: 0,
+    demo: 0,
+    other: 0,
+  }
+
+  for (const feature of features.value) {
+    counts[getModuleKeyByFeatureKey(feature.key)] += 1
+  }
+
+  return counts
+})
+
+const moduleTabOptions = computed(() => [
+  { label: `全部功能 (${features.value.length})`, key: 'all' },
+  ...Object.values(moduleMetaMap)
+    .filter((module) => moduleCounts.value[module.key] > 0)
+    .map((module) => ({
+      label: `${module.label} (${moduleCounts.value[module.key]})`,
+      key: module.key,
+    })),
+])
+
+const filteredSections = computed<FeatureSection[]>(() => {
+  const normalizedKeyword = keyword.value.trim().toLowerCase()
+  const matchedItems = features.value.filter((feature) => {
+    const matchesModule =
+      activeModuleKey.value === 'all' || getModuleKeyByFeatureKey(feature.key) === activeModuleKey.value
+    const matchesKeyword =
+      !normalizedKeyword ||
+      feature.name.toLowerCase().includes(normalizedKeyword) ||
+      feature.description.toLowerCase().includes(normalizedKeyword) ||
+      feature.key.toLowerCase().includes(normalizedKeyword)
+    const matchesStatus =
+      statusFilter.value === 'all' ||
+      (statusFilter.value === 'bound' && !!feature.binding) ||
+      (statusFilter.value === 'unbound' && !feature.binding)
+
+    return matchesModule && matchesKeyword && matchesStatus
+  })
+
+  if (activeModuleKey.value !== 'all') {
+    const module = moduleMetaMap[activeModuleKey.value]
+
+    return matchedItems.length
+      ? [
+          {
+            key: module.key,
+            label: module.label,
+            description: module.description,
+            items: matchedItems,
+          },
+        ]
+      : []
+  }
+
+  return Object.values(moduleMetaMap)
+    .map((module) => ({
+      key: module.key,
+      label: module.label,
+      description: module.description,
+      items: matchedItems.filter((feature) => getModuleKeyByFeatureKey(feature.key) === module.key),
+    }))
+    .filter((section) => section.items.length > 0)
+})
+
+onMounted(() => {
+  void loadFeatures()
+})
+
+async function loadFeatures() {
+  loading.value = true
+  errorMessage.value = ''
+
+  try {
+    const data = await fetchAiFeatures()
+    features.value = data.items
+    templates.value = data.templates
+
+    for (const feature of data.items) {
+      drafts[feature.key] = {
+        templateId: feature.binding?.templateId ?? '',
+        model: feature.binding?.model ?? '',
+        temperature: feature.binding?.temperature ?? 0.7,
+        timeoutSeconds: Math.max(1, Math.floor((feature.binding?.timeoutMs ?? 30000) / 1000)),
+      }
+    }
+  } catch (error) {
+    errorMessage.value = getErrorMessage(error, '加载功能绑定失败。')
+  } finally {
+    loading.value = false
+  }
+}
+
+function handleModuleChange(value: string) {
+  activeModuleKey.value = isModuleKey(value) ? value : 'all'
+}
+
+function handleKeywordChange(value: string) {
+  keyword.value = value
+}
+
+function handleStatusChange(value: FeatureStatusFilter) {
+  statusFilter.value = value
+}
+
+function handleTemplateChange(featureKey: string, value: string | null) {
+  const templateId = value ?? ''
+  const template = templates.value.find((item) => item.id === templateId)
+
+  drafts[featureKey] = {
+    templateId,
+    model: template && template.models.some((model) => model.id === (drafts[featureKey]?.model ?? ''))
+      ? drafts[featureKey]!.model
+      : (template?.defaultModel ?? ''),
+    temperature: drafts[featureKey]?.temperature ?? null,
+    timeoutSeconds: drafts[featureKey]?.timeoutSeconds ?? null,
+  }
+}
+
+function handleModelChange(featureKey: string, value: string | null) {
+  drafts[featureKey] = {
+    templateId: drafts[featureKey]?.templateId ?? '',
+    model: value ?? '',
+    temperature: drafts[featureKey]?.temperature ?? null,
+    timeoutSeconds: drafts[featureKey]?.timeoutSeconds ?? null,
+  }
+}
+
+function handleTemperatureChange(featureKey: string, value: number | null) {
+  drafts[featureKey] = {
+    templateId: drafts[featureKey]?.templateId ?? '',
+    model: drafts[featureKey]?.model ?? '',
+    temperature: value,
+    timeoutSeconds: drafts[featureKey]?.timeoutSeconds ?? null,
+  }
+}
+
+function handleTimeoutChange(featureKey: string, value: number | null) {
+  drafts[featureKey] = {
+    templateId: drafts[featureKey]?.templateId ?? '',
+    model: drafts[featureKey]?.model ?? '',
+    temperature: drafts[featureKey]?.temperature ?? null,
+    timeoutSeconds: value,
+  }
+}
+
+function getModelOptions(templateId: string) {
+  const template = templates.value.find((item) => item.id === templateId)
+
+  return (template?.models ?? []).map((model) => ({
+    label: model.id,
+    value: model.id,
+  }))
+}
+
+function getTemplateName(templateId: string) {
+  return templates.value.find((item) => item.id === templateId)?.name ?? '未知模板'
+}
+
+function isFeatureDirty(feature: AiFeatureItem) {
+  const draft = drafts[feature.key]
+
+  if (!draft) {
+    return false
+  }
+
+  const binding = feature.binding
+  const expectedTemplateId = binding?.templateId ?? ''
+  const expectedModel = binding?.model ?? ''
+  const expectedTemperature = binding?.temperature ?? 0.7
+  const expectedTimeoutSeconds = binding ? Math.max(1, Math.floor(binding.timeoutMs / 1000)) : 30
+
+  return (
+    draft.templateId !== expectedTemplateId ||
+    draft.model !== expectedModel ||
+    draft.temperature !== expectedTemperature ||
+    draft.timeoutSeconds !== expectedTimeoutSeconds
+  )
+}
+
+function getModuleKeyByFeatureKey(featureKey: string): Exclude<ModuleKey, 'all'> {
+  const prefix = featureKey.split('.')[0]
+
+  if (prefix === 'english' || prefix === 'math' || prefix === 'uagent' || prefix === 'cs408' || prefix === 'politics' || prefix === 'demo') {
+    return prefix
+  }
+
+  return 'other'
+}
+
+function isModuleKey(value: string): value is ModuleKey {
+  return value === 'all' || value in moduleMetaMap
+}
+
+async function handleSave(featureKey: string) {
+  const draft = drafts[featureKey]
+
+  if (!draft?.templateId || !draft.model) {
+    message.error('请先选择模板和模型。')
+    return
+  }
+
+  if (draft.temperature === null || draft.timeoutSeconds === null) {
+    message.error('请填写完整的温度和超时时间。')
+    return
+  }
+
+  if (draft.temperature < 0 || draft.temperature > 2) {
+    message.error('Temperature 需要在 0 到 2 之间。')
+    return
+  }
+
+  if (draft.timeoutSeconds < 1) {
+    message.error('超时时间至少为 1 秒。')
+    return
+  }
+
+  savingFeatureKey.value = featureKey
+  errorMessage.value = ''
+
+  try {
+    const item = await saveAiFeatureBinding(featureKey, {
+      templateId: draft.templateId,
+      model: draft.model,
+      temperature: draft.temperature,
+      timeoutMs: Math.max(1000, Math.floor(draft.timeoutSeconds * 1000)),
+    })
+    const index = features.value.findIndex((feature) => feature.key === featureKey)
+
+    if (index >= 0) {
+      features.value[index] = item
+    }
+
+    message.success('绑定已保存。')
+  } catch (error) {
+    message.error(getErrorMessage(error, '保存绑定失败。'))
+  } finally {
+    savingFeatureKey.value = ''
+  }
+}
+
+</script>
+
+<style scoped>
+.ai-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.page-toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.toolbar-copy {
+  max-width: 720px;
+}
+
+.toolbar-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.section-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.section-description {
+  margin: 8px 0 0;
+  color: var(--upan-muted-text);
+  line-height: 1.6;
+}
+
+.panel {
+  border: 1px solid var(--upan-panel-border);
+  border-radius: 20px;
+  background: var(--upan-panel-bg);
+  box-shadow: var(--upan-panel-shadow);
+}
+
+.module-strip-body {
+  padding: 12px 22px 18px;
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 22px 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.panel-header-with-filters {
+  align-items: flex-start;
+}
+
+.filter-bar {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) 160px;
+  gap: 12px;
+}
+
+.status-select {
+  min-width: 0;
+}
+
+.loading-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+}
+
+.empty-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+  padding: 24px;
+}
+
+.top-alert {
+  margin: 18px 22px 0;
+}
+
+.section-list {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 18px 22px 22px;
+}
+
+.feature-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.feature-section-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.feature-section-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.feature-section-description {
+  margin: 8px 0 0;
+  color: var(--upan-muted-text);
+  line-height: 1.6;
+}
+
+.feature-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.feature-item {
+  padding: 18px;
+  border: 1px solid var(--upan-surface-border);
+  border-radius: 16px;
+  background: var(--upan-surface-bg);
+}
+
+.feature-main {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.feature-copy {
+  min-width: 0;
+}
+
+.feature-name {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.feature-description {
+  margin: 8px 0 0;
+  color: var(--upan-muted-text);
+  line-height: 1.6;
+}
+
+.feature-form {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.2fr) minmax(220px, 1.2fr) 120px 140px auto;
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.field-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--upan-strong-text);
+}
+
+.action-field {
+  align-self: end;
+}
+
+.short-number-input {
+  width: 100%;
+}
+
+.binding-text {
+  display: block;
+  margin-top: 14px;
+}
+
+@media (max-width: 960px) {
+  .filter-bar,
+  .feature-form {
+    grid-template-columns: 1fr;
+  }
+
+  .action-field {
+    align-self: auto;
+  }
+}
+
+@media (max-width: 768px) {
+  .page-toolbar,
+  .panel-header,
+  .feature-section-header,
+  .feature-main {
+    flex-direction: column;
+  }
+}
+</style>

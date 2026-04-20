@@ -1,0 +1,960 @@
+<!-- 这个文件用于用官方 PDF.js viewer 渲染阅读页并处理桌面端缩放与拖动交互。 -->
+<template>
+  <BookshelfWorkspaceShell>
+    <template v-if="errorMessage" #alert>
+      <n-alert type="error" :show-icon="false">
+        {{ errorMessage }}
+      </n-alert>
+    </template>
+
+    <template v-if="book" #toolbar>
+      <div class="reader-toolbar">
+        <div class="toolbar-main">
+          <n-button secondary @click="goBack">返回</n-button>
+
+          <div class="toolbar-copy">
+            <h2 class="book-name">{{ book.name }}</h2>
+            <p class="book-meta">真实页码 {{ currentPage }} / {{ book.pageCount }}</p>
+          </div>
+        </div>
+
+        <div class="toolbar-actions">
+          <n-button @click="goToPreviousPage">上一页</n-button>
+          <n-button @click="goToNextPage">下一页</n-button>
+
+          <div class="page-jump">
+            <n-input-number
+              v-model:value="jumpInput"
+              :min="1"
+              :max="maxJumpPage"
+              size="small"
+              placeholder="跳页"
+            />
+            <n-button type="primary" @click="handleJump">跳转</n-button>
+          </div>
+
+          <n-text depth="3" class="toolbar-text">
+            {{ book.preferCorrectedPageJump ? `按修正页码跳转（偏移 ${book.coverOffset}）` : '按真实页码跳转' }}
+          </n-text>
+
+          <div class="zoom-actions">
+            <n-button @click="decreaseScale">缩小</n-button>
+            <n-text class="zoom-value">{{ Math.round(currentScale * 100) }}%</n-text>
+            <n-button @click="increaseScale">放大</n-button>
+            <n-button @click="fitToWidth">适应宽度</n-button>
+          </div>
+
+          <n-button secondary @click="showOutline = true">目录</n-button>
+          <n-button secondary @click="showSettings = true">设置</n-button>
+          <n-button secondary :disabled="!book.answerPage" @click="jumpToAnswerPage">
+            答案页
+          </n-button>
+        </div>
+      </div>
+    </template>
+
+    <template v-if="book">
+      <div
+        ref="viewerContainerRef"
+        class="reader-scroll"
+        :class="{
+          'reader-scroll--pannable': isManualScale,
+          'reader-scroll--dragging': isDragging,
+        }"
+        @mousedown="handleViewerMouseDown"
+      >
+        <div ref="viewerRef" class="pdfViewer"></div>
+      </div>
+
+      <BookshelfPageLoader
+        v-if="loading"
+        overlay
+        title="正在加载 PDF"
+        description="会等到第一页真正渲染出来后再显示阅读器。"
+      />
+
+      <div v-if="showOutline" class="overlay-mask" @click="showOutline = false"></div>
+      <aside v-if="showOutline" class="overlay-panel overlay-panel-left">
+        <div class="overlay-header">
+          <span>目录</span>
+          <n-button quaternary @click="showOutline = false">关闭</n-button>
+        </div>
+
+        <div v-if="outlineLoading" class="overlay-empty">
+          <n-spin size="small" />
+        </div>
+
+        <div v-else-if="outlineItems.length === 0" class="overlay-empty">
+          这份 PDF 没有目录。
+        </div>
+
+        <n-tree
+          v-else
+          block-line
+          selectable
+          :data="outlineItems"
+          key-field="key"
+          label-field="label"
+          children-field="children"
+          @update:selected-keys="handleOutlineSelected"
+        />
+      </aside>
+
+      <div v-if="showSettings" class="overlay-mask" @click="showSettings = false"></div>
+      <aside v-if="showSettings" class="overlay-panel overlay-panel-right">
+        <div class="overlay-header">
+          <span>阅读设置</span>
+          <n-button quaternary @click="showSettings = false">关闭</n-button>
+        </div>
+
+        <div class="setting-block">
+          <div class="setting-title">离开阅读后保留边缘停靠</div>
+          <n-switch
+            :value="dockStore.enabled"
+            @update:value="dockStore.setEnabled"
+          />
+          <n-text depth="3">返回书架或上一页后，会在右侧边缘保留这本书的快速入口。</n-text>
+        </div>
+
+        <div class="setting-block">
+          <div class="setting-title">首页修正</div>
+          <n-input-number
+            :value="book.coverOffset + 1"
+            :min="1"
+            :max="book.pageCount"
+            @update:value="handleCoverPageChange"
+          />
+          <n-text depth="3">把这个真实页码视为修正页码 1。</n-text>
+        </div>
+
+        <div class="setting-block">
+          <div class="setting-title">优先按修正页码跳转</div>
+          <n-switch
+            :value="book.preferCorrectedPageJump"
+            @update:value="handlePreferCorrectedChange"
+          />
+        </div>
+
+        <div class="setting-block">
+          <div class="setting-title">答案页</div>
+          <n-input-number
+            :value="book.answerPage"
+            :min="1"
+            :max="book.pageCount"
+            clearable
+            @update:value="handleAnswerPageChange"
+          />
+          <div class="setting-actions">
+            <n-button :disabled="!book.answerPage" @click="jumpToAnswerPage">跳到答案页</n-button>
+            <n-button tertiary :disabled="book.answerPage == null" @click="clearAnswerPage">清除</n-button>
+          </div>
+        </div>
+      </aside>
+    </template>
+
+    <BookshelfPageLoader
+      v-else-if="loading"
+      full-page
+      title="正在加载 PDF"
+      description="正在准备阅读器。"
+    />
+  </BookshelfWorkspaceShell>
+</template>
+
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  NAlert,
+  NButton,
+  NInputNumber,
+  NSwitch,
+  NText,
+  NTree,
+  useMessage,
+} from 'naive-ui'
+import {
+  EventBus,
+  PDFLinkService,
+  PDFViewer,
+} from 'pdfjs-dist/legacy/web/pdf_viewer.mjs'
+import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import 'pdfjs-dist/legacy/web/pdf_viewer.css'
+
+import {
+  fetchBookshelfBook,
+  updateBookshelfBookReading,
+  type BookshelfBookRecord,
+} from '../../app/api/bookshelf'
+import { useBookshelfReaderDockStore } from '../../app/store/bookshelf-reader-dock'
+import BookshelfPageLoader from '../../components/bookshelf/BookshelfPageLoader.vue'
+import BookshelfWorkspaceShell from '../../components/bookshelf/BookshelfWorkspaceShell.vue'
+import { getErrorMessage } from '../../app/utils/error'
+import { createPdfDocumentTask, resolvePdfOutline, type PdfOutlineNode } from '../../app/utils/pdf'
+
+const route = useRoute()
+const router = useRouter()
+const message = useMessage()
+const dockStore = useBookshelfReaderDockStore()
+
+const loading = ref(false)
+const errorMessage = ref('')
+const book = ref<BookshelfBookRecord | null>(null)
+const currentPage = ref(1)
+const currentScale = ref(1)
+const jumpInput = ref<number | null>(1)
+const showOutline = ref(false)
+const showSettings = ref(false)
+const outlineItems = ref<PdfOutlineNode[]>([])
+const outlineMap = ref(new Map<string, number | null>())
+const outlineLoading = ref(false)
+const viewerContainerRef = ref<HTMLDivElement | null>(null)
+const viewerRef = ref<HTMLDivElement | null>(null)
+const saveTimer = ref<number | null>(null)
+const isManualScale = ref(false)
+const isDragging = ref(false)
+
+let pdfDocument: PDFDocumentProxy | null = null
+let pdfLoadingTask: PDFDocumentLoadingTask | null = null
+let eventBus: EventBus | null = null
+let linkService: PDFLinkService | null = null
+let pdfViewer: PDFViewer | null = null
+let dragPointerStartX = 0
+let dragPointerStartY = 0
+let dragScrollStartLeft = 0
+let dragScrollStartTop = 0
+let pendingInitialPageNumber: number | null = null
+let initialRenderTargetPage: number | null = null
+let resolveInitialRender: (() => void) | null = null
+let initialRenderPromise: Promise<void> | null = null
+let jumpRenderTargetPage: number | null = null
+let jumpRenderStartedAt: number | null = null
+let readerLoadSequence = 0
+
+const maxJumpPage = computed(() => {
+  if (!book.value) {
+    return 1
+  }
+
+  return book.value.preferCorrectedPageJump
+    ? Math.max(book.value.pageCount - book.value.coverOffset, 1)
+    : book.value.pageCount
+})
+
+onMounted(() => {
+  window.addEventListener('mousemove', handleWindowMouseMove)
+  window.addEventListener('mouseup', handleWindowMouseUp)
+  void loadReader()
+})
+
+watch(() => route.params.bookId, () => {
+  void loadReader()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('mousemove', handleWindowMouseMove)
+  window.removeEventListener('mouseup', handleWindowMouseUp)
+
+  if (saveTimer.value) {
+    window.clearTimeout(saveTimer.value)
+  }
+
+  invalidateReaderLoad()
+  destroyViewer()
+})
+
+async function loadReader() {
+  const bookId = String(route.params.bookId ?? '')
+
+  if (!bookId) {
+    return
+  }
+
+  const loadSequence = invalidateReaderLoad()
+  loading.value = true
+  errorMessage.value = ''
+  outlineItems.value = []
+  outlineMap.value = new Map()
+  showOutline.value = false
+  showSettings.value = false
+
+  let loadingTask: PDFDocumentLoadingTask | null = null
+
+  try {
+    const loadStartedAt = performance.now()
+    destroyViewer()
+
+    const nextBook = await fetchBookshelfBook(bookId)
+    ensureActiveReaderLoad(loadSequence)
+
+    loadingTask = createPdfDocumentTask(nextBook.pdfUrl)
+    pdfLoadingTask = loadingTask
+    const document = await loadingTask.promise
+    ensureActiveReaderLoad(loadSequence)
+    const documentLoadedAt = performance.now()
+    logPdfPerf('document loaded', loadStartedAt)
+
+    book.value = nextBook
+    dockStore.syncBookSession({
+      bookId: nextBook.id,
+      bookName: nextBook.name,
+    })
+    currentPage.value = nextBook.currentPage
+    currentScale.value = 1
+    isManualScale.value = false
+    isDragging.value = false
+    jumpInput.value = nextBook.preferCorrectedPageJump
+      ? Math.max(nextBook.currentPage - nextBook.coverOffset, 1)
+      : nextBook.currentPage
+
+    loading.value = false
+    await nextTick()
+    await initOfficialViewer(document, nextBook)
+    ensureActiveReaderLoad(loadSequence)
+    logPdfPerf('viewer first page rendered', loadStartedAt)
+    scheduleOutlineLoad(document)
+    logPdfPerf('viewer setup after fetch', documentLoadedAt)
+  } catch (error) {
+    if (isPdfLoadInterrupted(error, loadSequence)) {
+      return
+    }
+
+    console.warn('[bookshelf] PDF load failed', {
+      bookId,
+      loadSequence,
+      error,
+    })
+    errorMessage.value = getErrorMessage(error, '打开书籍失败。')
+    if (dockStore.bookId === bookId) {
+      dockStore.clearSession()
+    }
+    loading.value = false
+  } finally {
+    if (loadingTask && pdfLoadingTask === loadingTask && loadSequence === readerLoadSequence) {
+      pdfLoadingTask = null
+    }
+  }
+}
+
+async function initOfficialViewer(document: PDFDocumentProxy, currentBook: BookshelfBookRecord) {
+  const container = viewerContainerRef.value
+  const viewerElement = viewerRef.value
+
+  if (!container || !viewerElement) {
+    throw new Error('阅读容器初始化失败。')
+  }
+
+  eventBus = new EventBus()
+  linkService = new PDFLinkService({
+    eventBus,
+  })
+  pdfViewer = new PDFViewer({
+    container,
+    viewer: viewerElement,
+    eventBus,
+    linkService,
+    textLayerMode: 0,
+    annotationMode: 0,
+    removePageBorders: true,
+    maxCanvasPixels: 1_600_000,
+    maxCanvasDim: 2048,
+    enableDetailCanvas: true,
+    enableOptimizedPartialRendering: true,
+    minDurationToUpdateCanvas: 120,
+  })
+
+  bindViewerEvents()
+  bindViewerContainerEvents(container)
+
+  linkService.setViewer(pdfViewer)
+  linkService.setDocument(document)
+  pendingInitialPageNumber = clampPage(currentBook.currentPage, currentBook.pageCount)
+  initialRenderTargetPage = pendingInitialPageNumber
+  initialRenderPromise = new Promise<void>((resolve) => {
+    resolveInitialRender = resolve
+  })
+  pdfViewer.setDocument(document)
+  pdfDocument = document
+
+  await initialRenderPromise
+
+  currentScale.value = pdfViewer.currentScale
+  currentPage.value = pdfViewer.currentPageNumber
+  loading.value = false
+}
+
+function bindViewerEvents() {
+  if (!eventBus) {
+    return
+  }
+
+  eventBus.on('pagechanging', (event: { pageNumber?: number }) => {
+    if (!book.value || typeof event.pageNumber !== 'number') {
+      return
+    }
+
+    currentPage.value = event.pageNumber
+    jumpInput.value = book.value.preferCorrectedPageJump
+      ? Math.max(event.pageNumber - book.value.coverOffset, 1)
+      : event.pageNumber
+    scheduleReadingSave({ currentPage: event.pageNumber })
+  })
+
+  eventBus.on('pagesinit', () => {
+    if (!pdfViewer) {
+      return
+    }
+
+    pdfViewer.currentScaleValue = 'page-width'
+    if (pendingInitialPageNumber != null) {
+      pdfViewer.currentPageNumber = pendingInitialPageNumber
+    }
+  })
+
+  eventBus.on('pagerendered', (event: { pageNumber?: number }) => {
+    if (event.pageNumber == null) {
+      return
+    }
+
+    if (initialRenderTargetPage != null && event.pageNumber === initialRenderTargetPage && resolveInitialRender) {
+      const resolve = resolveInitialRender
+      resolveInitialRender = null
+      pendingInitialPageNumber = null
+      initialRenderTargetPage = null
+      initialRenderPromise = null
+      resolve()
+    }
+
+    if (jumpRenderTargetPage != null && jumpRenderStartedAt != null && event.pageNumber === jumpRenderTargetPage) {
+      logPdfPerf(`jump to page ${jumpRenderTargetPage}`, jumpRenderStartedAt)
+      jumpRenderTargetPage = null
+      jumpRenderStartedAt = null
+    }
+  })
+
+  eventBus.on('scalechanging', (event: { scale?: number }) => {
+    if (typeof event.scale === 'number') {
+      currentScale.value = event.scale
+    }
+  })
+}
+
+async function loadOutline(document: PDFDocumentProxy) {
+  outlineLoading.value = true
+
+  try {
+    const items = await resolvePdfOutline(document)
+    outlineItems.value = items
+    outlineMap.value = buildOutlineMap(items)
+  } finally {
+    outlineLoading.value = false
+  }
+}
+
+function scheduleOutlineLoad(document: PDFDocumentProxy) {
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(() => {
+      void loadOutline(document)
+    }, { timeout: 1200 })
+    return
+  }
+
+  window.setTimeout(() => {
+    void loadOutline(document)
+  }, 180)
+}
+
+function goBack() {
+  void router.push(dockStore.sourceFullPath || '/bookshelf?tab=overview')
+}
+
+function goToPreviousPage() {
+  pdfViewer?.previousPage()
+}
+
+function goToNextPage() {
+  pdfViewer?.nextPage()
+}
+
+function decreaseScale() {
+  isManualScale.value = true
+  pdfViewer?.decreaseScale()
+  currentScale.value = pdfViewer?.currentScale ?? currentScale.value
+}
+
+function increaseScale() {
+  isManualScale.value = true
+  pdfViewer?.increaseScale()
+  currentScale.value = pdfViewer?.currentScale ?? currentScale.value
+}
+
+function fitToWidth() {
+  const container = viewerContainerRef.value
+  if (!pdfViewer || !container) {
+    return
+  }
+
+  pdfViewer.currentScaleValue = 'page-width'
+  isManualScale.value = false
+  isDragging.value = false
+  container.scrollLeft = 0
+  currentScale.value = pdfViewer.currentScale
+}
+
+function bindViewerContainerEvents(container: HTMLDivElement) {
+  container.removeEventListener('wheel', handleViewerWheel)
+  container.addEventListener('wheel', handleViewerWheel, { passive: false })
+}
+
+function handleViewerWheel(event: WheelEvent) {
+  if (!event.ctrlKey || !pdfViewer) {
+    return
+  }
+
+  event.preventDefault()
+  event.stopPropagation()
+
+  const scaleFactor = clampScaleFactor(Math.exp(-event.deltaY / 240))
+  if (Math.abs(scaleFactor - 1) < 0.01) {
+    return
+  }
+
+  isManualScale.value = true
+  pdfViewer.updateScale({
+    scaleFactor,
+    drawingDelay: 80,
+    origin: [event.clientX, event.clientY],
+  })
+  currentScale.value = pdfViewer.currentScale
+}
+
+function handleViewerMouseDown(event: MouseEvent) {
+  const container = viewerContainerRef.value
+  if (!container || !isManualScale.value || event.button !== 0) {
+    return
+  }
+
+  const hasOverflowX = container.scrollWidth > container.clientWidth
+  const hasOverflowY = container.scrollHeight > container.clientHeight
+  if (!hasOverflowX && !hasOverflowY) {
+    return
+  }
+
+  event.preventDefault()
+  isDragging.value = true
+  dragPointerStartX = event.clientX
+  dragPointerStartY = event.clientY
+  dragScrollStartLeft = container.scrollLeft
+  dragScrollStartTop = container.scrollTop
+}
+
+function handleWindowMouseMove(event: MouseEvent) {
+  const container = viewerContainerRef.value
+  if (!container || !isDragging.value) {
+    return
+  }
+
+  const deltaX = event.clientX - dragPointerStartX
+  const deltaY = event.clientY - dragPointerStartY
+  container.scrollLeft = dragScrollStartLeft - deltaX
+  container.scrollTop = dragScrollStartTop - deltaY
+}
+
+function handleWindowMouseUp() {
+  if (!isDragging.value) {
+    return
+  }
+
+  isDragging.value = false
+}
+
+function handleJump() {
+  if (!book.value || !jumpInput.value || !pdfViewer) {
+    return
+  }
+
+  const realPage = book.value.preferCorrectedPageJump
+    ? jumpInput.value + book.value.coverOffset
+    : jumpInput.value
+
+  const targetPage = clampPage(realPage, book.value.pageCount)
+  jumpRenderTargetPage = targetPage
+  jumpRenderStartedAt = performance.now()
+  pdfViewer.currentPageNumber = targetPage
+}
+
+async function handleOutlineSelected(keys: Array<string | number>) {
+  const key = String(keys[0] ?? '')
+  const pageNumber = outlineMap.value.get(key) ?? null
+
+  if (!pageNumber || !pdfViewer) {
+    return
+  }
+
+  showOutline.value = false
+  pdfViewer.currentPageNumber = pageNumber
+}
+
+function handleCoverPageChange(value: number | null) {
+  if (!book.value || value == null || !Number.isFinite(value)) {
+    return
+  }
+
+  const nextCoverOffset = Math.max(value - 1, 0)
+  book.value = {
+    ...book.value,
+    coverOffset: nextCoverOffset,
+  }
+  scheduleReadingSave({ coverOffset: nextCoverOffset })
+}
+
+function handlePreferCorrectedChange(value: boolean) {
+  if (!book.value) {
+    return
+  }
+
+  book.value = {
+    ...book.value,
+    preferCorrectedPageJump: value,
+  }
+  jumpInput.value = value ? Math.max(currentPage.value - book.value.coverOffset, 1) : currentPage.value
+  scheduleReadingSave({ preferCorrectedPageJump: value })
+}
+
+function handleAnswerPageChange(value: number | null) {
+  if (!book.value) {
+    return
+  }
+
+  const normalizedValue = value == null || !Number.isFinite(value)
+    ? null
+    : Math.min(Math.max(Math.trunc(value), 1), book.value.pageCount)
+
+  book.value = {
+    ...book.value,
+    answerPage: normalizedValue,
+  }
+  scheduleReadingSave({ answerPage: normalizedValue })
+}
+
+function clearAnswerPage() {
+  handleAnswerPageChange(null)
+}
+
+function jumpToAnswerPage() {
+  if (!book.value?.answerPage || !pdfViewer) {
+    return
+  }
+
+  pdfViewer.currentPageNumber = book.value.answerPage
+}
+
+function scheduleReadingSave(patch: {
+  currentPage?: number
+  coverOffset?: number
+  answerPage?: number | null
+  preferCorrectedPageJump?: boolean
+}) {
+  if (!book.value) {
+    return
+  }
+
+  const payload = {
+    currentPage: patch.currentPage ?? book.value.currentPage,
+    coverOffset: patch.coverOffset ?? book.value.coverOffset,
+    answerPage: patch.answerPage === undefined ? book.value.answerPage : patch.answerPage,
+    preferCorrectedPageJump: patch.preferCorrectedPageJump ?? book.value.preferCorrectedPageJump,
+  }
+
+  book.value = {
+    ...book.value,
+    currentPage: payload.currentPage,
+    coverOffset: payload.coverOffset,
+    answerPage: payload.answerPage,
+    preferCorrectedPageJump: payload.preferCorrectedPageJump,
+  }
+
+  if (saveTimer.value) {
+    window.clearTimeout(saveTimer.value)
+  }
+
+  saveTimer.value = window.setTimeout(async () => {
+    if (!book.value) {
+      return
+    }
+
+    try {
+      book.value = await updateBookshelfBookReading(book.value.id, payload)
+    } catch (error) {
+      message.error(getErrorMessage(error, '保存阅读状态失败。'))
+    }
+  }, patch.currentPage != null ? 360 : 120)
+}
+
+function buildOutlineMap(items: PdfOutlineNode[]) {
+  const map = new Map<string, number | null>()
+
+  const walk = (nodes: PdfOutlineNode[]) => {
+    for (const node of nodes) {
+      map.set(node.key, node.pageNumber)
+      walk(node.children)
+    }
+  }
+
+  walk(items)
+  return map
+}
+
+function clampPage(page: number, pageCount: number) {
+  return Math.min(Math.max(page, 1), pageCount)
+}
+
+function clampScaleFactor(scaleFactor: number) {
+  return Math.min(Math.max(scaleFactor, 0.85), 1.15)
+}
+
+function logPdfPerf(label: string, startedAt: number) {
+  const duration = Math.round(performance.now() - startedAt)
+  console.info(`[pdf-perf] ${label}: ${duration}ms`)
+}
+
+function invalidateReaderLoad() {
+  readerLoadSequence += 1
+  return readerLoadSequence
+}
+
+function ensureActiveReaderLoad(loadSequence: number) {
+  if (loadSequence !== readerLoadSequence) {
+    throw new Error('BOOKSHELF_PDF_LOAD_SUPERSEDED')
+  }
+}
+
+function isPdfLoadInterrupted(error: unknown, loadSequence: number) {
+  if (loadSequence !== readerLoadSequence) {
+    return true
+  }
+
+  if (!(error instanceof Error)) {
+    return false
+  }
+
+  return error.message === 'BOOKSHELF_PDF_LOAD_SUPERSEDED'
+    || error.name === 'AbortException'
+    || error.name === 'RenderingCancelledException'
+}
+
+function destroyViewer() {
+  const container = viewerContainerRef.value
+  if (container) {
+    container.removeEventListener('wheel', handleViewerWheel)
+  }
+
+  isDragging.value = false
+  pendingInitialPageNumber = null
+  initialRenderTargetPage = null
+  initialRenderPromise = null
+  resolveInitialRender = null
+  jumpRenderTargetPage = null
+  jumpRenderStartedAt = null
+
+  if (eventBus) {
+    eventBus = null
+  }
+
+  if (pdfViewer) {
+    pdfViewer.cleanup()
+    pdfViewer.setDocument(null as never)
+    pdfViewer = null
+  }
+
+  if (linkService) {
+    linkService.setDocument(null)
+    linkService.setViewer(null as never)
+    linkService = null
+  }
+
+  if (pdfDocument) {
+    void pdfDocument.destroy()
+    pdfDocument = null
+  }
+
+  if (pdfLoadingTask) {
+    void pdfLoadingTask.destroy()
+    pdfLoadingTask = null
+  }
+}
+</script>
+
+<style scoped>
+.reader-toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.toolbar-main {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.toolbar-copy {
+  min-width: 0;
+}
+
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.book-name {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.book-meta {
+  margin: 4px 0 0;
+  color: var(--upan-muted-text);
+  font-size: 13px;
+}
+
+.page-jump,
+.zoom-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toolbar-text {
+  font-size: 12px;
+}
+
+.zoom-value {
+  min-width: 52px;
+  text-align: center;
+}
+
+.reader-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: 12px 0 36px;
+}
+
+.reader-scroll--pannable {
+  cursor: grab;
+}
+
+.reader-scroll--dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
+:deep(.pdfViewer) {
+  width: 100%;
+}
+
+:deep(.pdfViewer .page) {
+  margin: 0 auto 10px !important;
+  border: none !important;
+  box-shadow: 0 16px 42px rgba(17, 17, 17, 0.12);
+}
+
+:deep(.pdfViewer .page.loading) {
+  background:
+    linear-gradient(180deg, var(--upan-panel-bg), var(--upan-surface-bg));
+}
+
+:deep(.pdfViewer.removePageBorders .page) {
+  margin: 0 auto 10px !important;
+}
+
+.overlay-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 29;
+  background: rgba(17, 17, 17, 0.12);
+}
+
+.overlay-panel {
+  position: fixed;
+  top: 96px;
+  bottom: 20px;
+  z-index: 30;
+  width: 320px;
+  padding: 16px;
+  border: 1px solid var(--upan-panel-border);
+  border-radius: 22px;
+  background: var(--upan-panel-bg);
+  box-shadow: var(--upan-panel-shadow);
+  overflow: auto;
+}
+
+.overlay-panel-left {
+  left: 20px;
+}
+
+.overlay-panel-right {
+  right: 20px;
+}
+
+.overlay-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.overlay-empty {
+  color: var(--upan-muted-text);
+}
+
+.setting-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--upan-surface-border);
+  border-radius: 14px;
+  background: var(--upan-surface-bg);
+}
+
+.setting-block + .setting-block {
+  margin-top: 12px;
+}
+
+.setting-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.setting-actions {
+  display: flex;
+  gap: 10px;
+}
+
+@media (max-width: 1100px) {
+  .reader-toolbar {
+    flex-direction: column;
+  }
+
+  .toolbar-actions {
+    justify-content: flex-start;
+  }
+
+  .overlay-panel {
+    top: 86px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
+}
+</style>

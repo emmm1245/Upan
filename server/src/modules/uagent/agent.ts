@@ -1,0 +1,210 @@
+// 这个文件用于创建 UAgent V1 的主 ToolLoopAgent 实例。
+import { ToolLoopAgent, stepCountIs, type ModelMessage } from 'ai'
+
+import { createAiChatModel } from '../ai/provider'
+import type { AiReasoningPreferenceInput } from '../ai/reasoning-controls'
+import { buildUAgentSystemPrompt } from './prompt/build-system-prompt'
+import {
+  estimateFallbackInputTokens,
+  estimateModelMessagesTokens,
+  estimateStaticContextTokens,
+  resolveUAgentTokenBudget,
+} from './token-budget'
+import { getUAgentTools } from './tools/registry'
+import type { UAgentTodoRecord } from './repository'
+
+type CreateUAgentMainAgentInput = {
+  template: {
+    name: string
+    baseUrl: string
+    apiKey: string
+  }
+  model: string
+  getTodos: () => UAgentTodoRecord[]
+  setTodos: (todos: UAgentTodoRecord[]) => void
+  tavilyApiKey: string
+  contextWindowTokens?: number
+  maxOutputTokens?: number
+  reasoningPreference?: AiReasoningPreferenceInput | null
+  onStepStart?: (input: { stepNumber: number; messageCount: number; estimatedInputTokens: number }) => Promise<void> | void
+}
+
+export function createUAgentMainAgent(input: CreateUAgentMainAgentInput) {
+  const instructions = buildUAgentSystemPrompt({
+    tavilyApiKey: input.tavilyApiKey,
+  })
+  const tools = getUAgentTools({
+    getTodos: input.getTodos,
+    setTodos: input.setTodos,
+    tavilyApiKey: input.tavilyApiKey,
+  })
+  const staticContextTokens = estimateStaticContextTokens({
+    system: instructions,
+    tools,
+  })
+
+  return new ToolLoopAgent({
+    model: createAiChatModel(input.template, input.model, {
+      reasoningPreference: input.reasoningPreference,
+    }),
+    instructions,
+    tools,
+    stopWhen: stepCountIs(8),
+    prepareStep: async ({ stepNumber, messages }) => {
+      let nextMessages = messages
+
+      if (messages.length > 24) {
+        const tokenBudget = resolveUAgentTokenBudget({
+          modelId: input.model,
+          ...(input.contextWindowTokens === undefined ? {} : { contextWindowTokens: input.contextWindowTokens }),
+          ...(input.maxOutputTokens === undefined ? {} : { maxOutputTokens: input.maxOutputTokens }),
+        })
+        const estimatedTokens = estimateModelMessagesTokens(messages)
+
+        if (estimatedTokens > tokenBudget.hardHistoryBudgetTokens) {
+          nextMessages = trimMessages(messages, tokenBudget.targetHistoryBudgetTokens)
+        }
+      }
+
+      await input.onStepStart?.({
+        stepNumber,
+        messageCount: nextMessages.length,
+        estimatedInputTokens: staticContextTokens + estimateFallbackInputTokens(nextMessages),
+      })
+
+      if (nextMessages === messages) {
+        return {}
+      }
+
+      return {
+        messages: nextMessages,
+      }
+    },
+  })
+}
+
+function trimMessages(messages: ModelMessage[], targetHistoryBudgetTokens: number) {
+  if (messages.length <= 14 || estimateModelMessagesTokens(messages) <= targetHistoryBudgetTokens) {
+    return messages
+  }
+
+  const systemMessages = messages.filter((message) => message.role === 'system')
+  const conversationMessages = messages.filter((message) => message.role !== 'system')
+
+  if (conversationMessages.length === 0) {
+    return systemMessages.slice(0, 1)
+  }
+
+  const pinnedIndexes = collectPinnedConversationIndexes(conversationMessages)
+  const selectedIndexes = new Set<number>(pinnedIndexes)
+  const pinnedMessages = buildTrimmedMessages(systemMessages, conversationMessages, selectedIndexes)
+
+  if (estimateModelMessagesTokens(pinnedMessages) > targetHistoryBudgetTokens) {
+    return pinnedMessages
+  }
+
+  for (let index = conversationMessages.length - 1; index >= 0; index -= 1) {
+    if (selectedIndexes.has(index)) {
+      continue
+    }
+
+    const candidateIndexes = new Set<number>(selectedIndexes)
+    candidateIndexes.add(index)
+    expandToolChainWindow(conversationMessages, index, candidateIndexes)
+
+    const candidateMessages = buildTrimmedMessages(systemMessages, conversationMessages, candidateIndexes)
+
+    if (estimateModelMessagesTokens(candidateMessages) > targetHistoryBudgetTokens) {
+      continue
+    }
+
+    selectedIndexes.clear()
+
+    for (const candidateIndex of candidateIndexes) {
+      selectedIndexes.add(candidateIndex)
+    }
+  }
+
+  return buildTrimmedMessages(systemMessages, conversationMessages, selectedIndexes)
+}
+
+function collectPinnedConversationIndexes(messages: ModelMessage[]) {
+  const indexes = new Set<number>()
+  const lastUserIndex = findLastConversationMessageIndex(messages, (message) => message.role === 'user')
+  const lastAssistantIndex = findLastConversationMessageIndex(messages, (message) => message.role === 'assistant')
+
+  if (lastUserIndex >= 0) {
+    indexes.add(lastUserIndex)
+    expandToolChainWindow(messages, lastUserIndex, indexes)
+  }
+
+  if (lastAssistantIndex >= 0) {
+    indexes.add(lastAssistantIndex)
+    expandToolChainWindow(messages, lastAssistantIndex, indexes)
+  }
+
+  if (messages.length > 0) {
+    indexes.add(messages.length - 1)
+  }
+
+  return indexes
+}
+
+function findLastConversationMessageIndex(
+  messages: ModelMessage[],
+  matcher: (message: ModelMessage) => boolean,
+) {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (matcher(messages[index]!)) {
+      return index
+    }
+  }
+
+  return -1
+}
+
+function expandToolChainWindow(messages: ModelMessage[], index: number, indexes: Set<number>) {
+  const current = messages[index]
+
+  if (!current) {
+    return
+  }
+
+  if (current.role === 'tool') {
+    indexes.add(index)
+
+    if (index > 0 && isAssistantToolCallMessage(messages[index - 1]!)) {
+      indexes.add(index - 1)
+    }
+
+    return
+  }
+
+  if (isAssistantToolCallMessage(current)) {
+    indexes.add(index)
+
+    if (index + 1 < messages.length && messages[index + 1]?.role === 'tool') {
+      indexes.add(index + 1)
+    }
+  }
+}
+
+function buildTrimmedMessages(
+  systemMessages: ModelMessage[],
+  conversationMessages: ModelMessage[],
+  indexes: Set<number>,
+) {
+  const selectedConversation = Array.from(indexes)
+    .sort((left, right) => left - right)
+    .map((index) => conversationMessages[index]!)
+
+  return [...systemMessages.slice(0, 1), ...selectedConversation]
+}
+
+function isAssistantToolCallMessage(message: ModelMessage) {
+  if (message.role !== 'assistant' || !Array.isArray(message.content)) {
+    return false
+  }
+
+  return message.content.some((part) => typeof part === 'object' && part !== null && part.type === 'tool-call')
+}

@@ -1,0 +1,277 @@
+// 这个文件用于在页面组件之外持有 UAgent 的会话状态与真实聊天流实例。
+import { DefaultChatTransport, type UIMessage } from 'ai'
+import { Chat } from '@ai-sdk/vue'
+import { defineStore } from 'pinia'
+import { computed, markRaw, ref, shallowRef } from 'vue'
+
+import { getApiBaseUrl } from '../config/runtime'
+import { apiClient } from '../api/client'
+import {
+  createUAgentSession,
+  deleteUAgentSession,
+  fetchUAgentRuntime,
+  fetchUAgentSession,
+  fetchUAgentSessions,
+  renameUAgentSession,
+  type UAgentReasoningInput,
+  type UAgentRuntimeRecord,
+  type UAgentSessionDetailRecord,
+  type UAgentSessionRecord,
+} from '../api/uagent'
+import { readStorageValue, removeStorageValue, writeStorageValue } from '../utils/storage'
+
+const ACTIVE_SESSION_STORAGE_KEY = 'upan.uagent.active-session-id'
+const chatMap = new Map<string, Chat<UIMessage>>()
+
+export const useUAgentStore = defineStore('uagent', () => {
+  const runtime = ref<UAgentRuntimeRecord | null>(null)
+  const runtimeError = ref('')
+  const sessions = ref<UAgentSessionRecord[]>([])
+  const currentDetail = ref<UAgentSessionDetailRecord | null>(null)
+  const currentSessionId = ref('')
+  const loadingSessions = ref(false)
+  const loadingCurrent = ref(false)
+  const composerReasoning = ref<UAgentReasoningInput>({})
+  const chatTransport = markRaw(new DefaultChatTransport({
+    api: `${String(apiClient.defaults.baseURL ?? getApiBaseUrl())}/uagent/chat`,
+    prepareSendMessagesRequest: ({ id, messages }: { id: string; messages: UIMessage[] }) => ({
+      body: {
+        id,
+        message: messages[messages.length - 1],
+        reasoning: composerReasoning.value,
+      },
+    }),
+  }))
+  const currentChat = shallowRef<Chat<UIMessage> | null>(null)
+
+  const currentSession = computed(() =>
+    sessions.value.find((item) => item.id === currentSessionId.value) ?? currentDetail.value?.session ?? null,
+  )
+
+  async function initialize() {
+    await loadRuntime()
+    await refreshSessions()
+
+    const preferredSessionId = currentSessionId.value || readCachedSessionId()
+    const initialSessionId = preferredSessionId && sessions.value.some((item) => item.id === preferredSessionId)
+      ? preferredSessionId
+      : sessions.value[0]?.id ?? ''
+
+    if (initialSessionId) {
+      await loadSession(initialSessionId)
+      return
+    }
+
+    if (!runtimeError.value) {
+      await createSessionAndSelect()
+    }
+  }
+
+  async function loadRuntime() {
+    runtimeError.value = ''
+
+    try {
+      runtime.value = await fetchUAgentRuntime()
+      composerReasoning.value = buildDefaultReasoning(runtime.value)
+    } catch (error) {
+      runtime.value = null
+      runtimeError.value = error instanceof Error ? error.message : 'UAgent 还没有绑定模板和模型。'
+    }
+  }
+
+  async function refreshSessions() {
+    loadingSessions.value = true
+
+    try {
+      sessions.value = await fetchUAgentSessions()
+    } finally {
+      loadingSessions.value = false
+    }
+  }
+
+  async function loadSession(sessionId: string) {
+    loadingCurrent.value = true
+
+    try {
+      const detail = await fetchUAgentSession(sessionId)
+      currentDetail.value = detail
+      currentSessionId.value = sessionId
+      writeCachedSessionId(sessionId)
+      currentChat.value = ensureChat(detail)
+    } catch (error) {
+      currentDetail.value = null
+      currentSessionId.value = ''
+      currentChat.value = null
+      writeCachedSessionId('')
+      throw error
+    } finally {
+      loadingCurrent.value = false
+    }
+  }
+
+  async function createSessionAndSelect() {
+    if (runtimeError.value || isCurrentSessionEmpty()) {
+      return null
+    }
+
+    const created = await createUAgentSession()
+    await refreshSessions()
+    await loadSession(created.id)
+
+    return created
+  }
+
+  async function selectSession(sessionId: string) {
+    if (sessionId === currentSessionId.value) {
+      return
+    }
+
+    await loadSession(sessionId)
+  }
+
+  async function syncCurrentSessionMeta() {
+    await refreshSessions()
+
+    if (!currentSessionId.value || !currentDetail.value) {
+      return
+    }
+
+    const latestDetail = await fetchUAgentSession(currentSessionId.value)
+    const matched = sessions.value.find((item) => item.id === currentSessionId.value)
+
+    currentDetail.value = {
+      ...latestDetail,
+      session: matched ?? latestDetail.session,
+    }
+  }
+
+  async function renameSession(sessionId: string, title: string) {
+    const item = await renameUAgentSession(sessionId, { title })
+    sessions.value = sessions.value.map((session) => (session.id === sessionId ? item : session))
+
+    if (currentDetail.value?.session.id === sessionId) {
+      currentDetail.value = {
+        ...currentDetail.value,
+        session: item,
+      }
+    }
+
+    return item
+  }
+
+  async function deleteSession(sessionId: string) {
+    await deleteUAgentSession(sessionId)
+    chatMap.delete(sessionId)
+    sessions.value = sessions.value.filter((session) => session.id !== sessionId)
+
+    if (currentSessionId.value !== sessionId) {
+      return
+    }
+
+    const nextSessionId = sessions.value[0]?.id ?? ''
+
+    if (nextSessionId) {
+      await loadSession(nextSessionId)
+      return
+    }
+
+    currentDetail.value = null
+    currentSessionId.value = ''
+    currentChat.value = null
+    writeCachedSessionId('')
+  }
+
+  function ensureChat(detail: UAgentSessionDetailRecord) {
+    const existing = chatMap.get(detail.session.id)
+
+    if (existing) {
+      return existing
+    }
+
+    const chat = markRaw(new Chat<UIMessage>({
+      id: detail.session.id,
+      messages: detail.messages,
+      transport: chatTransport,
+      onFinish: () => {
+        void syncCurrentSessionMeta()
+      },
+      onError: () => {
+        void syncCurrentSessionMeta()
+      },
+    }))
+
+    chatMap.set(detail.session.id, chat)
+    return chat
+  }
+
+  function readCachedSessionId() {
+    return readStorageValue(ACTIVE_SESSION_STORAGE_KEY) ?? ''
+  }
+
+  function writeCachedSessionId(value: string) {
+    if (!value) {
+      removeStorageValue(ACTIVE_SESSION_STORAGE_KEY)
+      return
+    }
+
+    writeStorageValue(ACTIVE_SESSION_STORAGE_KEY, value)
+  }
+
+  function isCurrentSessionEmpty() {
+    const detail = currentDetail.value
+
+    if (!detail) {
+      return false
+    }
+
+    return detail.messages.length === 0 && detail.runs.length === 0
+  }
+
+  function setComposerReasoning(value: UAgentReasoningInput) {
+    composerReasoning.value = value
+  }
+
+  function buildDefaultReasoning(nextRuntime: UAgentRuntimeRecord | null): UAgentReasoningInput {
+    if (!nextRuntime) {
+      return {}
+    }
+
+    if (nextRuntime.reasoningControl.mode === 'toggle') {
+      return {
+        enabled: Boolean(nextRuntime.reasoningControl.defaultEnabled),
+      }
+    }
+
+    if (nextRuntime.reasoningControl.mode === 'effort') {
+      return {
+        effort: nextRuntime.reasoningControl.defaultEffort ?? 'medium',
+      }
+    }
+
+    return {}
+  }
+
+  return {
+    runtime,
+    runtimeError,
+    sessions,
+    currentDetail,
+    currentSessionId,
+    currentSession,
+    currentChat,
+    composerReasoning,
+    chatTransport,
+    loadingSessions,
+    loadingCurrent,
+    initialize,
+    loadRuntime,
+    refreshSessions,
+    loadSession,
+    createSessionAndSelect,
+    selectSession,
+    syncCurrentSessionMeta,
+    renameSession,
+    deleteSession,
+    setComposerReasoning,
+  }
+})

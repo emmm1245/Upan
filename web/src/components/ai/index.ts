@@ -1,0 +1,12 @@
+// 这个文件用于统一导出 AI 通用组件与共享类型。
+export { default as AiAttachmentTray } from './AiAttachmentTray.vue'
+export { default as AiChatPanel } from './AiChatPanel.vue'
+export { default as AiContextWidget } from './AiContextWidget.vue'
+export { default as AiConversation } from './AiConversation.vue'
+export { default as AiMessage } from './AiMessage.vue'
+export { default as AiModelSelector } from './AiModelSelector.vue'
+export { default as AiPromptInput } from './AiPromptInput.vue'
+export { default as AiReasoning } from './AiReasoning.vue'
+export { default as AiResponse } from './AiResponse.vue'
+export { default as AiSessionSelector } from './AiSessionSelector.vue'
+export type { AIAttachmentItem, AIAttachmentStatus, AIFileUploader, AIImageUploader, AIModelOption, AISessionOption, AIUploadedFile } from './types'

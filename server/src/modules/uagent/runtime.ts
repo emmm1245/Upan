@@ -1,0 +1,612 @@
+// 这个文件用于串联 UAgent 的会话、运行、事件与主 Agent 流式执行骨架。
+import { randomUUID } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+
+import { convertToModelMessages, type FilePart, type ImagePart, type ModelMessage, type TextPart, type UIMessage } from 'ai'
+
+import { getRuntimePaths } from '../../config/paths'
+import { resolveAiFeatureConfig } from '../ai/provider'
+import { getAiApiBindingByKey } from '../ai/repository'
+import { resolveAiReasoningControl, type AiReasoningControl } from '../ai/reasoning-controls'
+import { createUAgentMainAgent } from './agent'
+import {
+  hasUAgentHistoryCleanupChanges,
+  mergeUAgentHistoryCleanupReports,
+  normalizeUAgentMessagesForModel,
+  repairIncompleteToolHistory,
+} from './messages'
+import { listUAgentToolMetas } from './tools/registry'
+import {
+  createUAgentRun,
+  createUAgentRunEvent,
+  createUAgentSession,
+  deleteUAgentSession,
+  getNextUAgentRunEventSeq,
+  getUAgentSessionById,
+  listUAgentRunEvents,
+  listUAgentRunsBySessionId,
+  listUAgentSessions,
+  updateUAgentRun,
+  updateUAgentSession,
+  type UAgentRunEventRecord,
+  type UAgentSessionRecord,
+} from './repository'
+import type { UAgentChatInput, UAgentSessionCreateInput, UAgentSessionRenameInput } from './validation'
+
+const UAGENT_FEATURE_KEY = 'uagent.main'
+const DEFAULT_SESSION_TITLE = '新会话'
+const UAGENT_UPLOAD_PUBLIC_PREFIX = '/assets/uagent/uploads/'
+
+export type UAgentRuntimeInfo = {
+  featureKey: string
+  templateId: string
+  templateName: string
+  model: string
+  contextWindowTokens: number
+  providerType: string
+  reasoningControl: AiReasoningControl
+  tools: Array<{
+    name: string
+    displayName: string
+    description: string
+  }>
+}
+
+export type UAgentSessionDetail = {
+  session: UAgentSessionRecord
+  runs: ReturnType<typeof listUAgentRunsBySessionId>
+  messages: UIMessage[]
+  contextUsage: {
+    inputTokens: number | null
+  }
+}
+
+export function getUAgentRuntimeInfo(): UAgentRuntimeInfo {
+  const { binding, template } = resolveAiFeatureConfig(UAGENT_FEATURE_KEY)
+  const tavilyBinding = getAiApiBindingByKey('tavily')
+  const modelCapability = template.models.find((model) => model.id === binding.model) ?? null
+
+  return {
+    featureKey: UAGENT_FEATURE_KEY,
+    templateId: template.id,
+    templateName: template.name,
+    model: binding.model,
+    contextWindowTokens: modelCapability?.contextWindowTokens ?? 128_000,
+    providerType: template.providerType,
+    reasoningControl: resolveAiReasoningControl(template.providerType, binding.model),
+    tools: listUAgentToolMetas({
+      getTodos: () => [],
+      setTodos: () => undefined,
+      tavilyApiKey: tavilyBinding?.apiKey ?? '',
+    }),
+  }
+}
+
+export function listUAgentSessionSummaries() {
+  return listUAgentSessions()
+}
+
+export function getUAgentSessionDetail(sessionId: string): UAgentSessionDetail | null {
+  const session = getUAgentSessionById(sessionId)
+
+  if (!session) {
+    return null
+  }
+
+  return {
+    session,
+    runs: listUAgentRunsBySessionId(sessionId),
+    messages: listUAgentSessionMessages(sessionId),
+    contextUsage: readLatestContextUsage(sessionId),
+  }
+}
+
+export function createUAgentSessionRecord(input: UAgentSessionCreateInput) {
+  const runtime = getUAgentRuntimeInfo()
+  const now = new Date().toISOString()
+
+  return createUAgentSession({
+    id: randomUUID(),
+    title: input.title || DEFAULT_SESSION_TITLE,
+    featureKey: runtime.featureKey,
+    templateId: runtime.templateId,
+    model: runtime.model,
+    createdAt: now,
+  })
+}
+
+export function deleteUAgentSessionRecord(sessionId: string) {
+  removeUAgentSessionUploadedFiles(sessionId)
+  return deleteUAgentSession(sessionId)
+}
+
+export function renameUAgentSessionRecord(sessionId: string, input: UAgentSessionRenameInput) {
+  const session = getUAgentSessionById(sessionId)
+
+  if (!session) {
+    return null
+  }
+
+  const updatedAt = new Date().toISOString()
+
+  return updateUAgentSession(sessionId, {
+    title: input.title,
+    lastMessageAt: session.lastMessageAt,
+    updatedAt,
+  })
+}
+
+export async function prepareUAgentChat(input: UAgentChatInput) {
+  const session = getUAgentSessionById(input.id)
+
+  if (!session) {
+    throw new Error('UAgent 会话不存在。')
+  }
+
+  const runtime = getUAgentRuntimeInfo()
+  const runId = randomUUID()
+  const now = new Date().toISOString()
+  const userPrompt = readUserPrompt(input.message)
+  const nextTitle = session.title && session.title !== DEFAULT_SESSION_TITLE
+    ? undefined
+    : buildSessionTitleFromPrompt(userPrompt)
+  const originalMessages = [...listUAgentSessionMessages(session.id), input.message]
+  const incompleteToolHistory = repairIncompleteToolHistory(originalMessages)
+  const normalizedHistory = normalizeUAgentMessagesForModel(originalMessages)
+  const cleanupReport = mergeUAgentHistoryCleanupReports(incompleteToolHistory.report, normalizedHistory.report)
+  const modelMessages = await convertUAgentMessagesToModelMessages(normalizedHistory.messages)
+  const stepEstimatedInputTokens = new Map<number, number>()
+  const { template } = resolveAiFeatureConfig(UAGENT_FEATURE_KEY)
+  const modelCapability = template.models.find((model) => model.id === runtime.model) ?? null
+  const tavilyBinding = getAiApiBindingByKey('tavily')
+  const agent = createUAgentMainAgent({
+    template,
+    model: runtime.model,
+    getTodos: () => getUAgentSessionById(session.id)?.todos ?? [],
+    setTodos: (todos) => {
+      updateUAgentSession(session.id, {
+        todos,
+        lastMessageAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      })
+    },
+    tavilyApiKey: tavilyBinding?.apiKey ?? '',
+    ...(modelCapability?.contextWindowTokens === undefined ? {} : { contextWindowTokens: modelCapability.contextWindowTokens }),
+    ...(modelCapability?.maxOutputTokens === undefined ? {} : { maxOutputTokens: modelCapability.maxOutputTokens }),
+    reasoningPreference: {
+      ...(input.reasoning.enabled === null ? {} : { enabled: input.reasoning.enabled }),
+      ...(input.reasoning.effort === null ? {} : { effort: input.reasoning.effort }),
+    },
+    onStepStart: async ({ stepNumber, messageCount, estimatedInputTokens }) => {
+      stepEstimatedInputTokens.set(stepNumber, estimatedInputTokens)
+      appendRunEvent(runId, session.id, 'step-start', {
+        stepNumber,
+        messageCount,
+        estimatedInputTokens,
+      }, stepNumber)
+    },
+  })
+
+  createUAgentRun({
+    id: runId,
+    sessionId: session.id,
+    status: 'running',
+    userPrompt,
+    featureKey: runtime.featureKey,
+    templateId: runtime.templateId,
+    model: runtime.model,
+    startedAt: now,
+    createdAt: now,
+    updatedAt: now,
+  })
+
+  appendRunEvent(runId, session.id, 'run-created', {
+    featureKey: runtime.featureKey,
+    templateId: runtime.templateId,
+    model: runtime.model,
+  })
+  if (hasUAgentHistoryCleanupChanges(cleanupReport)) {
+    appendRunEvent(runId, session.id, 'history-normalized', cleanupReport)
+  }
+  appendRunEvent(runId, session.id, 'user-message', {
+    message: input.message,
+  })
+
+  updateUAgentSession(session.id, {
+    ...(typeof nextTitle === 'string' ? { title: nextTitle } : {}),
+    templateId: runtime.templateId,
+    model: runtime.model,
+    lastRunId: runId,
+    lastRunStatus: 'running',
+    lastMessageAt: now,
+    updatedAt: now,
+  })
+
+  const result = await agent.stream({
+    messages: modelMessages,
+    onStepFinish: async ({ stepNumber, finishReason, usage, toolCalls, toolResults }) => {
+      updateUAgentRun(runId, {
+        stepCount: stepNumber + 1,
+        updatedAt: new Date().toISOString(),
+      })
+
+      for (const toolCall of toolCalls ?? []) {
+        appendRunEvent(runId, session.id, 'tool-use', {
+          toolName: toolCall.toolName,
+          toolCallId: toolCall.toolCallId,
+          input: toolCall.input,
+        }, stepNumber)
+      }
+
+      for (const toolResult of toolResults ?? []) {
+        appendRunEvent(runId, session.id, 'tool-result', {
+          toolName: toolResult.toolName,
+          toolCallId: toolResult.toolCallId,
+          output: toolResult.output,
+        }, stepNumber)
+      }
+
+      appendRunEvent(runId, session.id, 'step-finish', {
+        finishReason: String(finishReason ?? 'other'),
+        usage: readUsage(usage, stepEstimatedInputTokens.get(stepNumber)),
+        toolCallCount: toolCalls?.length ?? 0,
+        toolResultCount: toolResults?.length ?? 0,
+      }, stepNumber)
+    },
+  })
+
+  return {
+    runId,
+    originalMessages,
+    result,
+    onFinish: ({ responseMessage }: { responseMessage: UIMessage }) => {
+      const finishedAt = new Date().toISOString()
+      const persistedMessage = sanitizeAssistantMessageForHistory(responseMessage)
+
+      appendRunEvent(runId, session.id, 'assistant-output', {
+        message: persistedMessage,
+      })
+      appendRunEvent(runId, session.id, 'run-completed', {
+        status: 'completed',
+      })
+
+      updateUAgentRun(runId, {
+        status: 'completed',
+        finishedAt,
+        updatedAt: finishedAt,
+      })
+
+      updateUAgentSession(session.id, {
+        templateId: runtime.templateId,
+        model: runtime.model,
+        lastRunId: runId,
+        lastRunStatus: 'completed',
+        lastMessageAt: finishedAt,
+        updatedAt: finishedAt,
+      })
+    },
+    onError: (error: unknown) => {
+      const finishedAt = new Date().toISOString()
+      const errorMessage = error instanceof Error ? error.message : 'UAgent 响应失败。'
+
+      appendRunEvent(runId, session.id, 'run-failed', {
+        errorMessage,
+      })
+
+      updateUAgentRun(runId, {
+        status: 'failed',
+        errorMessage,
+        finishedAt,
+        updatedAt: finishedAt,
+      })
+
+      updateUAgentSession(session.id, {
+        templateId: runtime.templateId,
+        model: runtime.model,
+        lastRunId: runId,
+        lastRunStatus: 'failed',
+        lastMessageAt: finishedAt,
+        updatedAt: finishedAt,
+      })
+
+      return errorMessage
+    },
+  }
+}
+
+function listUAgentSessionMessages(sessionId: string) {
+  const runs = listUAgentRunsBySessionId(sessionId).slice().reverse()
+  const messages: UIMessage[] = []
+
+  for (const run of runs) {
+    const events = listUAgentRunEvents(run.id)
+
+    for (const event of events) {
+      if (event.type !== 'user-message' && event.type !== 'assistant-output') {
+        continue
+      }
+
+      const message = readEventMessage(event)
+
+      if (message) {
+        messages.push(message)
+      }
+    }
+  }
+
+  return messages
+}
+
+function readLatestContextUsage(sessionId: string) {
+  const runs = listUAgentRunsBySessionId(sessionId)
+
+  for (const run of runs) {
+    const events = listUAgentRunEvents(run.id)
+
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const event = events[index]
+
+      if (!event || event.type !== 'step-finish') {
+        continue
+      }
+
+      const usage = event.payload.usage
+
+      if (typeof usage !== 'object' || usage === null) {
+        continue
+      }
+
+      const inputTokens = (usage as { inputTokens?: unknown }).inputTokens
+
+      if (typeof inputTokens === 'number' && Number.isFinite(inputTokens) && inputTokens >= 0) {
+        return {
+          inputTokens,
+        }
+      }
+    }
+  }
+
+  return {
+    inputTokens: null,
+  }
+}
+
+function appendRunEvent(
+  runId: string,
+  sessionId: string,
+  type: UAgentRunEventRecord['type'],
+  payload: Record<string, unknown>,
+  stepNumber?: number | null,
+) {
+  return createUAgentRunEvent({
+    id: randomUUID(),
+    runId,
+    sessionId,
+    type,
+    seq: getNextUAgentRunEventSeq(runId),
+    ...(stepNumber === undefined ? {} : { stepNumber }),
+    payload,
+    createdAt: new Date().toISOString(),
+  })
+}
+
+function readEventMessage(event: UAgentRunEventRecord) {
+  const message = event.payload.message
+
+  if (typeof message !== 'object' || message === null) {
+    return null
+  }
+
+  const record = message as Record<string, unknown>
+
+  if (typeof record.id !== 'string' || typeof record.role !== 'string' || !Array.isArray(record.parts)) {
+    return null
+  }
+
+  return {
+    id: record.id,
+    role: record.role as UIMessage['role'],
+    parts: record.parts as UIMessage['parts'],
+  } satisfies UIMessage
+}
+
+function sanitizeAssistantMessageForHistory(message: UIMessage) {
+  if (message.role !== 'assistant') {
+    return message
+  }
+
+  return {
+    ...message,
+    parts: message.parts.filter((part) => part.type !== 'reasoning'),
+  } satisfies UIMessage
+}
+
+function readUserPrompt(message: UIMessage) {
+  return message.parts
+    .filter((part): part is Extract<UIMessage['parts'][number], { type: 'text' }> => part.type === 'text')
+    .map((part) => part.text.trim())
+    .filter(Boolean)
+    .join('\n')
+}
+
+function buildSessionTitleFromPrompt(prompt: string) {
+  const text = prompt.trim()
+
+  if (!text) {
+    return undefined
+  }
+
+  return text.length > 24 ? `${text.slice(0, 24)}...` : text
+}
+
+function removeUAgentSessionUploadedFiles(sessionId: string) {
+  const runtimePaths = getRuntimePaths()
+  const uploadedFiles = new Set<string>()
+
+  for (const message of listUAgentSessionMessages(sessionId)) {
+    for (const part of message.parts) {
+      if (part.type !== 'file' || typeof part.url !== 'string' || !part.url.startsWith(UAGENT_UPLOAD_PUBLIC_PREFIX)) {
+        continue
+      }
+
+      const storedName = path.basename(part.url)
+
+      if (storedName) {
+        uploadedFiles.add(path.join(runtimePaths.uagentUploadsDir, storedName))
+      }
+    }
+  }
+
+  for (const filePath of uploadedFiles) {
+    if (fs.existsSync(filePath)) {
+      fs.rmSync(filePath, { force: true })
+    }
+  }
+}
+
+async function convertUAgentMessagesToModelMessages(messages: UIMessage[]) {
+  const modelMessages: ModelMessage[] = []
+
+  for (const message of messages) {
+    if (requiresLocalAttachmentResolution(message)) {
+      modelMessages.push(convertUAgentUserMessageToModelMessage(message))
+      continue
+    }
+
+    const converted = await convertToModelMessages([message], {
+      ignoreIncompleteToolCalls: true,
+    })
+
+    modelMessages.push(...converted)
+  }
+
+  return modelMessages
+}
+
+function requiresLocalAttachmentResolution(message: UIMessage) {
+  return message.role === 'user' && message.parts.some((part) => part.type === 'file')
+}
+
+function convertUAgentUserMessageToModelMessage(message: UIMessage): ModelMessage {
+  const content: Array<TextPart | FilePart | ImagePart> = []
+
+  for (const part of message.parts) {
+    if (part.type === 'text') {
+      content.push({
+        type: 'text',
+        text: part.text,
+      })
+      continue
+    }
+
+    if (part.type === 'file') {
+      content.push(...readUserAttachmentParts(part))
+    }
+  }
+
+  return {
+    role: 'user',
+    content,
+  } satisfies ModelMessage
+}
+
+function readUserAttachmentParts(part: Extract<UIMessage['parts'][number], { type: 'file' }>) {
+  const relativePath = normalizeUAgentUploadedAssetPath(part.url)
+
+  if (!relativePath) {
+    throw new Error('当前仅支持使用 UAgent 本地上传的附件继续对话。')
+  }
+
+  const absolutePath = path.resolve(getRuntimePaths().uagentUploadsDir, relativePath)
+
+  if (!fs.existsSync(absolutePath)) {
+    throw new Error('附件不存在，无法继续对话。')
+  }
+
+  const buffer = fs.readFileSync(absolutePath)
+  const filename = part.filename || path.basename(relativePath)
+
+  if (part.mediaType.startsWith('image/')) {
+    return [{
+      type: 'image',
+      image: buffer,
+      mediaType: part.mediaType,
+    } satisfies ImagePart]
+  }
+
+  if (part.mediaType === 'application/pdf') {
+    return [{
+      type: 'file',
+      data: buffer,
+      mediaType: part.mediaType,
+      filename,
+    } satisfies FilePart]
+  }
+
+  if (part.mediaType.startsWith('text/') || part.mediaType === 'application/json') {
+    return [{
+      type: 'text',
+      text: buildTextAttachmentPrompt(filename, buffer),
+    } satisfies TextPart]
+  }
+
+  throw new Error('UAgent 当前支持图片、PDF、txt、md、csv、json 附件；暂不支持 Office 文档。')
+}
+
+function normalizeUAgentUploadedAssetPath(url: string) {
+  if (url.startsWith(UAGENT_UPLOAD_PUBLIC_PREFIX)) {
+    return url.slice(UAGENT_UPLOAD_PUBLIC_PREFIX.length)
+  }
+
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      const parsed = new URL(url)
+
+      if (
+        (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')
+        && parsed.pathname.startsWith(UAGENT_UPLOAD_PUBLIC_PREFIX)
+      ) {
+        return parsed.pathname.slice(UAGENT_UPLOAD_PUBLIC_PREFIX.length)
+      }
+    } catch {
+      // 忽略 URL 解析失败，后续按非本地上传路径处理。
+    }
+  }
+
+  return ''
+}
+
+function buildTextAttachmentPrompt(filename: string, buffer: Buffer) {
+  const content = buffer.toString('utf8').trim()
+
+  if (!content) {
+    throw new Error(`附件「${filename}」为空，无法继续对话。`)
+  }
+
+  return `[附件 ${filename}]\n${content}`
+}
+
+function readUsage(value: unknown, estimatedInputTokens?: number) {
+  if (!value || typeof value !== 'object') {
+    return {
+      ...(typeof estimatedInputTokens === 'number' && estimatedInputTokens > 0
+        ? { inputTokens: estimatedInputTokens }
+        : {}),
+    }
+  }
+
+  const usage = value as {
+    inputTokens?: unknown
+    outputTokens?: unknown
+    totalTokens?: unknown
+  }
+
+  return {
+    inputTokens: typeof usage.inputTokens === 'number' && usage.inputTokens > 0
+      ? usage.inputTokens
+      : (typeof estimatedInputTokens === 'number' && estimatedInputTokens > 0 ? estimatedInputTokens : undefined),
+    outputTokens: typeof usage.outputTokens === 'number' ? usage.outputTokens : undefined,
+    totalTokens: typeof usage.totalTokens === 'number' ? usage.totalTokens : undefined,
+  }
+}

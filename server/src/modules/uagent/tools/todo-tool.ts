@@ -1,0 +1,77 @@
+// 这个文件用于提供 UAgent 当前会话的轻量任务清单工具。
+import { tool } from 'ai'
+import { z } from 'zod'
+
+import type { UAgentTodoRecord } from '../repository'
+
+const todoItemSchema = z.object({
+  content: z.string().trim().min(1).max(120),
+  activeForm: z.string().trim().min(1).max(120),
+  status: z.enum(['pending', 'in_progress', 'completed']),
+})
+
+function normalizeTodos(input: UAgentTodoRecord[]) {
+  const nextTodos = input.map((item) => ({
+    content: item.content.trim(),
+    activeForm: item.activeForm.trim(),
+    status: item.status,
+  }))
+
+  const inProgressCount = nextTodos.filter((item) => item.status === 'in_progress').length
+
+  if (nextTodos.length > 0 && inProgressCount === 0 && nextTodos.some((item) => item.status === 'pending')) {
+    const firstPending = nextTodos.find((item) => item.status === 'pending')
+
+    if (firstPending) {
+      firstPending.status = 'in_progress'
+    }
+  }
+
+  if (inProgressCount > 1) {
+    let firstInProgressFound = false
+
+    for (const item of nextTodos) {
+      if (item.status !== 'in_progress') {
+        continue
+      }
+
+      if (!firstInProgressFound) {
+        firstInProgressFound = true
+        continue
+      }
+
+      item.status = 'pending'
+    }
+  }
+
+  return nextTodos
+}
+
+export function createTodoTool(input: {
+  getTodos: () => UAgentTodoRecord[]
+  setTodos: (todos: UAgentTodoRecord[]) => void
+}) {
+  return tool({
+    description: [
+      '维护当前会话的任务清单，仅用于多步骤任务。',
+      '创建清单后，直接开始当前 in_progress 项，不要停在解释清单上。',
+      '完成一步后，立即更新状态，再继续下一步。',
+      '同一时刻最多保留一个 in_progress。',
+      '不要把“该先调工具还是先回复”这类内部流程判断输出给用户。',
+    ].join(''),
+    inputSchema: z.object({
+      todos: z.array(todoItemSchema).max(8),
+    }),
+    execute: async ({ todos }) => {
+      const oldTodos = input.getTodos()
+      const newTodos = normalizeTodos(todos)
+
+      input.setTodos(newTodos)
+
+      return {
+        oldTodos,
+        newTodos,
+      }
+    },
+  })
+}

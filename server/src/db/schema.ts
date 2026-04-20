@@ -1,0 +1,249 @@
+// 这个文件用于定义数据库基础表结构和元信息表。
+import Database from 'better-sqlite3'
+
+export function createCoreTables(db: Database.Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ai_templates (
+      id TEXT PRIMARY KEY,
+      provider_type TEXT NOT NULL DEFAULT 'openai-compatible',
+      name TEXT NOT NULL,
+      base_url TEXT NOT NULL,
+      api_key TEXT NOT NULL,
+      models_json TEXT NOT NULL,
+      default_model TEXT NOT NULL DEFAULT '',
+      stream INTEGER NOT NULL DEFAULT 1,
+      supports_structured_outputs INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS ai_feature_bindings (
+      feature_key TEXT PRIMARY KEY,
+      template_id TEXT NOT NULL,
+      model TEXT NOT NULL,
+      temperature REAL NOT NULL DEFAULT 0.7,
+      timeout_ms INTEGER NOT NULL DEFAULT 30000,
+      FOREIGN KEY (template_id) REFERENCES ai_templates(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS ai_api_bindings (
+      binding_key TEXT PRIMARY KEY,
+      api_key TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS english_words (
+      id TEXT PRIMARY KEY,
+      word TEXT NOT NULL,
+      translate_snapshot TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS english_articles (
+      id TEXT PRIMARY KEY,
+      topic TEXT NOT NULL,
+      english_content TEXT NOT NULL,
+      chinese_content TEXT NOT NULL,
+      word_count INTEGER NOT NULL DEFAULT 0,
+      selected_words_json TEXT NOT NULL,
+      selected_dates_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS english_word_reviews (
+      word TEXT PRIMARY KEY,
+      translate_snapshot TEXT NOT NULL DEFAULT '',
+      level INTEGER NOT NULL DEFAULT 0,
+      interval_days INTEGER NOT NULL DEFAULT 1,
+      next_review_at TEXT NOT NULL,
+      last_reviewed_at TEXT NOT NULL DEFAULT '',
+      review_count INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS english_ai_dictionary (
+      word TEXT PRIMARY KEY,
+      translate TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS math_tags (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      sort INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS math_items (
+      id TEXT PRIMARY KEY,
+      type TEXT NOT NULL,
+      content_md TEXT NOT NULL,
+      answer_md TEXT NOT NULL DEFAULT '',
+      pitfall_md TEXT NOT NULL DEFAULT '',
+      source TEXT NOT NULL,
+      recorded_at TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS math_item_tags (
+      item_id TEXT NOT NULL,
+      tag_id TEXT NOT NULL,
+      PRIMARY KEY (item_id, tag_id),
+      FOREIGN KEY (item_id) REFERENCES math_items(id) ON DELETE CASCADE,
+      FOREIGN KEY (tag_id) REFERENCES math_tags(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS math_review_stats (
+      item_id TEXT PRIMARY KEY,
+      repetitions INTEGER NOT NULL DEFAULT 0,
+      interval_days INTEGER NOT NULL DEFAULT 0,
+      ease_factor REAL NOT NULL DEFAULT 2.5,
+      next_review_at TEXT,
+      last_reviewed_at TEXT,
+      last_quality INTEGER,
+      FOREIGN KEY (item_id) REFERENCES math_items(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS bookshelf_books (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      file_path TEXT NOT NULL,
+      thumbnail_path TEXT NOT NULL,
+      page_count INTEGER NOT NULL DEFAULT 1,
+      current_page INTEGER NOT NULL DEFAULT 1,
+      cover_offset INTEGER NOT NULL DEFAULT 0,
+      answer_page INTEGER,
+      prefer_corrected_page_jump INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS bookshelf_notebooks (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      root_path TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS bookshelf_note_nodes (
+      id TEXT PRIMARY KEY,
+      notebook_id TEXT NOT NULL,
+      parent_id TEXT,
+      type TEXT NOT NULL,
+      name TEXT NOT NULL,
+      relative_path TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (notebook_id, relative_path),
+      FOREIGN KEY (notebook_id) REFERENCES bookshelf_notebooks(id) ON DELETE CASCADE,
+      FOREIGN KEY (parent_id) REFERENCES bookshelf_note_nodes(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS math_solver_sessions (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'active',
+      feature_key TEXT NOT NULL,
+      template_id TEXT NOT NULL,
+      model TEXT NOT NULL,
+      supports_vision INTEGER NOT NULL DEFAULT 0,
+      last_message_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS math_solver_messages (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      parts_json TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'done',
+      error_message TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (session_id) REFERENCES math_solver_sessions(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS math_solver_attachments (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      message_id TEXT NOT NULL,
+      type TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      file_path TEXT NOT NULL,
+      file_size INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (session_id) REFERENCES math_solver_sessions(id) ON DELETE CASCADE,
+      FOREIGN KEY (message_id) REFERENCES math_solver_messages(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS uagent_sessions (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'active',
+      feature_key TEXT NOT NULL,
+      todo_json TEXT NOT NULL DEFAULT '[]',
+      template_id TEXT NOT NULL DEFAULT '',
+      model TEXT NOT NULL DEFAULT '',
+      last_run_id TEXT NOT NULL DEFAULT '',
+      last_run_status TEXT NOT NULL DEFAULT '',
+      last_message_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS uagent_runs (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      user_prompt TEXT NOT NULL DEFAULT '',
+      feature_key TEXT NOT NULL,
+      template_id TEXT NOT NULL DEFAULT '',
+      model TEXT NOT NULL DEFAULT '',
+      output_file TEXT NOT NULL DEFAULT '',
+      output_offset INTEGER NOT NULL DEFAULT 0,
+      step_count INTEGER NOT NULL DEFAULT 0,
+      error_message TEXT NOT NULL DEFAULT '',
+      started_at TEXT NOT NULL,
+      finished_at TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (session_id) REFERENCES uagent_sessions(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS uagent_run_events (
+      id TEXT PRIMARY KEY,
+      run_id TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      type TEXT NOT NULL,
+      seq INTEGER NOT NULL,
+      step_number INTEGER,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (run_id) REFERENCES uagent_runs(id) ON DELETE CASCADE,
+      FOREIGN KEY (session_id) REFERENCES uagent_sessions(id) ON DELETE CASCADE,
+      UNIQUE (run_id, seq)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_uagent_sessions_last_message_at
+    ON uagent_sessions(last_message_at DESC, updated_at DESC, id DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_uagent_runs_session_id_started_at
+    ON uagent_runs(session_id, started_at DESC, id DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_uagent_run_events_run_id_seq
+    ON uagent_run_events(run_id, seq ASC, id ASC);
+  `)
+}
+
+export function ensureSchemaMetaTable(db: Database.Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS app_meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+  `)
+}

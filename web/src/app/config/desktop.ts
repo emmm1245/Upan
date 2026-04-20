@@ -1,0 +1,23 @@
+// 这个文件用于获取 Electron 桌面环境桥接对象。
+type DesktopBridge = {
+  isDesktop: boolean
+  platform: string
+  versions: {
+    app: string
+    electron: string
+    chrome: string
+    node: string
+  }
+  openLogsDirectory: () => Promise<{
+    ok: boolean
+    message?: string
+  }>
+}
+
+export function getDesktopBridge(): DesktopBridge {
+  if (typeof window === 'undefined' || !window.upanDesktop?.isDesktop) {
+    throw new Error('Desktop bridge is only available in Electron environment')
+  }
+
+  return window.upanDesktop
+}

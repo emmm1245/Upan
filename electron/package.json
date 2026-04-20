@@ -1,0 +1,44 @@
+{
+  "name": "electron-shell",
+  "productName": "Upan",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Upan desktop app for local study workspace and knowledge management.",
+  "author": "github/emmm1245",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc",
+    "prepare:bundle": "node ./scripts/prepare-package.mjs",
+    "dist": "pnpm run rebuild:native && pnpm run prepare:bundle && electron-builder --win zip",
+    "rebuild:native": "node ../node_modules/@electron/rebuild/lib/cli.js -f -w better-sqlite3 -m .",
+    "start": "pnpm run rebuild:native && pnpm run prepare:bundle && electron ."
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.8.0"
+  },
+  "devDependencies": {
+    "@electron/rebuild": "^4.0.3",
+    "@types/node": "^25.5.0",
+    "electron-builder": "^26.0.12",
+    "electron": "^40.2.1",
+    "typescript": "^5.9.3"
+  },
+  "build": {
+    "appId": "com.upan.app",
+    "productName": "Upan",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "app-bundle/**/*",
+      "package.json"
+    ],
+    "extraResources": [],
+    "win": {
+      "target": [
+        "zip"
+      ]
+    }
+  }
+}

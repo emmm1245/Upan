@@ -1,0 +1,178 @@
+/* 这个文件用于放置应用的全局基础样式。 */
+:root {
+  --upan-page-text: #111111;
+  --upan-page-bg: #f7f7f5;
+  --upan-page-bg-gradient-start: #fbfbfa;
+  --upan-page-bg-gradient-end: #f3f3f1;
+  --upan-muted-text: #66645c;
+  --upan-soft-text: #8f8c82;
+  --upan-header-action-border: #d9d9d4;
+  --upan-header-action-bg: rgba(255, 255, 255, 0.55);
+  --upan-panel-border: #d9d9d4;
+  --upan-panel-bg: rgba(255, 255, 255, 0.88);
+  --upan-panel-shadow: 0 16px 40px rgba(17, 17, 17, 0.04);
+  --upan-surface-border: #ecece6;
+  --upan-surface-bg: #fcfcfa;
+  --upan-surface-bg-hover: #f7f7f2;
+  --upan-strong-text: #23211b;
+  --upan-chip-active-bg: #23211b;
+  --upan-chip-active-text: #ffffff;
+  --upan-reasoning-label: #6f6a60;
+  --upan-reasoning-text: #2f2d28;
+  --upan-reasoning-shine-base: #7f7f7f;
+  --upan-reasoning-shine-highlight: #111111;
+  --upan-reasoning-shine-tail: #5f5f5f;
+  --upan-code-bg: #f3f3ef;
+  --upan-pre-bg: #f7f7f3;
+  --upan-quote-border: #d9d9d4;
+  --upan-divider: #e7e7e1;
+  --upan-user-bubble-border: #dddddd;
+  --upan-user-bubble-bg: #ffffff;
+  --upan-user-bubble-text: #111111;
+  --upan-user-bubble-role: #666666;
+  --upan-ai-conversation-border: #e7e0d4;
+  --upan-ai-conversation-bg:
+    radial-gradient(circle at top left, rgba(255, 255, 255, 0.95), rgba(247, 243, 235, 0.88)),
+    linear-gradient(180deg, #fbfaf7 0%, #f4efe7 100%);
+  --upan-ai-conversation-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.82),
+    0 18px 44px rgba(42, 35, 23, 0.06);
+  --upan-ai-scroll-thumb: rgba(125, 119, 109, 0.3);
+  --upan-ai-empty-border: #d9d1c3;
+  --upan-ai-empty-bg: rgba(255, 255, 255, 0.54);
+  --upan-ai-empty-title: #272119;
+  --upan-ai-input-border: #ddd5c8;
+  --upan-ai-input-bg: rgba(255, 255, 255, 0.96);
+  --upan-ai-input-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 14px 28px rgba(32, 27, 18, 0.06);
+  --upan-ai-input-focus-border: #bfb3a0;
+  --upan-ai-input-focus-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 16px 34px rgba(32, 27, 18, 0.08);
+  --upan-ai-send-bg: #fbfaf7;
+  --upan-ai-send-bg-hover: #f4efe7;
+  --upan-ai-send-color: #6c6c6c;
+  --upan-ai-send-color-hover: #1f1f1f;
+  color: #111111;
+  background: #f7f7f5;
+  font-family:
+    'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  line-height: 1.5;
+  font-weight: 400;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  min-height: 100vh;
+  margin: 0;
+}
+
+body {
+  min-width: 320px;
+  color: var(--upan-page-text);
+  background:
+    linear-gradient(180deg, var(--upan-page-bg-gradient-start) 0%, var(--upan-page-bg-gradient-end) 100%);
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+html[data-theme='dark'] {
+  --upan-page-text: #f3efe6;
+  --upan-page-bg: #141414;
+  --upan-page-bg-gradient-start: #1b1b1b;
+  --upan-page-bg-gradient-end: #111111;
+  --upan-muted-text: #a6a095;
+  --upan-soft-text: #8d877d;
+  --upan-header-action-border: #303030;
+  --upan-header-action-bg: rgba(255, 255, 255, 0.04);
+  --upan-panel-border: #303030;
+  --upan-panel-bg: rgba(28, 28, 28, 0.9);
+  --upan-panel-shadow: 0 16px 40px rgba(0, 0, 0, 0.22);
+  --upan-surface-border: #343434;
+  --upan-surface-bg: #202020;
+  --upan-surface-bg-hover: #262626;
+  --upan-strong-text: #f3efe6;
+  --upan-chip-active-bg: #f1ece2;
+  --upan-chip-active-text: #111111;
+  --upan-reasoning-label: #b9b2a6;
+  --upan-reasoning-text: #d8d2c8;
+  --upan-reasoning-shine-base: #8f887d;
+  --upan-reasoning-shine-highlight: #f3efe6;
+  --upan-reasoning-shine-tail: #b7afa2;
+  --upan-code-bg: #232323;
+  --upan-pre-bg: #1d1d1d;
+  --upan-quote-border: #3a3a3a;
+  --upan-divider: #333333;
+  --upan-user-bubble-border: #2f2f2f;
+  --upan-user-bubble-bg: #000000;
+  --upan-user-bubble-text: #ffffff;
+  --upan-user-bubble-role: #bbbbbb;
+  --upan-ai-conversation-border: #323232;
+  --upan-ai-conversation-bg:
+    radial-gradient(circle at top left, rgba(44, 44, 44, 0.92), rgba(24, 24, 24, 0.92)),
+    linear-gradient(180deg, #1b1b1b 0%, #151515 100%);
+  --upan-ai-conversation-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 18px 44px rgba(0, 0, 0, 0.28);
+  --upan-ai-scroll-thumb: rgba(172, 165, 152, 0.28);
+  --upan-ai-empty-border: #3a3a3a;
+  --upan-ai-empty-bg: rgba(255, 255, 255, 0.03);
+  --upan-ai-empty-title: #f3efe6;
+  --upan-ai-input-border: #343434;
+  --upan-ai-input-bg: rgba(27, 27, 27, 0.96);
+  --upan-ai-input-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 14px 28px rgba(0, 0, 0, 0.24);
+  --upan-ai-input-focus-border: #5a5a5a;
+  --upan-ai-input-focus-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 16px 34px rgba(0, 0, 0, 0.3);
+  --upan-ai-send-bg: #262626;
+  --upan-ai-send-bg-hover: #303030;
+  --upan-ai-send-color: #bbb5a9;
+  --upan-ai-send-color-hover: #f3efe6;
+  color: #f3efe6;
+  background: #141414;
+}
+
+html[data-theme='dark'] body {
+  color: var(--upan-page-text);
+}
+
+.n-switch:not(.n-switch--active) .n-switch__unchecked {
+  color: #66645c;
+}
+
+.n-switch:not(.n-switch--active) .n-switch__checked,
+.n-switch.n-switch--active .n-switch__unchecked {
+  color: transparent;
+}
+
+.n-switch.n-switch--active .n-switch__checked {
+  color: #ffffff;
+}
+
+html[data-theme='dark'] .n-switch:not(.n-switch--active) .n-switch__unchecked {
+  color: #f3efe6;
+}
+
+html[data-theme='dark'] .n-switch.n-switch--active .n-switch__button {
+  background-color: #111111;
+}
+
+html[data-theme='dark'] .n-switch.n-switch--active .n-switch__checked {
+  color: #111111;
+}

@@ -1,0 +1,60 @@
+// 这个文件用于统一管理 server 的资源目录与用户数据目录路径。
+import path from 'node:path'
+
+export type RuntimePathOptions = {
+  cwd?: string
+  dataDir?: string
+  resourceDir?: string
+}
+
+export type RuntimePaths = {
+  cwd: string
+  resourceDir: string
+  dataDir: string
+  backupDir: string
+  databaseFile: string
+  graduateSqlFile: string
+  bookshelfRootDir: string
+  bookshelfFilesDir: string
+  bookshelfThumbnailsDir: string
+  bookshelfNotebooksDir: string
+  mathSolverRootDir: string
+  mathSolverUploadsDir: string
+  uagentRootDir: string
+  uagentUploadsDir: string
+}
+
+let runtimePathOptions: RuntimePathOptions = {}
+
+export function configureRuntimePaths(options: RuntimePathOptions) {
+  runtimePathOptions = {
+    ...runtimePathOptions,
+    ...options,
+  }
+}
+
+export function getRuntimePaths(): RuntimePaths {
+  const cwd = runtimePathOptions.cwd ?? process.cwd()
+  const resourceDir = runtimePathOptions.resourceDir ?? cwd
+  const dataDir = runtimePathOptions.dataDir ?? path.resolve(cwd, 'data')
+  const bookshelfRootDir = path.join(dataDir, 'bookshelf')
+  const mathSolverRootDir = path.join(dataDir, 'math-solver')
+  const uagentRootDir = path.join(dataDir, 'uagent')
+
+  return {
+    cwd,
+    resourceDir,
+    dataDir,
+    backupDir: path.join(dataDir, 'backups'),
+    databaseFile: path.join(dataDir, 'upan.db'),
+    graduateSqlFile: path.join(resourceDir, '考研英语.sql'),
+    bookshelfRootDir,
+    bookshelfFilesDir: path.join(bookshelfRootDir, 'files'),
+    bookshelfThumbnailsDir: path.join(bookshelfRootDir, 'thumbnails'),
+    bookshelfNotebooksDir: path.join(bookshelfRootDir, 'notebooks'),
+    mathSolverRootDir,
+    mathSolverUploadsDir: path.join(mathSolverRootDir, 'uploads'),
+    uagentRootDir,
+    uagentUploadsDir: path.join(uagentRootDir, 'uploads'),
+  }
+}

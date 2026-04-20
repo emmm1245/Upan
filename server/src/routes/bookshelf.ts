@@ -1,0 +1,1072 @@
+// 这个文件用于注册书架模块的导入、阅读和书籍管理接口。
+import { randomUUID } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { pipeline } from 'node:stream/promises'
+
+import type { FastifyPluginAsync } from 'fastify'
+import type { MultipartFile } from '@fastify/multipart'
+
+import { getRuntimePaths } from '../config/paths'
+import {
+  createBookshelfFolder,
+  createBookshelfNote,
+  createBookshelfNotebook,
+  deleteBookshelfNode,
+  deleteBookshelfNotebook,
+  getBookshelfNoteContent,
+  getBookshelfNoteNodeById,
+  getBookshelfNotebookById,
+  listBookshelfNotebookTree,
+  listBookshelfNotebooks,
+  moveBookshelfNode,
+  renameBookshelfNode,
+  renameBookshelfNotebook,
+  updateBookshelfNoteContent,
+} from '../modules/bookshelf/notebook-repository'
+import {
+  createBookshelfBook,
+  deleteBookshelfBook,
+  getBookshelfBookAssetsById,
+  getBookshelfBookById,
+  listBookshelfBooks,
+  renameBookshelfBook,
+  updateBookshelfBookReading,
+} from '../modules/bookshelf/repository'
+import {
+  normalizeBookshelfFolderCreateInput,
+  normalizeBookshelfNodeMoveInput,
+  normalizeBookshelfNodeRenameInput,
+  normalizeBookshelfNoteContentUpdateInput,
+  normalizeBookshelfNoteCreateInput,
+  normalizeBookshelfNotebookCreateInput,
+  normalizeBookshelfNotebookRenameInput,
+} from '../modules/bookshelf/notebook-validation'
+import {
+  normalizeBookshelfBookCreateInput,
+  normalizeBookshelfBookReadingUpdateInput,
+  normalizeBookshelfBookRenameInput,
+} from '../modules/bookshelf/validation'
+
+const errorSchema = {
+  type: 'object',
+  properties: {
+    message: { type: 'string' },
+  },
+  required: ['message'],
+} as const
+
+const bookshelfBookSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    name: { type: 'string' },
+    fileName: { type: 'string' },
+    pageCount: { type: 'number' },
+    currentPage: { type: 'number' },
+    coverOffset: { type: 'number' },
+    answerPage: {
+      anyOf: [{ type: 'number' }, { type: 'null' }],
+    },
+    preferCorrectedPageJump: { type: 'boolean' },
+    pdfUrl: { type: 'string' },
+    thumbnailUrl: { type: 'string' },
+    createdAt: { type: 'string' },
+    updatedAt: { type: 'string' },
+  },
+  required: [
+    'id',
+    'name',
+    'fileName',
+    'pageCount',
+    'currentPage',
+    'coverOffset',
+    'answerPage',
+    'preferCorrectedPageJump',
+    'pdfUrl',
+    'thumbnailUrl',
+    'createdAt',
+    'updatedAt',
+  ],
+} as const
+
+const bookshelfNotebookSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    name: { type: 'string' },
+    rootPath: { type: 'string' },
+    noteCount: { type: 'number' },
+    createdAt: { type: 'string' },
+    updatedAt: { type: 'string' },
+  },
+  required: ['id', 'name', 'rootPath', 'noteCount', 'createdAt', 'updatedAt'],
+} as const
+
+const bookshelfNoteNodeSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    notebookId: { type: 'string' },
+    parentId: {
+      anyOf: [{ type: 'string' }, { type: 'null' }],
+    },
+    type: { type: 'string', enum: ['folder', 'note'] },
+    name: { type: 'string' },
+    relativePath: { type: 'string' },
+    createdAt: { type: 'string' },
+    updatedAt: { type: 'string' },
+    children: {
+      type: 'array',
+      items: {},
+    },
+  },
+  required: [
+    'id',
+    'notebookId',
+    'parentId',
+    'type',
+    'name',
+    'relativePath',
+    'createdAt',
+    'updatedAt',
+    'children',
+  ],
+} as const
+
+const bookshelfNoteContentSchema = {
+  type: 'object',
+  properties: {
+    item: bookshelfNoteNodeSchema,
+    content: { type: 'string' },
+  },
+  required: ['item', 'content'],
+} as const
+
+export const bookshelfRoutes: FastifyPluginAsync = async (app) => {
+  const runtimePaths = getRuntimePaths()
+
+  app.get('/books', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '获取书架书籍列表',
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            items: {
+              type: 'array',
+              items: bookshelfBookSchema,
+            },
+          },
+          required: ['items'],
+        },
+      },
+    },
+  }, async () => ({
+    items: listBookshelfBooks(),
+  }))
+
+  app.get('/notebooks', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '获取笔记本列表',
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            items: {
+              type: 'array',
+              items: bookshelfNotebookSchema,
+            },
+          },
+          required: ['items'],
+        },
+      },
+    },
+  }, async () => ({
+    items: listBookshelfNotebooks(),
+  }))
+
+  app.post('/notebooks', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '创建笔记本',
+      body: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+        },
+        required: ['name'],
+      },
+      response: {
+        201: {
+          type: 'object',
+          properties: {
+            item: bookshelfNotebookSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const input = normalizeBookshelfNotebookCreateInput((request.body as { name?: string }).name)
+      const item = createBookshelfNotebook(randomUUID(), input.name, new Date().toISOString())
+
+      reply.code(201)
+      return { item }
+    } catch (error) {
+      reply.code(400)
+      return {
+        message: error instanceof Error ? error.message : '创建笔记本失败。',
+      }
+    }
+  })
+
+  app.patch('/notebooks/:notebookId', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '重命名笔记本',
+      params: {
+        type: 'object',
+        properties: {
+          notebookId: { type: 'string' },
+        },
+        required: ['notebookId'],
+      },
+      body: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+        },
+        required: ['name'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: bookshelfNotebookSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const notebookId = String((request.params as { notebookId?: string }).notebookId ?? '')
+    const notebook = notebookId ? getBookshelfNotebookById(notebookId) : null
+
+    if (!notebook) {
+      reply.code(404)
+      return { message: '笔记本不存在。' }
+    }
+
+    try {
+      const input = normalizeBookshelfNotebookRenameInput(request.body)
+      const item = renameBookshelfNotebook(notebookId, input.name, new Date().toISOString())
+
+      if (!item) {
+        throw new Error('重命名笔记本失败。')
+      }
+
+      return { item }
+    } catch (error) {
+      reply.code(400)
+      return {
+        message: error instanceof Error ? error.message : '重命名笔记本失败。',
+      }
+    }
+  })
+
+  app.get('/notebooks/:notebookId', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '获取单个笔记本',
+      params: {
+        type: 'object',
+        properties: {
+          notebookId: { type: 'string' },
+        },
+        required: ['notebookId'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: bookshelfNotebookSchema,
+          },
+          required: ['item'],
+        },
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const notebookId = String((request.params as { notebookId?: string }).notebookId ?? '')
+    const notebook = notebookId ? getBookshelfNotebookById(notebookId) : null
+
+    if (!notebook) {
+      reply.code(404)
+      return { message: '笔记本不存在。' }
+    }
+
+    return { item: notebook }
+  })
+
+  app.delete('/notebooks/:notebookId', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '删除笔记本',
+      params: {
+        type: 'object',
+        properties: {
+          notebookId: { type: 'string' },
+        },
+        required: ['notebookId'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            ok: { type: 'boolean' },
+          },
+          required: ['ok'],
+        },
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const notebookId = String((request.params as { notebookId?: string }).notebookId ?? '')
+    const notebook = notebookId ? getBookshelfNotebookById(notebookId) : null
+
+    if (!notebook) {
+      reply.code(404)
+      return { message: '笔记本不存在。' }
+    }
+
+    deleteBookshelfNotebook(notebookId)
+    return { ok: true }
+  })
+
+  app.get('/notebooks/:notebookId/tree', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '获取笔记本目录树',
+      params: {
+        type: 'object',
+        properties: {
+          notebookId: { type: 'string' },
+        },
+        required: ['notebookId'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            items: {
+              type: 'array',
+              items: bookshelfNoteNodeSchema,
+            },
+          },
+          required: ['items'],
+        },
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const notebookId = String((request.params as { notebookId?: string }).notebookId ?? '')
+    const notebook = notebookId ? getBookshelfNotebookById(notebookId) : null
+
+    if (!notebook) {
+      reply.code(404)
+      return { message: '笔记本不存在。' }
+    }
+
+    return {
+      items: listBookshelfNotebookTree(notebookId),
+    }
+  })
+
+  app.post('/notebooks/:notebookId/folders', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '创建目录',
+      params: {
+        type: 'object',
+        properties: {
+          notebookId: { type: 'string' },
+        },
+        required: ['notebookId'],
+      },
+      body: {
+        type: 'object',
+        properties: {
+          parentId: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+          name: { type: 'string' },
+        },
+        required: ['name'],
+      },
+      response: {
+        201: {
+          type: 'object',
+          properties: {
+            item: bookshelfNoteNodeSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const notebookId = String((request.params as { notebookId?: string }).notebookId ?? '')
+    const notebook = notebookId ? getBookshelfNotebookById(notebookId) : null
+
+    if (!notebook) {
+      reply.code(404)
+      return { message: '笔记本不存在。' }
+    }
+
+    try {
+      const input = normalizeBookshelfFolderCreateInput(request.body)
+      const item = createBookshelfFolder(notebookId, input.parentId, input.name, new Date().toISOString())
+
+      if (!item) {
+        throw new Error('创建目录失败。')
+      }
+
+      reply.code(201)
+      return { item }
+    } catch (error) {
+      reply.code(400)
+      return {
+        message: error instanceof Error ? error.message : '创建目录失败。',
+      }
+    }
+  })
+
+  app.post('/notebooks/:notebookId/notes', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '创建 Markdown 笔记',
+      params: {
+        type: 'object',
+        properties: {
+          notebookId: { type: 'string' },
+        },
+        required: ['notebookId'],
+      },
+      body: {
+        type: 'object',
+        properties: {
+          parentId: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+          name: { type: 'string' },
+        },
+        required: ['name'],
+      },
+      response: {
+        201: {
+          type: 'object',
+          properties: {
+            item: bookshelfNoteNodeSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const notebookId = String((request.params as { notebookId?: string }).notebookId ?? '')
+    const notebook = notebookId ? getBookshelfNotebookById(notebookId) : null
+
+    if (!notebook) {
+      reply.code(404)
+      return { message: '笔记本不存在。' }
+    }
+
+    try {
+      const input = normalizeBookshelfNoteCreateInput(request.body)
+      const item = createBookshelfNote(notebookId, input.parentId, input.name, new Date().toISOString())
+
+      if (!item) {
+        throw new Error('创建笔记失败。')
+      }
+
+      reply.code(201)
+      return { item }
+    } catch (error) {
+      reply.code(400)
+      return {
+        message: error instanceof Error ? error.message : '创建笔记失败。',
+      }
+    }
+  })
+
+  app.patch('/nodes/:nodeId', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '重命名目录或笔记',
+      params: {
+        type: 'object',
+        properties: {
+          nodeId: { type: 'string' },
+        },
+        required: ['nodeId'],
+      },
+      body: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+        },
+        required: ['name'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: bookshelfNoteNodeSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const nodeId = String((request.params as { nodeId?: string }).nodeId ?? '')
+    const node = nodeId ? getBookshelfNoteNodeById(nodeId) : null
+
+    if (!node) {
+      reply.code(404)
+      return { message: '节点不存在。' }
+    }
+
+    try {
+      const input = normalizeBookshelfNodeRenameInput(request.body, node.type)
+      const item = renameBookshelfNode(nodeId, input.name, new Date().toISOString())
+
+      if (!item) {
+        throw new Error('重命名失败。')
+      }
+
+      return { item }
+    } catch (error) {
+      reply.code(400)
+      return {
+        message: error instanceof Error ? error.message : '重命名失败。',
+      }
+    }
+  })
+
+  app.delete('/nodes/:nodeId', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '删除目录或笔记',
+      params: {
+        type: 'object',
+        properties: {
+          nodeId: { type: 'string' },
+        },
+        required: ['nodeId'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            ok: { type: 'boolean' },
+          },
+          required: ['ok'],
+        },
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const nodeId = String((request.params as { nodeId?: string }).nodeId ?? '')
+    const node = nodeId ? getBookshelfNoteNodeById(nodeId) : null
+
+    if (!node) {
+      reply.code(404)
+      return { message: '节点不存在。' }
+    }
+
+    deleteBookshelfNode(nodeId, new Date().toISOString())
+    return { ok: true }
+  })
+
+  app.patch('/nodes/:nodeId/move', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '移动目录或笔记',
+      params: {
+        type: 'object',
+        properties: {
+          nodeId: { type: 'string' },
+        },
+        required: ['nodeId'],
+      },
+      body: {
+        type: 'object',
+        properties: {
+          parentId: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+        },
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: bookshelfNoteNodeSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const nodeId = String((request.params as { nodeId?: string }).nodeId ?? '')
+    const node = nodeId ? getBookshelfNoteNodeById(nodeId) : null
+
+    if (!node) {
+      reply.code(404)
+      return { message: '节点不存在。' }
+    }
+
+    try {
+      const input = normalizeBookshelfNodeMoveInput(request.body)
+      const item = moveBookshelfNode(nodeId, input.parentId, new Date().toISOString())
+
+      if (!item) {
+        throw new Error('移动失败。')
+      }
+
+      return { item }
+    } catch (error) {
+      reply.code(400)
+      return {
+        message: error instanceof Error ? error.message : '移动失败。',
+      }
+    }
+  })
+
+  app.get('/notes/:nodeId/content', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '读取 Markdown 笔记内容',
+      params: {
+        type: 'object',
+        properties: {
+          nodeId: { type: 'string' },
+        },
+        required: ['nodeId'],
+      },
+      response: {
+        200: bookshelfNoteContentSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const nodeId = String((request.params as { nodeId?: string }).nodeId ?? '')
+    const result = nodeId ? getBookshelfNoteContent(nodeId) : null
+
+    if (!result) {
+      reply.code(404)
+      return { message: '笔记不存在。' }
+    }
+
+    return {
+      item: result.node,
+      content: result.content,
+    }
+  })
+
+  app.put('/notes/:nodeId/content', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '保存 Markdown 笔记内容',
+      params: {
+        type: 'object',
+        properties: {
+          nodeId: { type: 'string' },
+        },
+        required: ['nodeId'],
+      },
+      body: {
+        type: 'object',
+        properties: {
+          content: { type: 'string' },
+        },
+        required: ['content'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: bookshelfNoteNodeSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const nodeId = String((request.params as { nodeId?: string }).nodeId ?? '')
+    const node = nodeId ? getBookshelfNoteNodeById(nodeId) : null
+
+    if (!node || node.type !== 'note') {
+      reply.code(404)
+      return { message: '笔记不存在。' }
+    }
+
+    try {
+      const input = normalizeBookshelfNoteContentUpdateInput(request.body)
+      const item = updateBookshelfNoteContent(nodeId, input.content, new Date().toISOString())
+
+      if (!item) {
+        throw new Error('保存笔记失败。')
+      }
+
+      return { item }
+    } catch (error) {
+      reply.code(400)
+      return {
+        message: error instanceof Error ? error.message : '保存笔记失败。',
+      }
+    }
+  })
+
+  app.post('/books', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '导入一本 PDF 书籍',
+      consumes: ['multipart/form-data'],
+      response: {
+        201: {
+          type: 'object',
+          properties: {
+            item: bookshelfBookSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    let pdfTargetPath = ''
+    let thumbnailTargetPath = ''
+
+    try {
+      const parts = request.parts()
+      let fileName = ''
+      let nameValue: unknown = ''
+      let pageCountValue: unknown = ''
+      let hasPdfFile = false
+      let hasThumbnailFile = false
+      const bookId = randomUUID()
+
+      for await (const part of parts) {
+        if (part.type === 'file') {
+          if (part.fieldname === 'file') {
+            validatePdfFile(part)
+            const pdfExtension = path.extname(part.filename || '').toLowerCase() || '.pdf'
+            pdfTargetPath = path.join(runtimePaths.bookshelfFilesDir, `${bookId}${pdfExtension}`)
+            fileName = part.filename || ''
+            hasPdfFile = true
+            await writeMultipartFile(part, pdfTargetPath)
+            continue
+          }
+
+          if (part.fieldname === 'thumbnail') {
+            validateThumbnailFile(part)
+            const thumbnailExtension = path.extname(part.filename || '').toLowerCase() || '.png'
+            thumbnailTargetPath = path.join(runtimePaths.bookshelfThumbnailsDir, `${bookId}${thumbnailExtension}`)
+            hasThumbnailFile = true
+            await writeMultipartFile(part, thumbnailTargetPath)
+            continue
+          }
+
+          part.file.resume()
+          continue
+        }
+
+        if (part.fieldname === 'name') {
+          nameValue = part.value
+          continue
+        }
+
+        if (part.fieldname === 'pageCount') {
+          pageCountValue = part.value
+        }
+      }
+
+      if (!hasPdfFile) {
+        throw new Error('请选择 PDF 文件。')
+      }
+
+      if (!hasThumbnailFile) {
+        throw new Error('缺少封面缩略图。')
+      }
+
+      const input = normalizeBookshelfBookCreateInput({
+        name: nameValue,
+        pageCount: pageCountValue,
+      })
+      const now = new Date().toISOString()
+
+      const item = createBookshelfBook(bookId, {
+        ...input,
+        fileName: fileName || `${input.name}.pdf`,
+        filePath: pdfTargetPath,
+        thumbnailPath: thumbnailTargetPath,
+      }, now)
+
+      if (!item) {
+        throw new Error('导入书籍失败。')
+      }
+
+      reply.code(201)
+
+      return {
+        item,
+      }
+    } catch (error) {
+      if (pdfTargetPath) {
+        safeUnlink(pdfTargetPath)
+      }
+
+      if (thumbnailTargetPath) {
+        safeUnlink(thumbnailTargetPath)
+      }
+
+      reply.code(400)
+
+      return {
+        message: error instanceof Error ? error.message : '导入 PDF 失败。',
+      }
+    }
+  })
+
+  app.get('/books/:id', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '获取单本书详情',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: bookshelfBookSchema,
+          },
+          required: ['item'],
+        },
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '')
+    const item = id ? getBookshelfBookById(id) : null
+
+    if (!item) {
+      reply.code(404)
+      return { message: '书籍不存在。' }
+    }
+
+    return { item }
+  })
+
+  app.patch('/books/:id', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '更新书名',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      body: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+        },
+        required: ['name'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: bookshelfBookSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '')
+    const book = id ? getBookshelfBookById(id) : null
+
+    if (!book) {
+      reply.code(404)
+      return { message: '书籍不存在。' }
+    }
+
+    try {
+      const item = renameBookshelfBook(id, normalizeBookshelfBookRenameInput(request.body), new Date().toISOString())
+
+      if (!item) {
+        throw new Error('更新书名失败。')
+      }
+
+      return {
+        item,
+      }
+    } catch (error) {
+      reply.code(400)
+      return {
+        message: error instanceof Error ? error.message : '更新书名失败。',
+      }
+    }
+  })
+
+  app.patch('/books/:id/reading', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '更新阅读状态和设置',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      body: {
+        type: 'object',
+        properties: {
+          currentPage: { type: 'number' },
+          coverOffset: { type: 'number' },
+          answerPage: {
+            anyOf: [{ type: 'number' }, { type: 'null' }],
+          },
+          preferCorrectedPageJump: { type: 'boolean' },
+        },
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: bookshelfBookSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '')
+    const book = id ? getBookshelfBookById(id) : null
+
+    if (!book) {
+      reply.code(404)
+      return { message: '书籍不存在。' }
+    }
+
+    try {
+      const item = updateBookshelfBookReading(
+        id,
+        normalizeBookshelfBookReadingUpdateInput(request.body),
+        new Date().toISOString(),
+      )
+
+      if (!item) {
+        throw new Error('保存阅读状态失败。')
+      }
+
+      return { item }
+    } catch (error) {
+      reply.code(400)
+      return {
+        message: error instanceof Error ? error.message : '保存阅读状态失败。',
+      }
+    }
+  })
+
+  app.delete('/books/:id', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '删除书籍',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            ok: { type: 'boolean' },
+          },
+          required: ['ok'],
+        },
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '')
+    const assets = id ? getBookshelfBookAssetsById(id) : null
+
+    if (!assets) {
+      reply.code(404)
+      return { message: '书籍不存在。' }
+    }
+
+    deleteBookshelfBook(id)
+    safeUnlink(assets.filePath)
+    safeUnlink(assets.thumbnailPath)
+
+    return { ok: true }
+  })
+}
+
+function validatePdfFile(file: MultipartFile) {
+  const fileName = file.filename?.toLowerCase() ?? ''
+  const mimeType = file.mimetype.toLowerCase()
+
+  if (!fileName.endsWith('.pdf') && mimeType !== 'application/pdf') {
+    throw new Error('只支持导入 PDF 文件。')
+  }
+}
+
+function validateThumbnailFile(file: MultipartFile) {
+  const mimeType = file.mimetype.toLowerCase()
+
+  if (!mimeType.startsWith('image/')) {
+    throw new Error('封面缩略图无效。')
+  }
+}
+
+async function writeMultipartFile(file: MultipartFile, targetPath: string) {
+  await pipeline(file.file, fs.createWriteStream(targetPath))
+}
+
+function safeUnlink(targetPath: string) {
+  try {
+    fs.unlinkSync(targetPath)
+  } catch {
+    // 忽略文件已经不存在的情况。
+  }
+}

@@ -1,0 +1,591 @@
+// 这个文件用于注册 UAgent 会话、运行与流式对话骨架路由。
+import { randomUUID } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { pipeline } from 'node:stream/promises'
+
+import type { MultipartFile } from '@fastify/multipart'
+import type { FastifyPluginAsync } from 'fastify'
+
+import { getRuntimePaths } from '../config/paths'
+import type { RuntimeMode } from '../config/runtime-mode'
+import {
+  createUAgentSessionRecord,
+  deleteUAgentSessionRecord,
+  getUAgentRuntimeInfo,
+  getUAgentSessionDetail,
+  listUAgentSessionSummaries,
+  prepareUAgentChat,
+  renameUAgentSessionRecord,
+} from '../modules/uagent/runtime'
+import {
+  normalizeUAgentChatInput,
+  normalizeUAgentSessionCreateInput,
+  normalizeUAgentSessionRenameInput,
+} from '../modules/uagent/validation'
+import { buildUiMessageStreamHeaders } from './math/helpers'
+
+const errorSchema = {
+  type: 'object',
+  properties: {
+    message: { type: 'string' },
+  },
+  required: ['message'],
+} as const
+
+const uagentSessionSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    title: { type: 'string' },
+    status: { type: 'string' },
+    featureKey: { type: 'string' },
+    todos: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          content: { type: 'string' },
+          activeForm: { type: 'string' },
+          status: { type: 'string' },
+        },
+        required: ['content', 'activeForm', 'status'],
+      },
+    },
+    templateId: { type: 'string' },
+    model: { type: 'string' },
+    lastRunId: { type: 'string' },
+    lastRunStatus: { type: 'string' },
+    lastMessageAt: { type: 'string' },
+    createdAt: { type: 'string' },
+    updatedAt: { type: 'string' },
+    runCount: { type: 'number' },
+  },
+  required: ['id', 'title', 'status', 'featureKey', 'todos', 'templateId', 'model', 'lastRunId', 'lastRunStatus', 'lastMessageAt', 'createdAt', 'updatedAt', 'runCount'],
+} as const
+
+const uagentRunSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    sessionId: { type: 'string' },
+    status: { type: 'string' },
+    userPrompt: { type: 'string' },
+    featureKey: { type: 'string' },
+    templateId: { type: 'string' },
+    model: { type: 'string' },
+    outputFile: { type: 'string' },
+    outputOffset: { type: 'number' },
+    stepCount: { type: 'number' },
+    errorMessage: { type: 'string' },
+    startedAt: { type: 'string' },
+    finishedAt: { type: 'string' },
+    createdAt: { type: 'string' },
+    updatedAt: { type: 'string' },
+  },
+  required: ['id', 'sessionId', 'status', 'userPrompt', 'featureKey', 'templateId', 'model', 'outputFile', 'outputOffset', 'stepCount', 'errorMessage', 'startedAt', 'finishedAt', 'createdAt', 'updatedAt'],
+} as const
+
+const uagentMessagePartSchema = {
+  type: 'object',
+  properties: {
+    type: { type: 'string' },
+    text: { type: 'string' },
+    mediaType: { type: 'string' },
+    filename: { type: 'string' },
+    url: { type: 'string' },
+  },
+  required: ['type'],
+} as const
+
+const uagentMessageSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    role: { type: 'string' },
+    parts: {
+      type: 'array',
+      items: uagentMessagePartSchema,
+    },
+  },
+  required: ['id', 'role', 'parts'],
+} as const
+
+const uagentUploadSchema = {
+  type: 'object',
+  properties: {
+    fileName: { type: 'string' },
+    mediaType: { type: 'string' },
+    url: { type: 'string' },
+  },
+  required: ['fileName', 'mediaType', 'url'],
+} as const
+
+const uagentRuntimeSchema = {
+  type: 'object',
+  properties: {
+    featureKey: { type: 'string' },
+    templateId: { type: 'string' },
+    templateName: { type: 'string' },
+    model: { type: 'string' },
+    contextWindowTokens: { type: 'integer' },
+    providerType: { type: 'string' },
+    reasoningControl: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: ['none', 'toggle', 'effort'] },
+        defaultEnabled: { type: 'boolean' },
+        defaultEffort: { type: 'string', enum: ['minimal', 'low', 'medium', 'high'] },
+        efforts: {
+          type: 'array',
+          items: { type: 'string', enum: ['minimal', 'low', 'medium', 'high'] },
+        },
+      },
+      required: ['mode'],
+    },
+    tools: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          displayName: { type: 'string' },
+          description: { type: 'string' },
+        },
+        required: ['name', 'displayName', 'description'],
+      },
+    },
+  },
+  required: ['featureKey', 'templateId', 'templateName', 'model', 'contextWindowTokens', 'providerType', 'reasoningControl', 'tools'],
+} as const
+
+const uagentContextUsageSchema = {
+  type: 'object',
+  properties: {
+    inputTokens: { type: ['number', 'null'] },
+  },
+  required: ['inputTokens'],
+} as const
+
+export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = async (app, options) => {
+  const runtimeMode = options.runtimeMode ?? 'legacy-web'
+  const runtimePaths = getRuntimePaths()
+
+  app.post('/uploads', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '上传 UAgent 会话附件',
+      consumes: ['multipart/form-data'],
+      response: {
+        201: {
+          type: 'object',
+          properties: {
+            item: uagentUploadSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    let targetPath = ''
+
+    try {
+      const parts = request.parts()
+      let uploadedFile: MultipartFile | null = null
+
+      for await (const part of parts) {
+        if (part.type === 'file' && part.fieldname === 'file') {
+          uploadedFile = part
+          break
+        }
+
+        if (part.type === 'file') {
+          part.file.resume()
+        }
+      }
+
+      if (!uploadedFile) {
+        throw new Error('请选择附件文件。')
+      }
+
+      validateUAgentUploadFile(uploadedFile)
+      const extension = path.extname(uploadedFile.filename || '').toLowerCase() || resolveUAgentUploadExtension(uploadedFile.mimetype)
+      const storedName = `${randomUUID()}${extension}`
+      targetPath = path.join(runtimePaths.uagentUploadsDir, storedName)
+      await pipeline(uploadedFile.file, fs.createWriteStream(targetPath))
+
+      reply.code(201)
+
+      return {
+        item: {
+          fileName: uploadedFile.filename || storedName,
+          mediaType: uploadedFile.mimetype,
+          url: `/assets/uagent/uploads/${storedName}`,
+        },
+      }
+    } catch (error) {
+      if (targetPath && fs.existsSync(targetPath)) {
+        fs.rmSync(targetPath, { force: true })
+      }
+
+      reply.code(400)
+
+      return {
+        message: error instanceof Error ? error.message : '上传附件失败。',
+      }
+    }
+  })
+
+  app.get('/runtime', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '获取 UAgent 当前绑定模型信息',
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: uagentRuntimeSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+      },
+    },
+  }, async (_request, reply) => {
+    try {
+      return {
+        item: getUAgentRuntimeInfo(),
+      }
+    } catch (error) {
+      reply.code(400)
+
+      return {
+        message: error instanceof Error ? error.message : '读取 UAgent 配置失败。',
+      }
+    }
+  })
+
+  app.get('/sessions', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '获取 UAgent 会话列表',
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            items: {
+              type: 'array',
+              items: uagentSessionSchema,
+            },
+          },
+          required: ['items'],
+        },
+      },
+    },
+  }, async () => ({
+    items: listUAgentSessionSummaries(),
+  }))
+
+  app.post('/sessions', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '创建一个新的 UAgent 会话',
+      body: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+        },
+      },
+      response: {
+        201: {
+          type: 'object',
+          properties: {
+            item: uagentSessionSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const item = createUAgentSessionRecord(normalizeUAgentSessionCreateInput(request.body))
+      reply.code(201)
+
+      return {
+        item,
+      }
+    } catch (error) {
+      reply.code(400)
+
+      return {
+        message: error instanceof Error ? error.message : '创建 UAgent 会话失败。',
+      }
+    }
+  })
+
+  app.get('/sessions/:id', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '获取 UAgent 单个会话详情',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            session: uagentSessionSchema,
+            runs: {
+              type: 'array',
+              items: uagentRunSchema,
+            },
+            messages: {
+              type: 'array',
+              items: uagentMessageSchema,
+            },
+            contextUsage: uagentContextUsageSchema,
+          },
+          required: ['session', 'runs', 'messages', 'contextUsage'],
+        },
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '')
+    const detail = id ? getUAgentSessionDetail(id) : null
+
+    if (!detail) {
+      reply.code(404)
+
+      return {
+        message: 'UAgent 会话不存在。',
+      }
+    }
+
+    return detail
+  })
+
+  app.patch('/sessions/:id', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '重命名一个 UAgent 会话',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      body: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+        },
+        required: ['title'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: uagentSessionSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '')
+    const detail = id ? getUAgentSessionDetail(id) : null
+
+    if (!detail) {
+      reply.code(404)
+
+      return {
+        message: 'UAgent 会话不存在。',
+      }
+    }
+
+    try {
+      const item = renameUAgentSessionRecord(id, normalizeUAgentSessionRenameInput(request.body))
+
+      if (!item) {
+        throw new Error('重命名 UAgent 会话失败。')
+      }
+
+      return {
+        item,
+      }
+    } catch (error) {
+      reply.code(400)
+
+      return {
+        message: error instanceof Error ? error.message : '重命名 UAgent 会话失败。',
+      }
+    }
+  })
+
+  app.delete('/sessions/:id', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '删除一个 UAgent 会话',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            ok: { type: 'boolean' },
+          },
+          required: ['ok'],
+        },
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '')
+
+    if (!id || !deleteUAgentSessionRecord(id)) {
+      reply.code(404)
+
+      return {
+        message: 'UAgent 会话不存在。',
+      }
+    }
+
+    return {
+      ok: true,
+    }
+  })
+
+  app.post('/chat', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '向 UAgent 发送一条消息并获取流式回复',
+      body: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          message: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              role: { type: 'string' },
+              parts: {
+                type: 'array',
+                items: uagentMessagePartSchema,
+              },
+            },
+            required: ['id', 'role', 'parts'],
+          },
+          reasoning: {
+            type: 'object',
+            properties: {
+              enabled: { type: 'boolean' },
+              effort: { type: 'string', enum: ['minimal', 'low', 'medium', 'high'] },
+            },
+          },
+        },
+        required: ['id', 'message'],
+      },
+      response: {
+        200: {
+          type: 'null',
+          description: '返回 AI SDK UI Message stream。',
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const input = await normalizeUAgentChatInput(request.body)
+      const prepared = await prepareUAgentChat(input)
+
+      request.log.info({
+        sessionId: input.id,
+        runId: prepared.runId,
+        messageId: input.message.id,
+        partTypes: input.message.parts.map((part) => part.type),
+      }, 'uagent chat input')
+
+      reply.hijack()
+      prepared.result.pipeUIMessageStreamToResponse(reply.raw, {
+        headers: buildUiMessageStreamHeaders(
+          runtimeMode,
+          typeof request.headers.origin === 'string' ? request.headers.origin : undefined,
+        ),
+        originalMessages: prepared.originalMessages,
+        generateMessageId: () => randomUUID(),
+        sendReasoning: true,
+        onFinish: prepared.onFinish,
+        onError: prepared.onError,
+      })
+    } catch (error) {
+      reply.code(error instanceof Error && error.message.includes('不存在') ? 404 : 400)
+
+      return {
+        message: error instanceof Error ? error.message : 'UAgent 响应失败。',
+      }
+    }
+  })
+}
+
+const ALLOWED_UAGENT_UPLOAD_MIME_TYPES = new Set([
+  'application/json',
+  'application/pdf',
+  'text/csv',
+  'text/markdown',
+  'text/plain',
+])
+
+function validateUAgentUploadFile(file: MultipartFile) {
+  const mimeType = file.mimetype.toLowerCase()
+
+  if (mimeType.startsWith('image/')) {
+    return
+  }
+
+  if (ALLOWED_UAGENT_UPLOAD_MIME_TYPES.has(mimeType)) {
+    return
+  }
+
+  throw new Error('当前支持图片、PDF、txt、md、csv、json 附件。')
+}
+
+function resolveUAgentUploadExtension(mimeType: string) {
+  switch (mimeType.toLowerCase()) {
+    case 'application/json':
+      return '.json'
+    case 'application/pdf':
+      return '.pdf'
+    case 'image/gif':
+      return '.gif'
+    case 'image/jpeg':
+      return '.jpg'
+    case 'image/png':
+      return '.png'
+    case 'image/webp':
+      return '.webp'
+    case 'text/csv':
+      return '.csv'
+    case 'text/markdown':
+      return '.md'
+    case 'text/plain':
+      return '.txt'
+    default:
+      return '.bin'
+  }
+}
