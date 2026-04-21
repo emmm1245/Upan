@@ -44,6 +44,7 @@ export type EnglishWordCreateResult = {
 export type EnglishAiDictionaryCheckResult = {
   status: 'inserted' | 'invalid' | 'error' | 'skipped'
   errorMessage: string
+  aiMessage: string
 }
 
 export type EnglishWordListParams = {

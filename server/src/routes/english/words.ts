@@ -142,6 +142,7 @@ export const englishWordRoutes: FastifyPluginAsync = async (app) => {
         return {
           status: 'skipped' as const,
           errorMessage: '',
+          aiMessage: '',
         }
       }
 
@@ -155,6 +156,7 @@ export const englishWordRoutes: FastifyPluginAsync = async (app) => {
         return {
           status: 'inserted' as const,
           errorMessage: '',
+          aiMessage: input.translate,
         }
       }
 
@@ -164,6 +166,7 @@ export const englishWordRoutes: FastifyPluginAsync = async (app) => {
         return {
           status: 'invalid' as const,
           errorMessage: '',
+          aiMessage: '',
         }
       }
 
@@ -176,6 +179,7 @@ export const englishWordRoutes: FastifyPluginAsync = async (app) => {
       return {
         status: 'inserted' as const,
         errorMessage: '',
+        aiMessage: aiResult.translate,
       }
     } catch (error) {
       reply.code(400)

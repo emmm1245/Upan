@@ -50,6 +50,7 @@ export const englishAiDictionaryCheckResultSchema = {
       enum: ['inserted', 'invalid', 'error', 'skipped'],
     },
     errorMessage: { type: 'string' },
+    aiMessage: { type: 'string' },
   },
   required: ['status', 'errorMessage'],
 } as const

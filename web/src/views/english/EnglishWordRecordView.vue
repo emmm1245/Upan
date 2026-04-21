@@ -57,7 +57,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onActivated, onMounted, ref, watch } from 'vue'
+import { h, nextTick, onActivated, onMounted, ref, watch } from 'vue'
 import { NAlert, NInput, NSpin, NSwitch, useMessage } from 'naive-ui'
 
 import {
@@ -152,14 +152,33 @@ async function focusWordInput() {
 async function triggerAiDictionaryCheck(word: string) {
   try {
     const result = await checkEnglishWordAiDictionary({ word })
-    showAiDictionaryMessage(result.status, result.errorMessage)
+    showAiDictionaryMessage(result.status, result.errorMessage, result.aiMessage)
   } catch (error) {
     message.error(getErrorMessage(error, 'AI 查词失败。'))
   }
 }
 
-function showAiDictionaryMessage(status: 'inserted' | 'invalid' | 'error' | 'skipped', errorMessageText: string) {
+function showAiDictionaryMessage(
+  status: 'inserted' | 'invalid' | 'error' | 'skipped',
+  errorMessageText: string,
+  aiMessageText: string,
+) {
   if (status === 'inserted') {
+    if (aiMessageText.trim()) {
+      message.success(() => h('div', [
+        h('div', '已补录AI词典'),
+        h('div', {
+          style: {
+            marginTop: '4px',
+            opacity: '0.85',
+            whiteSpace: 'pre-wrap',
+            lineHeight: '1.45',
+          },
+        }, aiMessageText),
+      ]))
+      return
+    }
+
     message.success('已补录AI词典')
     return
   }
