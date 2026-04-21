@@ -87,14 +87,14 @@
           </div>
 
           <section class="qa-panel">
-            <div class="qa-block">
+            <div class="qa-section">
               <div class="qa-label">提问</div>
               <div class="qa-content">
                 <app-markdown-renderer :content="currentCard.question" />
               </div>
             </div>
 
-            <div class="qa-block qa-block--answer">
+            <div class="qa-section qa-section--answer">
               <div class="qa-label-row">
                 <div class="qa-label">答案</div>
                 <n-button secondary size="small" @click="toggleAnswer">
@@ -446,20 +446,21 @@ function openSourceModal() {
 }
 
 .qa-panel {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 20px 0 0;
 }
 
-.qa-block {
-  padding: 18px;
-  border: 1px solid var(--upan-surface-border);
-  border-radius: 18px;
-  background: var(--upan-surface-bg);
+.qa-section {
+  display: flex;
+  flex-direction: column;
 }
 
-.qa-block--answer {
-  background: var(--upan-panel-bg);
+.qa-section + .qa-section {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid color-mix(in srgb, var(--upan-divider) 72%, transparent);
 }
 
 .qa-label,
@@ -476,6 +477,10 @@ function openSourceModal() {
 
 .qa-content {
   line-height: 1.8;
+}
+
+.qa-section--answer {
+  min-height: 200px;
 }
 
 .answer-placeholder {

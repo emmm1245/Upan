@@ -17,18 +17,16 @@
           <p class="entry-description">{{ entry.description }}</p>
         </div>
 
-        <n-grid cols="2" :x-gap="14" class="entry-meta">
-          <n-gi>
-            <div class="meta-item">
-              <n-statistic label="总数" :value="entry.count" />
-            </div>
-          </n-gi>
-          <n-gi>
-            <div class="meta-item">
-              <n-statistic label="最近更新" :value="entry.updatedAt" />
-            </div>
-          </n-gi>
-        </n-grid>
+        <div class="entry-meta">
+          <div class="meta-row">
+            <span class="meta-label">总数</span>
+            <strong class="meta-value">{{ entry.count }}</strong>
+          </div>
+          <div class="meta-row">
+            <span class="meta-label">最近更新</span>
+            <span class="meta-value meta-value--muted">{{ entry.updatedAt }}</span>
+          </div>
+        </div>
 
         <n-button type="primary" secondary @click="handleEnter(entry.path)">
           进入{{ entry.title }}
@@ -40,7 +38,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { NAlert, NButton, NGi, NGrid, NSpin, NStatistic } from 'naive-ui'
+import { NAlert, NButton, NSpin } from 'naive-ui'
 import { useRouter } from 'vue-router'
 
 import { fetchMathOverviewStats, type MathOverviewStats } from '../../app/api/math'
@@ -130,7 +128,7 @@ function handleEnter(path: string) {
 .entry-card {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 20px;
   padding: 24px;
   border: 1px solid var(--upan-panel-border);
   border-radius: 20px;
@@ -150,16 +148,44 @@ function handleEnter(path: string) {
   line-height: 1.7;
 }
 
-.meta-item {
-  padding: 14px 16px;
-  border: 1px solid var(--upan-surface-border);
-  border-radius: 14px;
-  background: var(--upan-surface-bg);
+.entry-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 2px;
 }
 
-.entry-meta :deep(.n-statistic) {
-  --n-label-font-size: 12px;
-  --n-value-font-size: 16px;
+.meta-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--upan-divider) 72%, transparent);
+}
+
+.meta-row:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.meta-label {
+  font-size: 12px;
+  color: var(--upan-soft-text);
+  white-space: nowrap;
+}
+
+.meta-value {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--upan-strong-text);
+  text-align: right;
+}
+
+.meta-value--muted {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--upan-muted-text);
 }
 
 @media (max-width: 960px) {

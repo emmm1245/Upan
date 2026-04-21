@@ -182,10 +182,15 @@
           <div class="preview-block">
             <div class="preview-title-row">
               <span class="preview-label">{{ mode === 'point' ? '正文' : '题目' }}</span>
-              <n-switch v-model:value="chunkStates[index]!.renderContent" size="small">
-                <template #checked>渲染</template>
-                <template #unchecked>原文</template>
-              </n-switch>
+              <div class="preview-inline-actions">
+                <n-button text type="error" @click="handleRemoveChunk(index)">
+                  删除这一块
+                </n-button>
+                <n-switch v-model:value="chunkStates[index]!.renderContent" size="small">
+                  <template #checked>渲染</template>
+                  <template #unchecked>原文</template>
+                </n-switch>
+              </div>
             </div>
             <div class="preview-body">
               <app-markdown-renderer
@@ -230,9 +235,6 @@
           <div class="preview-block">
             <div class="preview-title-row">
               <span class="preview-label">标签</span>
-              <n-button text type="error" @click="handleRemoveChunk(index)">
-                删除这一块
-              </n-button>
             </div>
             <div class="result-row">
               <span v-if="chunkStates[index]?.tagMessage" class="result-text">{{ chunkStates[index]?.tagMessage }}</span>
@@ -361,7 +363,6 @@ type MathBatchRecordDraft = {
   selectedFileName: string
   inputText: string
   parseErrorMessage: string
-  renderPreview: boolean
   chunkContents: ParsedChunkContent[]
   chunkStates: ParsedChunkState[]
 }
@@ -401,6 +402,14 @@ watch(batchRecordedAt, () => {
   syncChunkRecordedAt()
 })
 
+watch(renderPreview, (value) => {
+  if (restoringDraft) {
+    return
+  }
+
+  setAllChunkRenderStates(value)
+})
+
 watch(
   [
     mode,
@@ -410,7 +419,6 @@ watch(
     selectedFileName,
     inputText,
     parseErrorMessage,
-    renderPreview,
     chunkContents,
     chunkStates,
   ],
@@ -485,6 +493,7 @@ function handleParseInputText() {
 
 function parseText(text: string) {
   parseErrorMessage.value = ''
+  renderPreview.value = false
   chunkContents.value = []
   chunkStates.value = []
 
@@ -914,6 +923,7 @@ function handleClear() {
   selectedFileName.value = ''
   inputText.value = ''
   parseErrorMessage.value = ''
+  renderPreview.value = false
   chunkContents.value = []
   chunkStates.value = []
 }
@@ -924,11 +934,18 @@ function handleRemoveChunk(index: number) {
 }
 
 function shouldRenderContent(index: number) {
-  return renderPreview.value && Boolean(chunkStates.value[index]?.renderContent)
+  return Boolean(chunkStates.value[index]?.renderContent)
 }
 
 function shouldRenderAnswer(index: number) {
-  return renderPreview.value && Boolean(chunkStates.value[index]?.renderAnswer)
+  return Boolean(chunkStates.value[index]?.renderAnswer)
+}
+
+function setAllChunkRenderStates(enabled: boolean) {
+  chunkStates.value.forEach((item) => {
+    item.renderContent = enabled
+    item.renderAnswer = enabled
+  })
 }
 
 function startsWithLabel(text: string, label: string) {
@@ -992,7 +1009,6 @@ function persistDraft() {
     selectedFileName: selectedFileName.value,
     inputText: inputText.value,
     parseErrorMessage: parseErrorMessage.value,
-    renderPreview: renderPreview.value,
     chunkContents: chunkContents.value.map((item) => ({ ...item })),
     chunkStates: chunkStates.value.map((item) => ({
       ...item,
@@ -1032,7 +1048,7 @@ function restoreDraft() {
     selectedFileName.value = draft.selectedFileName
     inputText.value = draft.inputText
     parseErrorMessage.value = draft.parseErrorMessage
-    renderPreview.value = draft.renderPreview
+    renderPreview.value = false
     chunkContents.value = draft.chunkContents.map((item) => ({ ...item }))
     chunkStates.value = draft.chunkStates.map((item) => ({
       ...item,
@@ -1070,7 +1086,6 @@ function isValidDraft(value: unknown): value is MathBatchRecordDraft {
     typeof draft.selectedFileName === 'string' &&
     typeof draft.inputText === 'string' &&
     typeof draft.parseErrorMessage === 'string' &&
-    typeof draft.renderPreview === 'boolean' &&
     Array.isArray(draft.chunkContents) &&
     draft.chunkContents.every((item) => isParsedChunkContent(item)) &&
     Array.isArray(draft.chunkStates) &&
@@ -1301,12 +1316,23 @@ restoreDraft()
 
 .preview-block {
   margin-top: 16px;
+  padding-top: 16px;
+}
+
+.preview-block + .preview-block {
+  border-top: 1px solid color-mix(in srgb, var(--upan-divider) 72%, transparent);
 }
 
 .preview-title-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
+}
+
+.preview-inline-actions {
+  display: flex;
+  align-items: center;
   gap: 12px;
 }
 
@@ -1320,10 +1346,10 @@ restoreDraft()
 .preview-body,
 .result-row {
   margin-top: 10px;
-  padding: 14px;
-  border: 1px solid var(--upan-divider);
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--upan-divider) 78%, transparent);
   border-radius: 14px;
-  background: var(--upan-panel-bg);
+  background: color-mix(in srgb, var(--upan-panel-bg) 84%, var(--upan-page-bg));
 }
 
 .result-text {

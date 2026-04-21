@@ -253,6 +253,10 @@ function handleReset() {
   gap: 18px;
 }
 
+.preview-panel {
+  gap: 0;
+}
+
 .panel-header,
 .field-header {
   display: flex;
@@ -290,6 +294,11 @@ function handleReset() {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  padding: 18px 0;
+}
+
+.preview-block + .preview-block {
+  border-top: 1px solid color-mix(in srgb, var(--upan-divider) 72%, transparent);
 }
 
 .preview-title {
@@ -301,10 +310,10 @@ function handleReset() {
 .preview-body,
 .selected-tags {
   min-height: 88px;
-  padding: 16px;
-  border: 1px solid var(--upan-surface-border);
-  border-radius: 16px;
-  background: var(--upan-surface-bg);
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
 }
 
 .preview-text {

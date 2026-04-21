@@ -140,8 +140,8 @@
         </div>
       </section>
 
-      <section class="practice-panel">
-        <article class="content-card">
+      <section class="content-card practice-workspace">
+        <article class="practice-section">
           <div class="card-header">
             <div>
               <h3 class="card-title">题目</h3>
@@ -160,7 +160,7 @@
           </div>
         </article>
 
-        <article class="content-card answer-card">
+        <article class="practice-section practice-section--answer answer-card">
           <div class="card-header">
             <div>
               <h3 class="card-title">答案解析</h3>
@@ -200,7 +200,7 @@
         </div>
 
         <div class="reference-list">
-          <section v-for="reference in currentAiItem.references" :key="reference.id" class="reference-item">
+          <section v-for="reference in currentAiItem.references" :key="reference.id" class="reference-entry">
             <div class="reference-head">
               <div class="reference-title-wrap">
                 <strong class="reference-title">参考素材</strong>
@@ -253,8 +253,8 @@
     </template>
 
     <template v-if="practiceMode === 'local'">
-      <section class="practice-panel">
-        <article class="content-card">
+      <section class="content-card practice-workspace">
+        <article class="practice-section">
           <div class="card-header">
             <div>
               <h3 class="card-title">题目</h3>
@@ -279,7 +279,7 @@
           </div>
         </article>
 
-        <article class="content-card answer-card">
+        <article class="practice-section practice-section--answer answer-card">
           <div class="card-header">
             <div>
               <h3 class="card-title">答案</h3>
@@ -753,6 +753,29 @@ function toggleReferencePitfall(referenceId: string) {
   gap: 18px;
 }
 
+.practice-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding-top: 20px;
+  padding-bottom: 20px;
+}
+
+.practice-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.practice-section + .practice-section {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid color-mix(in srgb, var(--upan-divider) 72%, transparent);
+}
+
+.practice-section--answer {
+  min-height: 220px;
+}
+
 .card-header {
   display: flex;
   align-items: flex-start;
@@ -801,10 +824,6 @@ function toggleReferencePitfall(referenceId: string) {
   white-space: nowrap;
 }
 
-.answer-card {
-  min-height: 220px;
-}
-
 .answer-placeholder {
   display: flex;
   align-items: center;
@@ -832,14 +851,15 @@ function toggleReferencePitfall(referenceId: string) {
 .reference-list {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 0;
 }
 
-.reference-item {
-  padding: 18px;
-  border: 1px solid var(--upan-surface-border);
-  border-radius: 16px;
-  background: var(--upan-surface-bg);
+.reference-entry {
+  padding: 18px 0;
+}
+
+.reference-entry + .reference-entry {
+  border-top: 1px solid color-mix(in srgb, var(--upan-divider) 72%, transparent);
 }
 
 .reference-head {
@@ -900,6 +920,11 @@ function toggleReferencePitfall(referenceId: string) {
   .question-meta {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .practice-workspace {
+    padding-top: 18px;
+    padding-bottom: 18px;
   }
 
   .card-meta {

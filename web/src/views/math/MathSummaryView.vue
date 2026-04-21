@@ -108,20 +108,20 @@
               <span class="item-date">记录于 {{ formatDateTime(item.recordedAt) }}</span>
             </div>
 
-            <div class="item-content">
+            <div class="item-content item-content--primary">
               <app-markdown-renderer :content="item.contentMd" empty-text="暂无正文。" />
             </div>
 
             <div v-if="showAnswerBlock(item)" class="item-answer">
               <span class="answer-label">答案</span>
-              <div class="item-content">
+              <div class="item-content item-content--secondary">
                 <app-markdown-renderer :content="item.answerMd" empty-text="暂无解析。" />
               </div>
             </div>
 
             <div v-if="showPitfallBlock(item)" class="item-answer">
               <span class="answer-label">易错</span>
-              <div class="item-content">
+              <div class="item-content item-content--secondary">
                 <app-markdown-renderer :content="item.pitfallMd" empty-text="暂无易错。" />
               </div>
             </div>
@@ -694,17 +694,18 @@ function endOfDay(date: Date) {
 .item-list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 0;
 }
 
 .item-card {
   display: flex;
   justify-content: space-between;
   gap: 18px;
-  padding: 18px;
-  border: 1px solid var(--upan-surface-border);
-  border-radius: 16px;
-  background: var(--upan-surface-bg);
+  padding: 20px 0;
+}
+
+.item-card + .item-card {
+  border-top: 1px solid color-mix(in srgb, var(--upan-divider) 72%, transparent);
 }
 
 .item-main {
@@ -728,15 +729,34 @@ function endOfDay(date: Date) {
 .item-content,
 .preview-body {
   margin-top: 14px;
-  padding: 16px;
-  border: 1px solid var(--upan-divider);
+  padding: 14px 16px;
   border-radius: 14px;
-  background: var(--upan-panel-bg);
+}
+
+.item-content {
+  border: 1px solid transparent;
+}
+
+.item-content--primary {
+  border-color: color-mix(in srgb, var(--upan-divider) 88%, transparent);
+  background: color-mix(in srgb, var(--upan-panel-bg) 86%, var(--upan-page-bg));
+}
+
+.item-content--secondary {
+  border-color: color-mix(in srgb, var(--upan-surface-border) 88%, transparent);
+  background: color-mix(in srgb, var(--upan-surface-bg) 94%, var(--upan-page-bg));
 }
 
 .item-answer,
 .preview-block {
   margin-top: 14px;
+}
+
+.item-answer {
+  padding-top: 14px;
+  border-top: 1px solid color-mix(in srgb, var(--upan-divider) 68%, transparent);
+  display: flex;
+  flex-direction: column;
 }
 
 .answer-label,
@@ -804,6 +824,7 @@ function endOfDay(date: Date) {
 
   .item-card {
     flex-direction: column;
+    padding: 18px 0;
   }
 
   .item-meta {
