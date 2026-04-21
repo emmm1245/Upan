@@ -8,7 +8,7 @@
         <p class="page-note">按日期抽取生词，盯着中文释义，把英文拼出来。</p>
       </div>
 
-      <n-button v-if="store.status !== 'form'" secondary @click="clearWorkflow">清空本轮</n-button>
+      <n-button v-if="store.status !== 'form'" secondary @click="clearWorkflow">{{ headerActionText }}</n-button>
     </header>
 
     <section v-if="store.status === 'form'" class="panel control-panel">
@@ -62,6 +62,14 @@
             </div>
             <n-switch v-model:value="shuffleEnabled" />
           </div>
+
+          <div class="control-chip">
+            <div>
+              <p class="control-chip__title">自动下个单词</p>
+              <p class="control-chip__note">{{ autoAdvanceEnabled ? '拼对后自动进入下一个' : '关闭后按回车进入下一个' }}</p>
+            </div>
+            <n-switch v-model:value="autoAdvanceEnabled" />
+          </div>
         </div>
 
         <div v-if="selectedWords.length > 0" class="word-bank">
@@ -97,6 +105,11 @@
           <span class="toolbar-switch__label">单词提示</span>
           <n-switch v-model:value="hintEnabled" />
         </div>
+
+        <div class="control-chip control-chip--compact">
+          <span class="toolbar-switch__label">自动下个单词</span>
+          <n-switch v-model:value="autoAdvanceEnabled" />
+        </div>
       </div>
 
       <div class="translate-shell">
@@ -120,6 +133,7 @@
           :disabled="isTransitioning"
           size="large"
           @update:value="handleOtpUpdate"
+          @keydown.enter.prevent="handleEnterPress"
           @finish="handleOtpFinish"
         />
 
@@ -131,6 +145,8 @@
         >
           答案：{{ currentItem.word }}。请再拼对一次后进入下一个词。
         </n-alert>
+
+        <p v-else-if="showManualAdvanceTip" class="manual-advance-tip">已拼对，按回车进入下一个单词。</p>
 
       </div>
 
@@ -170,7 +186,7 @@
         <div v-if="store.skippedWords.length > 0" class="chip-list">
           <n-tag v-for="word in store.skippedWords" :key="word" round type="warning">{{ word }}</n-tag>
         </div>
-        <p v-else class="summary-empty">没有因为缺少本地释义而跳过的单词。</p>
+        <p v-else class="summary-empty">没有跳过的单词。</p>
       </div>
 
     </section>
@@ -195,6 +211,7 @@ const wordDateGroups = ref<EnglishWordDateGroup[]>([])
 const selectedDates = ref<string[]>([])
 const hintEnabled = ref(false)
 const orderMode = ref<'sequential' | 'shuffle'>('sequential')
+const autoAdvanceEnabled = ref(true)
 const isTransitioning = ref(false)
 let advanceTimer: ReturnType<typeof setTimeout> | null = null
 const CORRECT_ADVANCE_DELAY = 260
@@ -246,6 +263,7 @@ const wordPreviewText = computed(() => {
 
   return `共 ${selectedWords.value.length} 个`
 })
+const headerActionText = computed(() => (store.status === 'ready' ? '立即结算' : '清空本轮'))
 const currentHint = computed(() => {
   const word = currentItem.value?.word ?? ''
 
@@ -255,12 +273,22 @@ const currentHint = computed(() => {
 
   return `${word[0]} ${Array.from({ length: Math.max(word.length - 2, 0) }, () => '_').join(' ')} ${word[word.length - 1]}`
 })
+const showManualAdvanceTip = computed(() => {
+  const item = currentItem.value
+
+  if (!item || autoAdvanceEnabled.value || store.showAnswer) {
+    return false
+  }
+
+  return normalizeWord(store.inputValue) === normalizeWord(item.word)
+})
 
 onMounted(() => {
   const form = store.hydrateForm()
   selectedDates.value = form.selectedDates
   hintEnabled.value = form.hintEnabled
   orderMode.value = form.orderMode
+  autoAdvanceEnabled.value = form.autoAdvanceEnabled
   void loadDateGroups()
 
   if (store.status === 'ready') {
@@ -284,6 +312,10 @@ watch(hintEnabled, (value) => {
 
 watch(orderMode, (value) => {
   store.updateForm({ orderMode: value })
+})
+
+watch(autoAdvanceEnabled, (value) => {
+  store.updateForm({ autoAdvanceEnabled: value })
 })
 
 watch(() => store.status, (value) => {
@@ -353,6 +385,10 @@ function handleOtpFinish(value: string[]) {
   store.setInputValue(answer)
 
   if (normalizeWord(answer) === normalizeWord(targetWord)) {
+    if (!autoAdvanceEnabled.value) {
+      return
+    }
+
     isTransitioning.value = true
     clearAdvanceTimer()
     advanceTimer = setTimeout(() => {
@@ -371,6 +407,23 @@ function handleOtpFinish(value: string[]) {
   })
 }
 
+function handleEnterPress() {
+  const item = currentItem.value
+
+  if (!item || isTransitioning.value || autoAdvanceEnabled.value) {
+    return
+  }
+
+  if (normalizeWord(store.inputValue) !== normalizeWord(item.word)) {
+    return
+  }
+
+  store.submitAnswer()
+  void nextTick(() => {
+    focusInput()
+  })
+}
+
 function allowOtpInput(char: string) {
   return /^[a-zA-Z'-]$/.test(char)
 }
@@ -378,6 +431,12 @@ function allowOtpInput(char: string) {
 function clearWorkflow() {
   clearAdvanceTimer()
   isTransitioning.value = false
+
+  if (store.status === 'ready') {
+    store.settleSession()
+    return
+  }
+
   store.clearWorkflow()
   selectedDates.value = []
 }
@@ -687,6 +746,12 @@ function normalizeWord(value: string) {
 
 .feedback-alert {
   max-width: 620px;
+}
+
+.manual-advance-tip {
+  margin: 0;
+  color: var(--upan-soft-text);
+  font-size: 14px;
 }
 
 .summary-grid {
