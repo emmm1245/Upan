@@ -1,12 +1,35 @@
 <!-- 这个文件用于渲染英语模块的生词默写页面。 -->
 <template>
   <section class="english-page">
-    <div v-if="store.status !== 'form'" class="toolbar-actions">
-        <n-button secondary @click="clearWorkflow">清空本轮</n-button>
-    </div>
+    <header class="page-header">
+      <div class="page-heading">
+        <p class="eyebrow">English Dictation</p>
+        <h2 class="page-title">生词默写</h2>
+        <p class="page-note">按日期抽取生词，盯着中文释义，把英文拼出来。</p>
+      </div>
+
+      <n-button v-if="store.status !== 'form'" secondary @click="clearWorkflow">清空本轮</n-button>
+    </header>
 
     <section v-if="store.status === 'form'" class="panel control-panel">
-      <header class="panel-header">默写条件</header>
+      <div class="intro-grid">
+        <div class="intro-copy">
+          <p class="section-label">准备页</p>
+          <h3 class="section-title">先定范围，再开始默写。</h3>
+          <p class="section-note">保留最少的设置：日期范围、提示、顺序。确认后直接进入作答。</p>
+        </div>
+
+        <div class="stats-strip">
+          <div class="stats-item">
+            <span class="stats-label">日期</span>
+            <strong>{{ selectedDates.length }}</strong>
+          </div>
+          <div class="stats-item">
+            <span class="stats-label">词数</span>
+            <strong>{{ selectedWords.length }}</strong>
+          </div>
+        </div>
+      </div>
 
       <n-alert v-if="loadError" type="error" :show-icon="false" class="top-alert">
         {{ loadError }}
@@ -23,35 +46,54 @@
           />
         </div>
 
-        <div class="field field-inline">
-          <div>
-            <label class="field-label">将参与默写的词数</label>
-            <p class="field-note">{{ selectedWords.length }} 个词</p>
-          </div>
-
-          <div class="hint-switch">
-            <span class="toolbar-switch__label">单词提示</span>
+        <div class="control-row">
+          <div class="control-chip">
+            <div>
+              <p class="control-chip__title">单词提示</p>
+              <p class="control-chip__note">显示首尾字母</p>
+            </div>
             <n-switch v-model:value="hintEnabled" />
           </div>
+
+          <div class="control-chip">
+            <div>
+              <p class="control-chip__title">乱序顺序</p>
+              <p class="control-chip__note">{{ orderMode === 'shuffle' ? '随机打散后再默写' : '按原始顺序默写' }}</p>
+            </div>
+            <n-switch v-model:value="shuffleEnabled" />
+          </div>
         </div>
 
-        <div v-if="selectedWords.length > 0" class="selected-words">
-          <span v-for="word in selectedWords" :key="word" class="word-chip">{{ word }}</span>
+        <div v-if="selectedWords.length > 0" class="word-bank">
+          <div class="word-bank__head">
+            <span class="field-label">本轮单词</span>
+            <span class="field-note">{{ wordPreviewText }}</span>
+          </div>
+          <div class="selected-words">
+            <span v-for="word in selectedWords" :key="word" class="word-chip">{{ word }}</span>
+          </div>
         </div>
 
-        <n-button type="primary" size="large" :disabled="selectedDates.length === 0" :loading="loading" @click="handleStart">
-          开始默写
-        </n-button>
+        <div class="action-row">
+          <n-button type="primary" size="large" :disabled="selectedDates.length === 0" :loading="loading" @click="handleStart">
+            开始默写
+          </n-button>
+        </div>
       </div>
     </section>
 
     <section v-else-if="store.status === 'ready' && currentItem" class="panel workspace-panel">
       <div class="workspace-head">
-        <div class="progress-copy">
-          <span class="progress-text">进度 {{ progressText }}</span>
-          <span class="progress-text">剩余 {{ store.queue.length }} 个</span>
+        <div class="workspace-copy">
+          <p class="section-label">作答中</p>
+          <div class="progress-copy">
+            <span class="progress-text">进度 {{ progressText }}</span>
+            <span class="progress-text">剩余 {{ store.queue.length }} 个</span>
+            <span class="progress-text">{{ orderMode === 'shuffle' ? '乱序' : '顺序' }}</span>
+          </div>
         </div>
-        <div class="hint-switch">
+
+        <div class="control-chip control-chip--compact">
           <span class="toolbar-switch__label">单词提示</span>
           <n-switch v-model:value="hintEnabled" />
         </div>
@@ -62,48 +104,49 @@
         <p class="translate-text">{{ currentItem.translate }}</p>
       </div>
 
-      <div v-if="hintEnabled" class="hint-line">
-        提示：{{ currentHint }}
+      <div class="input-section">
+        <div v-if="hintEnabled" class="hint-line">
+          提示：{{ currentHint }}
+        </div>
+
+        <n-input-otp
+          ref="inputOtpRef"
+          :key="currentOtpKey"
+          class="dictation-otp"
+          :value="store.inputValue.split('')"
+          :length="currentItem.word.length"
+          :allow-input="allowOtpInput"
+          :gap="10"
+          :disabled="isTransitioning"
+          size="large"
+          @update:value="handleOtpUpdate"
+          @finish="handleOtpFinish"
+        />
+
+        <n-alert
+          v-if="store.showAnswer"
+          type="warning"
+          :show-icon="false"
+          class="feedback-alert"
+        >
+          答案：{{ currentItem.word }}。请再拼对一次后进入下一个词。
+        </n-alert>
+
       </div>
 
-      <n-input-otp
-        ref="inputOtpRef"
-        class="dictation-otp"
-        :value="store.inputValue.split('')"
-        :length="currentItem.word.length"
-        :allow-input="allowOtpInput"
-        :gap="10"
-        size="large"
-        @update:value="handleOtpUpdate"
-        @finish="handleOtpFinish"
-      />
-
-      <n-alert
-        v-if="store.showAnswer"
-        type="warning"
-        :show-icon="false"
-        class="feedback-alert"
-      >
-        答案：{{ currentItem.word }}。请再拼对一次后进入下一个词。
-      </n-alert>
-
-      <n-alert
-        v-else-if="store.lastResult === 'correct'"
-        type="success"
-        :show-icon="false"
-        class="feedback-alert"
-      >
-        正确，下一个。
-      </n-alert>
     </section>
 
     <section v-else class="panel completion-panel">
-      <h3 class="summary-title">本轮完成</h3>
+      <div class="intro-copy">
+        <p class="section-label">完成页</p>
+        <h3 class="section-title">这一轮结束了。</h3>
+      </div>
+
       <div class="summary-grid">
-          <div class="summary-item">
-            <span class="summary-label">总轮次</span>
-            <strong>{{ store.completedWords.length }}</strong>
-          </div>
+        <div class="summary-item">
+          <span class="summary-label">总轮次</span>
+          <strong>{{ store.completedWords.length }}</strong>
+        </div>
         <div class="summary-item">
           <span class="summary-label">不熟练单词</span>
           <strong>{{ store.incorrectWords.length }}</strong>
@@ -135,8 +178,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { NAlert, NButton, NInputOtp, NSelect, NSwitch, useMessage } from 'naive-ui'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { NAlert, NButton, NInputOtp, NSelect, NSwitch, NTag, useMessage } from 'naive-ui'
 
 import { fetchEnglishDictationSession } from '../../app/api/english'
 import { fetchEnglishWordDateGroups, type EnglishWordDateGroup } from '../../app/api/english-article'
@@ -151,6 +194,10 @@ const loadError = ref('')
 const wordDateGroups = ref<EnglishWordDateGroup[]>([])
 const selectedDates = ref<string[]>([])
 const hintEnabled = ref(false)
+const orderMode = ref<'sequential' | 'shuffle'>('sequential')
+const isTransitioning = ref(false)
+let advanceTimer: ReturnType<typeof setTimeout> | null = null
+const CORRECT_ADVANCE_DELAY = 260
 
 const currentItem = computed(() => store.currentItem ?? null)
 const dateOptions = computed(() =>
@@ -159,6 +206,12 @@ const dateOptions = computed(() =>
     value: item.date,
   })),
 )
+const shuffleEnabled = computed({
+  get: () => orderMode.value === 'shuffle',
+  set: (value: boolean) => {
+    orderMode.value = value ? 'shuffle' : 'sequential'
+  },
+})
 const selectedWords = computed(() => {
   const words: string[] = []
 
@@ -177,6 +230,22 @@ const selectedWords = computed(() => {
   return words
 })
 const progressText = computed(() => `${store.currentIndex + 1} / ${store.totalCount}`)
+const currentOtpKey = computed(() => {
+  const item = currentItem.value
+
+  if (!item) {
+    return 'empty'
+  }
+
+  return `${item.word}-${store.currentIndex}`
+})
+const wordPreviewText = computed(() => {
+  if (selectedWords.value.length === 0) {
+    return '未选择'
+  }
+
+  return `共 ${selectedWords.value.length} 个`
+})
 const currentHint = computed(() => {
   const word = currentItem.value?.word ?? ''
 
@@ -191,6 +260,7 @@ onMounted(() => {
   const form = store.hydrateForm()
   selectedDates.value = form.selectedDates
   hintEnabled.value = form.hintEnabled
+  orderMode.value = form.orderMode
   void loadDateGroups()
 
   if (store.status === 'ready') {
@@ -200,12 +270,20 @@ onMounted(() => {
   }
 })
 
+onBeforeUnmount(() => {
+  clearAdvanceTimer()
+})
+
 watch(selectedDates, (value) => {
   store.updateForm({ selectedDates: value })
 })
 
 watch(hintEnabled, (value) => {
   store.updateForm({ hintEnabled: value })
+})
+
+watch(orderMode, (value) => {
+  store.updateForm({ orderMode: value })
 })
 
 watch(() => store.status, (value) => {
@@ -234,15 +312,17 @@ async function handleStart() {
     const result = await fetchEnglishDictationSession({
       selectedDates: selectedDates.value,
     })
+    const items = orderMode.value === 'shuffle' ? shuffleItems(result.items) : result.items
 
     store.startSession({
       selectedDates: selectedDates.value,
       hintEnabled: hintEnabled.value,
-      items: result.items,
+      orderMode: orderMode.value,
+      items,
       skippedWords: result.skippedWords,
     })
 
-    if (result.items.length === 0) {
+    if (items.length === 0) {
       message.info('所选日期下没有可默写词，已直接展示结果。')
       return
     }
@@ -263,7 +343,28 @@ function handleOtpUpdate(value: string[]) {
 }
 
 function handleOtpFinish(value: string[]) {
-  store.setInputValue(value.join(''))
+  const answer = value.join('')
+  const targetWord = currentItem.value?.word ?? ''
+
+  if (!targetWord) {
+    return
+  }
+
+  store.setInputValue(answer)
+
+  if (normalizeWord(answer) === normalizeWord(targetWord)) {
+    isTransitioning.value = true
+    clearAdvanceTimer()
+    advanceTimer = setTimeout(() => {
+      store.submitAnswer()
+      isTransitioning.value = false
+      void nextTick(() => {
+        focusInput()
+      })
+    }, CORRECT_ADVANCE_DELAY)
+    return
+  }
+
   store.submitAnswer()
   void nextTick(() => {
     focusInput()
@@ -275,6 +376,8 @@ function allowOtpInput(char: string) {
 }
 
 function clearWorkflow() {
+  clearAdvanceTimer()
+  isTransitioning.value = false
   store.clearWorkflow()
   selectedDates.value = []
 }
@@ -289,56 +392,162 @@ function focusInput() {
   const nextIndex = Math.min(store.inputValue.length, item.word.length - 1)
   inputOtpRef.value?.focusOnChar(Math.max(nextIndex, 0))
 }
+
+function clearAdvanceTimer() {
+  if (advanceTimer) {
+    clearTimeout(advanceTimer)
+    advanceTimer = null
+  }
+}
+
+function shuffleItems(items: { word: string; translate: string }[]) {
+  const nextItems = [...items]
+
+  for (let index = nextItems.length - 1; index > 0; index -= 1) {
+    const randomIndex = Math.floor(Math.random() * (index + 1))
+    const current = nextItems[index]
+    nextItems[index] = nextItems[randomIndex]
+    nextItems[randomIndex] = current
+  }
+
+  return nextItems
+}
+
+function normalizeWord(value: string) {
+  return value.trim().toLowerCase()
+}
 </script>
 
 <style scoped>
-.toolbar-actions {
-  padding: 22px;
-  border: 1px solid var(--upan-panel-border);
-  border-radius: 20px;
-  background: var(--upan-panel-bg);
-  box-shadow: var(--upan-panel-shadow);
+.english-page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 980px;
+}
+
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.page-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.eyebrow,
+.section-label {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--upan-muted-text);
+}
+
+.page-title,
+.section-title {
+  margin: 0;
+  font-weight: 600;
+  color: var(--upan-strong-text);
+}
+
+.page-title {
+  font-size: 30px;
+}
+
+.section-title {
+  font-size: 24px;
+}
+
+.page-note,
+.section-note,
+.field-note,
+.progress-text,
+.summary-empty,
+.control-chip__note {
+  margin: 0;
+  color: var(--upan-soft-text);
+  line-height: 1.6;
 }
 
 .panel {
-  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 28px;
   border: 1px solid var(--upan-panel-border);
-  border-radius: 20px;
-  background: var(--upan-panel-bg);
+  border-radius: 28px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--upan-panel-bg) 92%, white 8%), var(--upan-panel-bg));
   box-shadow: var(--upan-panel-shadow);
 }
 
 .control-panel {
-  max-width: 860px;
+  gap: 28px;
 }
 
-.panel-header {
-  margin-bottom: 16px;
-  font-size: 14px;
-  font-weight: 600;
+.intro-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(220px, 0.7fr);
+  gap: 24px;
+  align-items: end;
 }
 
-.top-alert {
-  margin-bottom: 14px;
-}
-
-.field-list {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.field {
+.intro-copy,
+.workspace-copy {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.field-inline {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+.stats-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.stats-item,
+.summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--upan-surface-border);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--upan-surface-bg) 88%, white 12%);
+}
+
+.stats-label,
+.summary-label {
+  font-size: 12px;
+  color: var(--upan-soft-text);
+}
+
+.stats-item strong,
+.summary-item strong {
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--upan-strong-text);
+}
+
+.top-alert {
+  margin: 0;
+}
+
+.field-list {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .field-label {
@@ -347,27 +556,53 @@ function focusInput() {
   color: var(--upan-strong-text);
 }
 
-.field-note,
-.progress-text,
-.summary-empty {
-  margin: 0;
-  color: var(--upan-soft-text);
-  line-height: 1.6;
+.control-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
 }
 
-.hint-switch {
+.control-chip {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
   border: 1px solid var(--upan-surface-border);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--upan-surface-bg) 92%, white 8%);
+}
+
+.control-chip__title {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--upan-strong-text);
+}
+
+.control-chip--compact {
+  min-width: 160px;
+  padding: 10px 14px;
   border-radius: 999px;
-  background: var(--upan-surface-bg);
 }
 
 .toolbar-switch__label {
   font-size: 13px;
   color: var(--upan-muted-text);
+}
+
+.word-bank {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.word-bank__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .selected-words,
@@ -380,16 +615,21 @@ function focusInput() {
 .word-chip {
   padding: 7px 12px;
   border-radius: 999px;
-  background: var(--upan-code-bg);
+  background: color-mix(in srgb, var(--upan-code-bg) 90%, white 10%);
   font-size: 13px;
   color: var(--upan-muted-text);
+}
+
+.action-row {
+  display: flex;
+  justify-content: flex-start;
 }
 
 .workspace-panel,
 .completion-panel {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 20px;
 }
 
 .workspace-head,
@@ -400,11 +640,16 @@ function focusInput() {
   gap: 12px;
 }
 
+.progress-copy {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
 .translate-shell {
-  padding: 28px;
+  padding: 32px;
   border: 1px solid var(--upan-surface-border);
-  border-radius: 18px;
-  background: var(--upan-surface-bg);
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--upan-surface-bg) 90%, white 10%);
 }
 
 .translate-label {
@@ -421,6 +666,12 @@ function focusInput() {
   color: var(--upan-strong-text);
 }
 
+.input-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
 .hint-line {
   color: var(--upan-muted-text);
   font-size: 14px;
@@ -435,40 +686,13 @@ function focusInput() {
 }
 
 .feedback-alert {
-  max-width: 560px;
-}
-
-.summary-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
+  max-width: 620px;
 }
 
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.summary-item {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 16px;
-  border: 1px solid var(--upan-surface-border);
-  border-radius: 16px;
-  background: var(--upan-surface-bg);
-}
-
-.summary-label {
-  color: var(--upan-soft-text);
-  font-size: 13px;
-}
-
-.summary-item strong {
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--upan-strong-text);
+  gap: 14px;
 }
 
 .summary-block {

@@ -7,6 +7,7 @@ import { readBooleanPreference, readStorageValue, removeStorageValue, writeBoole
 
 type DictationStatus = 'form' | 'ready' | 'completed'
 type DictationLastResult = 'idle' | 'correct' | 'incorrect'
+type DictationOrderMode = 'sequential' | 'shuffle'
 
 type DictationQueueItem = EnglishDictationSessionItem & {
   sourceId: string
@@ -16,6 +17,7 @@ type EnglishDictationDraft = {
   status: DictationStatus
   selectedDates: string[]
   hintEnabled: boolean
+  orderMode: DictationOrderMode
   queue: DictationQueueItem[]
   completedWords: string[]
   incorrectWords: string[]
@@ -29,11 +31,13 @@ type EnglishDictationDraft = {
 
 const DRAFT_STORAGE_KEY = 'upan.english.dictation.session-draft'
 const HINT_STORAGE_KEY = 'upan.english.dictation.hint-enabled'
+const ORDER_MODE_STORAGE_KEY = 'upan.english.dictation.order-mode'
 
 export const useEnglishDictationStore = defineStore('english-dictation', () => {
   const status = ref<DictationStatus>('form')
   const selectedDates = ref<string[]>([])
   const hintEnabled = ref(readHintPreference())
+  const orderMode = ref<DictationOrderMode>(readOrderModePreference())
   const queue = ref<DictationQueueItem[]>([])
   const completedWords = ref<string[]>([])
   const incorrectWords = ref<string[]>([])
@@ -51,10 +55,11 @@ export const useEnglishDictationStore = defineStore('english-dictation', () => {
     return {
       selectedDates: [...selectedDates.value],
       hintEnabled: hintEnabled.value,
+      orderMode: orderMode.value,
     }
   }
 
-  function updateForm(input: { selectedDates?: string[]; hintEnabled?: boolean }) {
+  function updateForm(input: { selectedDates?: string[]; hintEnabled?: boolean; orderMode?: DictationOrderMode }) {
     if (input.selectedDates) {
       selectedDates.value = [...input.selectedDates]
     }
@@ -64,17 +69,24 @@ export const useEnglishDictationStore = defineStore('english-dictation', () => {
       persistHintPreference()
     }
 
+    if (input.orderMode) {
+      orderMode.value = input.orderMode
+      persistOrderModePreference()
+    }
+
     persistDraft()
   }
 
   function startSession(input: {
     selectedDates: string[]
     hintEnabled: boolean
+    orderMode: DictationOrderMode
     items: EnglishDictationSessionItem[]
     skippedWords: string[]
   }) {
     selectedDates.value = [...input.selectedDates]
     hintEnabled.value = input.hintEnabled
+    orderMode.value = input.orderMode
     queue.value = input.items.map((item, index) => ({
       ...item,
       sourceId: `${item.word}-${index}`,
@@ -89,6 +101,7 @@ export const useEnglishDictationStore = defineStore('english-dictation', () => {
     currentIndex.value = 0
     status.value = queue.value.length > 0 ? 'ready' : 'completed'
     persistHintPreference()
+    persistOrderModePreference()
     persistDraft()
   }
 
@@ -175,6 +188,7 @@ export const useEnglishDictationStore = defineStore('english-dictation', () => {
       status: status.value,
       selectedDates: [...selectedDates.value],
       hintEnabled: hintEnabled.value,
+      orderMode: orderMode.value,
       queue: queue.value.map((item) => ({ ...item })),
       completedWords: [...completedWords.value],
       incorrectWords: [...incorrectWords.value],
@@ -211,6 +225,7 @@ export const useEnglishDictationStore = defineStore('english-dictation', () => {
       status.value = draft.status
       selectedDates.value = [...draft.selectedDates]
       hintEnabled.value = draft.hintEnabled
+      orderMode.value = draft.orderMode
       queue.value = draft.queue.map((item) => ({ ...item }))
       completedWords.value = [...draft.completedWords]
       incorrectWords.value = [...draft.incorrectWords]
@@ -241,12 +256,21 @@ export const useEnglishDictationStore = defineStore('english-dictation', () => {
     writeBooleanPreference(HINT_STORAGE_KEY, hintEnabled.value)
   }
 
+  function persistOrderModePreference() {
+    if (typeof window === 'undefined') {
+      return
+    }
+
+    writeStorageValue(ORDER_MODE_STORAGE_KEY, orderMode.value)
+  }
+
   restoreDraft()
 
   return {
     status,
     selectedDates,
     hintEnabled,
+    orderMode,
     queue,
     completedWords,
     incorrectWords,
@@ -279,6 +303,16 @@ function readHintPreference() {
   return readBooleanPreference(HINT_STORAGE_KEY, false)
 }
 
+function readOrderModePreference(): DictationOrderMode {
+  if (typeof window === 'undefined') {
+    return 'sequential'
+  }
+
+  const value = readStorageValue(ORDER_MODE_STORAGE_KEY)
+
+  return value === 'shuffle' ? 'shuffle' : 'sequential'
+}
+
 function isValidDraft(value: unknown): value is EnglishDictationDraft {
   if (typeof value !== 'object' || value === null) {
     return false
@@ -290,6 +324,7 @@ function isValidDraft(value: unknown): value is EnglishDictationDraft {
     isValidStatus(draft.status) &&
     isStringArray(draft.selectedDates) &&
     typeof draft.hintEnabled === 'boolean' &&
+    isValidOrderMode(draft.orderMode) &&
     Array.isArray(draft.queue) &&
     draft.queue.every(isValidQueueItem) &&
     isStringArray(draft.completedWords) &&
@@ -311,6 +346,10 @@ function isValidStatus(value: unknown): value is DictationStatus {
 
 function isValidLastResult(value: unknown): value is DictationLastResult {
   return value === 'idle' || value === 'correct' || value === 'incorrect'
+}
+
+function isValidOrderMode(value: unknown): value is DictationOrderMode {
+  return value === 'sequential' || value === 'shuffle'
 }
 
 function isStringArray(value: unknown): value is string[] {
