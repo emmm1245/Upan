@@ -87,10 +87,7 @@ import {
 import { formatDateTime } from '../../app/utils/date'
 import { getErrorMessage } from '../../app/utils/error'
 import { readStorageValue, removeStorageValue, writeStorageValue } from '../../app/utils/storage'
-import AiChat from '../../components/ai/AiChat.vue'
-import AiModelSelector from '../../components/ai/AiModelSelector.vue'
-import AiSessionMenu from '../../components/ai/AiSessionMenu.vue'
-import type { AISessionOption } from '../../components/ai/types'
+import { AiChat, AiModelSelector, AiSessionMenu, type AISessionOption } from '../../components/ai'
 
 const ACTIVE_SESSION_STORAGE_KEY = 'upan.math.solver.active-session-id'
 

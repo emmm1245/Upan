@@ -24,20 +24,12 @@
           <button
             type="button"
             class="ai-prompt-input-send"
-            :disabled="disabled || !canSubmit"
-            @click="emit('submit')"
+            :disabled="resolvedActionDisabled"
+            :aria-label="resolvedActionLabel"
+            @click="handleActionClick"
           >
-            <svg viewBox="0 0 664 663" aria-hidden="true" class="ai-prompt-input-send-icon">
-              <path
-                d="M646.293 331.888L17.7538 17.6187L155.245 331.888M646.293 331.888L17.753 646.157L155.245 331.888M646.293 331.888L318.735 330.228L155.245 331.888"
-                fill="none"
-                stroke="currentColor"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="33.67"
-              />
-            </svg>
-            <span class="ai-prompt-input-send-text">{{ submitLabel }}</span>
+            <span class="ai-prompt-input-send-icon" aria-hidden="true" v-html="resolvedActionIcon"></span>
+            <span class="ai-prompt-input-send-text">{{ resolvedActionLabel }}</span>
           </button>
         </slot>
       </div>
@@ -48,7 +40,9 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import sendIcon from '../../assets/Send.svg?raw'
+import stopIcon from '../../assets/PlayerStop.svg?raw'
 
 const props = withDefaults(defineProps<{
   modelValue: string
@@ -56,26 +50,40 @@ const props = withDefaults(defineProps<{
   canSubmit?: boolean
   placeholder?: string
   submitLabel?: string
+  stopLabel?: string
   submitOnEnter?: boolean
   submitOnCtrlEnter?: boolean
   capturePaste?: boolean
+  stopMode?: boolean
 }>(), {
   disabled: false,
   canSubmit: false,
   placeholder: '',
   submitLabel: '发送',
+  stopLabel: '停止生成',
   submitOnEnter: false,
   submitOnCtrlEnter: true,
   capturePaste: true,
+  stopMode: false,
 })
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
   submit: []
+  stop: []
   paste: [event: ClipboardEvent]
 }>()
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
+const resolvedActionLabel = computed(() => (props.stopMode ? props.stopLabel : props.submitLabel))
+const resolvedActionIcon = computed(() => (props.stopMode ? stopIcon : sendIcon))
+const resolvedActionDisabled = computed(() => {
+  if (props.stopMode) {
+    return props.disabled
+  }
+
+  return props.disabled || !props.canSubmit
+})
 
 onMounted(() => {
   void syncTextareaHeight()
@@ -99,6 +107,15 @@ function handleInput(event: Event) {
   emit('update:modelValue', target?.value ?? '')
 }
 
+function handleActionClick() {
+  if (props.stopMode) {
+    emit('stop')
+    return
+  }
+
+  emit('submit')
+}
+
 function handleKeydown(event: KeyboardEvent) {
   if (event.key !== 'Enter') {
     return
@@ -110,7 +127,16 @@ function handleKeydown(event: KeyboardEvent) {
 
   if (props.submitOnCtrlEnter && event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey) {
     event.preventDefault()
+    if (props.stopMode) {
+      emit('stop')
+      return
+    }
+
     emit('submit')
+    return
+  }
+
+  if (props.stopMode) {
     return
   }
 
@@ -221,6 +247,15 @@ async function syncTextareaHeight(target?: HTMLTextAreaElement | null) {
 .ai-prompt-input-send-icon {
   width: 18px;
   height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ai-prompt-input-send-icon :deep(svg) {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .ai-prompt-input-send-text {

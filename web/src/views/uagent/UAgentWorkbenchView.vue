@@ -206,8 +206,7 @@ import { useUAgentStore } from '../../app/store/uagent'
 import AppContextMenu, { type AppContextMenuItem } from '../../components/AppContextMenu.vue'
 import AppDayNightThemeSwitchLocal from '../../components/AppDayNightThemeSwitchLocal.vue'
 import AppSingleFieldModal from '../../components/AppSingleFieldModal.vue'
-import AiChat from '../../components/ai/AiChat.vue'
-import AiContextMeter from '../../components/ai/AiContextMeter.vue'
+import { AiChat, AiContextMeter } from '../../components/ai'
 
 type ContextMenuAction = 'rename' | 'delete'
 type ContextMenuState = {

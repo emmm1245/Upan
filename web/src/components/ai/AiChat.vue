@@ -6,15 +6,6 @@
     </n-alert>
 
     <div class="workspace-shell">
-      <div v-if="chat.status === 'streaming' || chat.status === 'submitted'" class="workspace-status">
-        <n-tag size="small" type="warning">
-          {{ chat.status === 'streaming' ? '回答中' : '提交中' }}
-        </n-tag>
-        <n-button secondary size="small" @click="handleStop">
-          停止生成
-        </n-button>
-      </div>
-
       <AiThread
         ref="conversationRef"
         class="workspace-thread"
@@ -43,8 +34,10 @@
         v-model="inputValue"
         :disabled="disabled"
         :can-submit="canSubmit"
+        :stop-mode="chat.status === 'streaming' || chat.status === 'submitted'"
         :placeholder="inputPlaceholder"
         @submit="handleSubmit"
+        @stop="handleStop"
         @paste="handlePaste"
       >
         <template #attachments>
@@ -82,7 +75,7 @@
 import type { DefaultChatTransport, UIMessage } from 'ai'
 import { Chat as VueChat } from '@ai-sdk/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { NAlert, NButton, NTag } from 'naive-ui'
+import { NAlert } from 'naive-ui'
 
 import AiComposer from './AiComposer.vue'
 import AiComposerAttachments from './AiComposerAttachments.vue'
@@ -167,7 +160,7 @@ const chat = props.chatInstance ?? new VueChat({
 })
 
 const canUseFileInput = computed(() => Boolean(props.uploadFile || (props.supportsVision && props.uploadImage)))
-const disabled = computed(() => Boolean(props.disabled) || uploadingFiles.value || chat.status === 'streaming')
+const disabled = computed(() => Boolean(props.disabled) || uploadingFiles.value)
 const canSubmit = computed(() => {
   const uploadedFileCount = pendingFiles.value.filter((item) => item.uploadedUrl && !item.errorMessage).length
   return inputValue.value.trim().length > 0 || uploadedFileCount > 0
@@ -342,14 +335,6 @@ function readDraftValue() {
   gap: 14px;
   height: 100%;
   min-height: 0;
-}
-
-.workspace-status {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  justify-content: flex-end;
-  padding: 0 4px;
 }
 
 .workspace-thread {

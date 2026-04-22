@@ -18,13 +18,15 @@
         <div v-else-if="part.type === 'text'" class="assistant-text-block">
           <AiTextPart
             :content="part.text"
-            :streaming="streaming"
+            :streaming="shouldStreamTextPart(index)"
             :empty-text="assistantEmptyText"
           />
         </div>
 
         <div v-else-if="isRenderableToolPart(part)" class="assistant-tool-block">
-          <p class="assistant-tool-text">{{ getToolPartSummary(part) }}</p>
+          <p class="assistant-tool-text" :class="{ 'assistant-tool-text-active': shouldHighlightToolPart(index) }">
+            {{ getToolPartSummary(part) }}
+          </p>
         </div>
       </template>
     </template>
@@ -118,6 +120,48 @@ function getToolPartSummary(part: UIMessage['parts'][number]) {
     displayNames: props.toolDisplayNames,
   })
 }
+
+function shouldStreamTextPart(index: number) {
+  if (!props.streaming) {
+    return false
+  }
+
+  const lastActiveIndex = findLastActivePartIndex()
+
+  return lastActiveIndex === index && props.message.parts[index]?.type === 'text'
+}
+
+function shouldHighlightToolPart(index: number) {
+  if (!props.streaming || !isRenderableToolPart(props.message.parts[index]!)) {
+    return false
+  }
+
+  return findLastActivePartIndex() === index
+}
+
+function findLastActivePartIndex() {
+  for (let index = props.message.parts.length - 1; index >= 0; index -= 1) {
+    const part = props.message.parts[index]
+
+    if (!part) {
+      continue
+    }
+
+    if (part.type === 'text' && part.text.trim()) {
+      return index
+    }
+
+    if (part.type === 'reasoning' && part.text.trim()) {
+      return index
+    }
+
+    if (isRenderableToolPart(part)) {
+      return index
+    }
+  }
+
+  return -1
+}
 </script>
 
 <style scoped>
@@ -157,6 +201,12 @@ function getToolPartSummary(part: UIMessage['parts'][number]) {
   line-height: 1.5;
   color: color-mix(in srgb, currentColor 76%, transparent);
   letter-spacing: 0.01em;
+}
+
+.assistant-tool-text-active {
+  color: var(--upan-strong-text);
+  border-color: color-mix(in srgb, currentColor 16%, transparent);
+  background: color-mix(in srgb, currentColor 7%, transparent);
 }
 
 .user-text {
