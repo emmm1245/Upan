@@ -1,43 +1,26 @@
 <!-- 这个文件用于渲染英语模块的生词默写页面。 -->
 <template>
   <section class="english-page">
-    <header class="page-header">
-      <div class="page-heading">
-        <p class="eyebrow">English Dictation</p>
-        <h2 class="page-title">生词默写</h2>
-        <p class="page-note">按日期抽取生词，盯着中文释义，把英文拼出来。</p>
-      </div>
-
-      <n-button v-if="store.status !== 'form'" secondary @click="clearWorkflow">{{ headerActionText }}</n-button>
-    </header>
-
-    <section v-if="store.status === 'form'" class="panel control-panel">
-      <div class="intro-grid">
-        <div class="intro-copy">
-          <p class="section-label">准备页</p>
-          <h3 class="section-title">先定范围，再开始默写。</h3>
-          <p class="section-note">保留最少的设置：日期范围、提示、顺序。确认后直接进入作答。</p>
-        </div>
-
-        <div class="stats-strip">
-          <div class="stats-item">
-            <span class="stats-label">日期</span>
-            <strong>{{ selectedDates.length }}</strong>
-          </div>
-          <div class="stats-item">
-            <span class="stats-label">词数</span>
-            <strong>{{ selectedWords.length }}</strong>
-          </div>
-        </div>
-      </div>
-
+    <section v-if="store.status === 'form'" class="control-panel">
       <n-alert v-if="loadError" type="error" :show-icon="false" class="top-alert">
         {{ loadError }}
       </n-alert>
 
       <div class="field-list">
         <div class="field">
-          <label class="field-label">选择日期</label>
+          <div class="field-head">
+            <label class="field-label">选择日期</label>
+            <div class="stats-strip">
+              <div class="stats-item">
+                <span class="stats-label">日期</span>
+                <strong>{{ selectedDates.length }}</strong>
+              </div>
+              <div class="stats-item">
+                <span class="stats-label">词数</span>
+                <strong>{{ selectedWords.length }}</strong>
+              </div>
+            </div>
+          </div>
           <n-select
             v-model:value="selectedDates"
             multiple
@@ -100,6 +83,8 @@
             <span class="progress-text">{{ orderMode === 'shuffle' ? '乱序' : '顺序' }}</span>
           </div>
         </div>
+
+        <n-button secondary @click="clearWorkflow">{{ headerActionText }}</n-button>
 
         <div class="control-chip control-chip--compact">
           <span class="toolbar-switch__label">单词提示</span>
@@ -481,49 +466,20 @@ function normalizeWord(value: string) {
 .english-page {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 16px;
   max-width: 980px;
 }
 
-.page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
-}
-
-.page-heading {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.eyebrow,
-.section-label {
-  margin: 0;
-  font-size: 12px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--upan-muted-text);
-}
-
-.page-title,
 .section-title {
   margin: 0;
   font-weight: 600;
   color: var(--upan-strong-text);
 }
 
-.page-title {
-  font-size: 30px;
-}
-
 .section-title {
   font-size: 24px;
 }
 
-.page-note,
-.section-note,
 .field-note,
 .progress-text,
 .summary-empty,
@@ -546,17 +502,11 @@ function normalizeWord(value: string) {
 }
 
 .control-panel {
-  gap: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
 }
 
-.intro-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(220px, 0.7fr);
-  gap: 24px;
-  align-items: end;
-}
-
-.intro-copy,
 .workspace-copy {
   display: flex;
   flex-direction: column;
@@ -564,8 +514,8 @@ function normalizeWord(value: string) {
 }
 
 .stats-strip {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 12px;
 }
 
@@ -573,10 +523,11 @@ function normalizeWord(value: string) {
 .summary-item {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 16px;
+  gap: 6px;
+  min-width: 88px;
+  padding: 12px 14px;
   border: 1px solid var(--upan-surface-border);
-  border-radius: 18px;
+  border-radius: 16px;
   background: color-mix(in srgb, var(--upan-surface-bg) 88%, white 12%);
 }
 
@@ -607,6 +558,13 @@ function normalizeWord(value: string) {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
 }
 
 .field-label {
@@ -695,8 +653,12 @@ function normalizeWord(value: string) {
 .progress-copy {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
+}
+
+.workspace-head {
+  justify-content: space-between;
+  flex-wrap: wrap;
 }
 
 .progress-copy {
@@ -776,5 +738,12 @@ function normalizeWord(value: string) {
 .summary-actions {
   display: flex;
   justify-content: flex-start;
+}
+
+@media (max-width: 720px) {
+  .field-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }
 </style>

@@ -54,6 +54,8 @@
   --upan-ai-send-bg-hover: #f4efe7;
   --upan-ai-send-color: #6c6c6c;
   --upan-ai-send-color-hover: #1f1f1f;
+  --upan-selection-bg: #111111;
+  --upan-selection-text: #ffffff;
   color: #111111;
   background: #f7f7f5;
   font-family:
@@ -82,6 +84,16 @@ body {
   background:
     linear-gradient(180deg, var(--upan-page-bg-gradient-start) 0%, var(--upan-page-bg-gradient-end) 100%);
   transition: background 0.2s ease, color 0.2s ease;
+}
+
+::selection {
+  color: var(--upan-selection-text);
+  background: var(--upan-selection-bg);
+}
+
+::-moz-selection {
+  color: var(--upan-selection-text);
+  background: var(--upan-selection-bg);
 }
 
 a {
@@ -144,6 +156,8 @@ html[data-theme='dark'] {
   --upan-ai-send-bg-hover: #303030;
   --upan-ai-send-color: #bbb5a9;
   --upan-ai-send-color-hover: #f3efe6;
+  --upan-selection-bg: #ffffff;
+  --upan-selection-text: #111111;
   color: #f3efe6;
   background: #141414;
 }
