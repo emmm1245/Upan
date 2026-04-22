@@ -1,4 +1,4 @@
-<!-- 这个文件用于提供 AI 场景通用的会话选择与删除下拉菜单。 -->
+<!-- 这个文件用于提供 AI 场景通用的会话切换与删除菜单。 -->
 <template>
   <div ref="rootRef" class="ai-session-selector-root">
     <n-popover
@@ -29,12 +29,12 @@
                 'ai-session-selector-item-active': option.value === value,
                 'ai-session-selector-item-disabled': option.disabled,
               }"
-              @click="handleSelect(option)"
-              @keydown.enter.prevent="handleSelect(option)"
-              @keydown.space.prevent="handleSelect(option)"
               :tabindex="option.disabled ? -1 : 0"
               role="button"
               :aria-disabled="option.disabled ? 'true' : 'false'"
+              @click="handleSelect(option)"
+              @keydown.enter.prevent="handleSelect(option)"
+              @keydown.space.prevent="handleSelect(option)"
             >
               <span class="ai-session-selector-item-label">{{ option.label }}</span>
 

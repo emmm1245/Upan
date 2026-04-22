@@ -20,7 +20,7 @@
         </div>
 
         <div class="workbench-actions">
-          <AiSessionSelector
+          <AiSessionMenu
             v-if="sessions.length > 0"
             :value="currentSessionId"
             :options="sessionOptions"
@@ -40,7 +40,7 @@
 
       <div class="workbench-body">
         <n-spin v-if="loadingCurrent" size="small" class="loading-wrap" />
-        <AiChatPanel
+        <AiChat
           v-else-if="currentDetail"
           class="chat-workspace"
           :key="currentDetail.session.id"
@@ -87,9 +87,9 @@ import {
 import { formatDateTime } from '../../app/utils/date'
 import { getErrorMessage } from '../../app/utils/error'
 import { readStorageValue, removeStorageValue, writeStorageValue } from '../../app/utils/storage'
-import AiChatPanel from '../../components/ai/AiChatPanel.vue'
+import AiChat from '../../components/ai/AiChat.vue'
 import AiModelSelector from '../../components/ai/AiModelSelector.vue'
-import AiSessionSelector from '../../components/ai/AiSessionSelector.vue'
+import AiSessionMenu from '../../components/ai/AiSessionMenu.vue'
 import type { AISessionOption } from '../../components/ai/types'
 
 const ACTIVE_SESSION_STORAGE_KEY = 'upan.math.solver.active-session-id'

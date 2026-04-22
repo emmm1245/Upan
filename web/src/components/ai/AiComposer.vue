@@ -1,4 +1,4 @@
-<!-- 这个文件用于承载紧凑型 AI 输入条骨架，并保留多行输入与快捷提交能力。 -->
+<!-- 这个文件用于承载紧凑型 AI 输入器骨架，并保留多行输入与快捷提交能力。 -->
 <template>
   <div class="ai-prompt-input" @paste.capture="handlePaste">
     <div class="ai-prompt-input-bar">

@@ -14,7 +14,7 @@
       </div>
 
       <div class="topbar-right">
-        <AiContextWidget
+        <AiContextMeter
           v-if="contextStatus"
           :model-id="displayModelId"
           :used-percent="contextStatus.usedPercent"
@@ -81,7 +81,7 @@
         <template v-else-if="store.currentDetail && store.currentChat">
           <div class="workspace-layout" :class="{ 'workspace-layout-with-sidebar': latestTodos.length > 0 }">
             <div class="workspace-chat">
-              <AiChatPanel
+              <AiChat
                 :key="store.currentDetail.session.id"
                 :chat-instance="store.currentChat"
                 :chat-id="store.currentDetail.session.id"
@@ -123,7 +123,7 @@
                     @update:value="handleSelectReasoningEffort"
                   />
                 </template>
-              </AiChatPanel>
+              </AiChat>
             </div>
 
             <aside
@@ -206,8 +206,8 @@ import { useUAgentStore } from '../../app/store/uagent'
 import AppContextMenu, { type AppContextMenuItem } from '../../components/AppContextMenu.vue'
 import AppDayNightThemeSwitchLocal from '../../components/AppDayNightThemeSwitchLocal.vue'
 import AppSingleFieldModal from '../../components/AppSingleFieldModal.vue'
-import AiChatPanel from '../../components/ai/AiChatPanel.vue'
-import AiContextWidget from '../../components/ai/AiContextWidget.vue'
+import AiChat from '../../components/ai/AiChat.vue'
+import AiContextMeter from '../../components/ai/AiContextMeter.vue'
 
 type ContextMenuAction = 'rename' | 'delete'
 type ContextMenuState = {
