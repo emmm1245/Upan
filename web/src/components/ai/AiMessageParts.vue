@@ -3,9 +3,7 @@
   <div v-if="message.role === 'assistant'" class="assistant-body">
     <template v-if="message.parts.length > 0">
       <template v-for="(part, index) in message.parts" :key="`${message.id}-part-${index}`">
-        <div v-if="part.type === 'step-start'" class="assistant-step-start">
-          <span class="assistant-step-line" />
-        </div>
+        <div v-if="part.type === 'step-start'" class="assistant-step-start" />
 
         <AiReasoningPart
           v-else-if="part.type === 'reasoning' && part.text.trim()"
@@ -174,15 +172,7 @@ function findLastActivePartIndex() {
 }
 
 .assistant-step-start {
-  display: flex;
-  align-items: center;
   padding: 6px 0;
-}
-
-.assistant-step-line {
-  width: 100%;
-  height: 1px;
-  background: color-mix(in srgb, currentColor 12%, transparent);
 }
 
 .assistant-tool-block {
