@@ -117,7 +117,7 @@ const darkThemeOverrides: GlobalThemeOverrides = {
     barColor: '#f1ece2',
   },
   Switch: {
-    railColor: '#333333',
+    railColor: '#4a4a4a',
     railColorActive: '#f5f5f5',
     buttonColor: '#ffffff',
   },
