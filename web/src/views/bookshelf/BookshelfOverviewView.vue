@@ -2,14 +2,9 @@
 <template>
   <section class="bookshelf-page">
     <div class="page-toolbar">
-      <div class="toolbar-copy">
-        <h2 class="section-title">书架总览</h2>
-        <p class="section-description">
-          默认按 PDF 教辅资料来用。导入后直接点书进入阅读页。
-        </p>
-      </div>
+      <h2 class="section-title">书架总览</h2>
 
-      <n-button type="primary" secondary :loading="importing" @click="openImportModal">
+      <n-button type="primary" secondary :loading="importing" @click="startImportFlow">
         导入 PDF
       </n-button>
     </div>
@@ -18,18 +13,45 @@
       {{ errorMessage }}
     </n-alert>
 
+    <input
+      ref="fileInputRef"
+      type="file"
+      accept="application/pdf"
+      class="hidden-file-input"
+      @change="handleFileChange"
+    >
+
+    <n-card v-if="selectedFile" size="small" class="import-panel" :bordered="false">
+      <div class="import-panel-header">
+        <div class="import-panel-copy">
+          <span class="import-panel-label">待导入文件</span>
+          <strong class="import-panel-file">{{ selectedFile.name }}</strong>
+        </div>
+
+        <div class="import-panel-actions">
+          <n-button quaternary @click="cancelImportFlow">取消</n-button>
+          <n-button tertiary @click="startImportFlow">重新选择</n-button>
+        </div>
+      </div>
+
+      <div class="import-panel-body">
+        <n-input
+          v-model:value="importForm.name"
+          placeholder="请输入书名"
+          @keydown.enter.prevent="handleImport"
+        />
+        <n-button type="primary" :loading="importing" @click="handleImport">
+          确认导入
+        </n-button>
+      </div>
+    </n-card>
+
     <div v-if="loading" class="loading-state">
       <n-spin size="small" />
     </div>
 
     <div v-else-if="books.length === 0" class="empty-state">
-      <n-empty description="还没有导入书籍。">
-        <template #extra>
-          <n-button type="primary" secondary @click="openImportModal">
-            现在导入
-          </n-button>
-        </template>
-      </n-empty>
+      <n-empty description="还没有导入书籍。" />
     </div>
 
     <div v-else class="book-grid">
@@ -61,34 +83,6 @@
       </article>
     </div>
 
-    <n-modal v-model:show="showImportModal" preset="card" title="导入 PDF" class="modal-card">
-      <div class="modal-body">
-        <input
-          ref="fileInputRef"
-          type="file"
-          accept="application/pdf"
-          class="hidden-file-input"
-          @change="handleFileChange"
-        >
-
-        <div class="file-row">
-          <n-button @click="triggerFileSelect">选择 PDF</n-button>
-          <span class="file-name">{{ selectedFile?.name || '未选择文件' }}</span>
-        </div>
-
-        <n-input v-model:value="importForm.name" placeholder="请输入书名" />
-      </div>
-
-      <template #action>
-        <div class="modal-actions">
-          <n-button @click="closeImportModal">取消</n-button>
-          <n-button type="primary" :loading="importing" @click="handleImport">
-            确认导入
-          </n-button>
-        </div>
-      </template>
-    </n-modal>
-
     <AppSingleFieldModal
       :show="showRenameModal"
       v-model:value="renameValue"
@@ -98,6 +92,7 @@
       @update:show="(value) => !value && closeRenameModal()"
       @confirm="handleRename"
     />
+
   </section>
 </template>
 
@@ -107,8 +102,10 @@ import { useRouter } from 'vue-router'
 import {
   NAlert,
   NButton,
+  NCard,
   NDropdown,
   NEmpty,
+  NInput,
   NSpin,
   useMessage,
   type DropdownOption,
@@ -133,7 +130,6 @@ const loading = ref(false)
 const importing = ref(false)
 const renaming = ref(false)
 const errorMessage = ref('')
-const showImportModal = ref(false)
 const showRenameModal = ref(false)
 const selectedFile = ref<File | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
@@ -162,12 +158,7 @@ async function loadBooks() {
   }
 }
 
-function openImportModal() {
-  showImportModal.value = true
-}
-
-function closeImportModal() {
-  showImportModal.value = false
+function resetImportFlow() {
   selectedFile.value = null
   importForm.value.name = ''
 
@@ -176,8 +167,24 @@ function closeImportModal() {
   }
 }
 
+function cancelImportFlow() {
+  if (importing.value) {
+    return
+  }
+
+  resetImportFlow()
+}
+
 function triggerFileSelect() {
   fileInputRef.value?.click()
+}
+
+function startImportFlow() {
+  if (importing.value) {
+    return
+  }
+
+  triggerFileSelect()
 }
 
 function handleFileChange(event: Event) {
@@ -186,9 +193,11 @@ function handleFileChange(event: Event) {
 
   selectedFile.value = file
 
-  if (file && !importForm.value.name.trim()) {
-    importForm.value.name = file.name.replace(/\.pdf$/i, '')
+  if (!file) {
+    return
   }
+
+  importForm.value.name = file.name.replace(/\.pdf$/i, '')
 }
 
 async function handleImport() {
@@ -210,7 +219,7 @@ async function handleImport() {
     })
 
     books.value = [item, ...books.value]
-    closeImportModal()
+    resetImportFlow()
     message.success('书籍已导入。')
   } catch (error) {
     errorMessage.value = getErrorMessage(error, '导入 PDF 失败。')
@@ -298,25 +307,15 @@ function handleOpenBook(bookId: string) {
 
 .page-toolbar {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
-}
-
-.toolbar-copy {
-  max-width: 720px;
 }
 
 .section-title {
   margin: 0;
   font-size: 18px;
   font-weight: 600;
-}
-
-.section-description {
-  margin: 8px 0 0;
-  color: #66645c;
-  line-height: 1.6;
 }
 
 .loading-state,
@@ -367,22 +366,24 @@ function handleOpenBook(bookId: string) {
 }
 
 .book-cover-wrap {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 258px;
-  padding: 10px;
   border-radius: 14px;
   background: linear-gradient(180deg, var(--upan-surface-bg), var(--upan-surface-bg-hover));
 }
 
 .book-cover {
   display: block;
-  max-width: 100%;
-  max-height: 330px;
-  object-fit: contain;
-  border-radius: 4px;
-  box-shadow: 0 18px 34px rgba(17, 17, 17, 0.1);
+  width: 100%;
+  height: 258px;
+  object-fit: cover;
+  object-position: center top;
+  border-radius: 14px;
+  box-shadow: 0 18px 34px rgba(17, 17, 17, 0.16);
 }
 
 .book-copy {
@@ -408,30 +409,54 @@ function handleOpenBook(bookId: string) {
   display: none;
 }
 
-:deep(.modal-card) {
-  width: min(520px, calc(100vw - 32px));
+.import-panel {
+  border-radius: 18px;
+  background: var(--upan-panel-bg);
+  box-shadow: var(--upan-panel-shadow);
 }
 
-.modal-body {
+.import-panel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.import-panel-copy {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 6px;
 }
 
-.modal-actions {
+.import-panel-label {
+  color: var(--upan-muted-text);
+  font-size: 12px;
+}
+
+.import-panel-file {
+  color: var(--upan-strong-text);
+  font-size: 14px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.import-panel-actions {
   display: flex;
-  justify-content: flex-end;
   gap: 12px;
 }
 
-.file-row {
+.import-panel-body {
   display: flex;
   align-items: center;
   gap: 12px;
+  margin-top: 16px;
 }
 
-.file-name {
-  color: var(--upan-muted-text);
-  word-break: break-all;
+@media (max-width: 720px) {
+  .import-panel-header,
+  .import-panel-body {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }
 </style>

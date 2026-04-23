@@ -53,7 +53,7 @@ export async function generatePdfPreview(file: File): Promise<PdfPreviewResult> 
 
   try {
     const firstPage = await document.getPage(1)
-    const thumbnail = await renderPageToBlob(firstPage, 0.18)
+    const thumbnail = await renderPageToBlob(firstPage, 0.4)
 
     return {
       pageCount: document.numPages,
