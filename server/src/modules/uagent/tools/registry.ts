@@ -2,7 +2,7 @@
 import type { ToolSet } from 'ai'
 
 import { createGetCurrentTimeTool } from './get-current-time'
-import { createGetTodayWordsTool } from './get-today-words'
+import { createGetEnglishWordsTool } from './get-english-words'
 import { createWebFetchTool } from './web-fetch-tool'
 import { createTodoTool } from './todo-tool'
 import { createWebSearchTool } from './web-search-tool'
@@ -30,10 +30,10 @@ function getUAgentToolDefinitions(context: UAgentToolContext): UAgentToolDefinit
     createTool: (context) => createTodoTool(context),
   },
   {
-    name: 'get_today_words',
-    displayName: '今日单词',
-    description: '仅检索用户今天录入的英语生词。',
-    createTool: () => createGetTodayWordsTool(),
+    name: 'get_english_words',
+    displayName: '生词查询',
+    description: '查询最近有记录的英语生词，或查询总生词数统计。',
+    createTool: () => createGetEnglishWordsTool(),
   },
   {
     name: 'get_current_time',
@@ -82,7 +82,9 @@ export function getUAgentToolPolicies(context: UAgentToolContext) {
     `当前已接入的工具有：${toolNameList}。`,
     '当任务明显超过两个步骤，或你需要向用户展示阶段进度时，先使用 todo_tool 建立任务清单。',
     'todo_tool 里的任务状态要随着执行推进及时更新；同一时刻最多只有一个 in_progress。',
-    '当用户在问今天新增的录入生词时，必须先调用 get_today_words 再回答。',
+    '当用户询问今日、昨日、近几天或总生词数时，优先调用 get_english_words 再回答。',
+    'get_english_words 的 recent-record-days 返回的是最近有记录的日期，不是自然连续日期。',
+    '如果查询结果对应的真实日期与用户口中的今天、昨天或近几天不完全一致，需要在回答中简要告知实际命中的日期。',
     ...(context.tavilyApiKey
       ? [
           '当问题需要最新资料、背景知识或公开网页信息时，优先使用 web_search_tool。',
