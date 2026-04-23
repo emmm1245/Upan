@@ -5,7 +5,7 @@
       <div class="toolbar-copy">
         <h2 class="section-title">其他 API 绑定</h2>
         <p class="section-description">
-          这里集中放第三方能力的密钥配置。当前先接入 Tavily，后续新增其他 API 也统一走这里。
+          这里集中放第三方能力的密钥配置。
         </p>
       </div>
     </div>

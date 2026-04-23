@@ -37,7 +37,25 @@
   </div>
 
   <div v-else class="user-body">
-    <p v-if="userText" class="user-text">{{ userText }}</p>
+    <div v-if="userText" class="user-text-wrap">
+      <p
+        ref="userTextRef"
+        class="user-text"
+        :class="{ 'user-text-collapsed': shouldClampUserText && !isUserTextExpanded }"
+      >
+        {{ userText }}
+      </p>
+
+      <n-button
+        v-if="shouldClampUserText"
+        text
+        size="small"
+        class="user-text-toggle"
+        @click="isUserTextExpanded = !isUserTextExpanded"
+      >
+        {{ isUserTextExpanded ? '收起' : '展开' }}
+      </n-button>
+    </div>
 
     <div v-if="userImages.length > 0" class="user-image-list">
       <img
@@ -64,7 +82,8 @@
 
 <script setup lang="ts">
 import type { FileUIPart, UIMessage } from 'ai'
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { NButton } from 'naive-ui'
 
 import AiReasoningPart from './AiReasoningPart.vue'
 import AiTextPart from './AiTextPart.vue'
@@ -89,6 +108,10 @@ const userText = computed(() =>
     .filter(Boolean)
     .join('\n'),
 )
+const userTextRef = ref<HTMLElement | null>(null)
+const isUserTextExpanded = ref(false)
+const shouldClampUserText = ref(false)
+let resizeObserver: ResizeObserver | null = null
 
 const userImages = computed(() =>
   props.message.parts.filter((part): part is FileUIPart => part.type === 'file' && part.mediaType.startsWith('image/')),
@@ -160,6 +183,72 @@ function findLastActivePartIndex() {
 
   return -1
 }
+
+function updateUserTextClampState() {
+  const element = userTextRef.value
+
+  if (!element) {
+    shouldClampUserText.value = false
+    isUserTextExpanded.value = false
+    return
+  }
+
+  const computedStyle = window.getComputedStyle(element)
+  const lineHeight = Number.parseFloat(computedStyle.lineHeight)
+
+  if (!Number.isFinite(lineHeight) || lineHeight <= 0) {
+    shouldClampUserText.value = false
+    return
+  }
+
+  const maxCollapsedHeight = lineHeight * 3 + 1
+  const isOverflowing = element.scrollHeight > maxCollapsedHeight
+
+  shouldClampUserText.value = isOverflowing
+
+  if (!isOverflowing) {
+    isUserTextExpanded.value = false
+  }
+}
+
+async function syncUserTextClampState() {
+  await nextTick()
+  updateUserTextClampState()
+}
+
+onMounted(() => {
+  void syncUserTextClampState()
+
+  if (typeof ResizeObserver === 'undefined') {
+    return
+  }
+
+  resizeObserver = new ResizeObserver(() => {
+    updateUserTextClampState()
+  })
+
+  if (userTextRef.value) {
+    resizeObserver.observe(userTextRef.value)
+  }
+})
+
+watch(userText, () => {
+  isUserTextExpanded.value = false
+
+  if (resizeObserver && userTextRef.value) {
+    resizeObserver.disconnect()
+  }
+
+  void syncUserTextClampState().then(() => {
+    if (resizeObserver && userTextRef.value) {
+      resizeObserver.observe(userTextRef.value)
+    }
+  })
+})
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+})
 </script>
 
 <style scoped>
@@ -199,11 +288,31 @@ function findLastActivePartIndex() {
   background: color-mix(in srgb, currentColor 7%, transparent);
 }
 
+.user-text-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
 .user-text {
   margin: 0;
   color: inherit;
   line-height: 1.8;
   white-space: pre-wrap;
+}
+
+.user-text-collapsed {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.user-text-toggle {
+  margin-top: 6px;
+  padding: 0;
+  color: inherit;
+  opacity: 0.76;
 }
 
 .user-image-list {

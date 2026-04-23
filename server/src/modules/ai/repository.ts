@@ -85,7 +85,7 @@ const aiApiBindingDefinitions = [
   {
     key: 'tavily',
     name: 'Tavily API',
-    description: '给 UAgent 提供联网搜索和网页正文读取能力。',
+    description: '给 UAgent 提供联网能力。',
   },
 ] as const
 
