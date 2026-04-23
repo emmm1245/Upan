@@ -1,8 +1,9 @@
-// 这个文件用于创建 UAgent V1 的主 ToolLoopAgent 实例。
+// 这个文件用于创建 UAgent 的主 ToolLoopAgent 实例。
 import { ToolLoopAgent, stepCountIs, type ModelMessage } from 'ai'
 
 import { createAiChatModel } from '../ai/provider'
 import type { AiReasoningPreferenceInput } from '../ai/reasoning-controls'
+import type { AiTemplateRecord } from '../ai/repository'
 import { buildUAgentSystemPrompt } from './prompt/build-system-prompt'
 import {
   estimateFallbackInputTokens,
@@ -14,11 +15,7 @@ import { getUAgentTools } from './tools/registry'
 import type { UAgentTodoRecord } from './repository'
 
 type CreateUAgentMainAgentInput = {
-  template: {
-    name: string
-    baseUrl: string
-    apiKey: string
-  }
+  template: Pick<AiTemplateRecord, 'providerType' | 'name' | 'baseUrl' | 'apiKey'>
   model: string
   getTodos: () => UAgentTodoRecord[]
   setTodos: (todos: UAgentTodoRecord[]) => void
@@ -45,7 +42,7 @@ export function createUAgentMainAgent(input: CreateUAgentMainAgentInput) {
 
   return new ToolLoopAgent({
     model: createAiChatModel(input.template, input.model, {
-      reasoningPreference: input.reasoningPreference,
+      ...(input.reasoningPreference === undefined ? {} : { reasoningPreference: input.reasoningPreference }),
     }),
     instructions,
     tools,

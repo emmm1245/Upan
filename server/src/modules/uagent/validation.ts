@@ -122,7 +122,7 @@ function hasUsableUAgentMessagePart(message: UIMessage) {
   })
 }
 
-function normalizeReasoning(input: unknown) {
+function normalizeReasoning(input: unknown): UAgentChatInput['reasoning'] {
   if (typeof input !== 'object' || input === null) {
     return {
       enabled: null,

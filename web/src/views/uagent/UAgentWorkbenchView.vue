@@ -8,7 +8,6 @@
         </n-button>
 
         <div class="title-block">
-          <span class="eyebrow">UAgent V1</span>
           <h1 class="title">UAgent 工作台</h1>
         </div>
       </div>
@@ -658,15 +657,6 @@ function trimTrailingZeros(value: string) {
 
 .title-block {
   min-width: 0;
-}
-
-.eyebrow {
-  display: inline-block;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--upan-soft-text);
 }
 
 .title {

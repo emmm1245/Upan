@@ -283,6 +283,8 @@ export function pickMathPracticeMistake(tagIds: string[]) {
   const items = listMathItemsByTypes(['mistake'], {
     keyword: '',
     tagIds,
+    dateRangeStart: '',
+    dateRangeEnd: '',
   })
 
   if (items.length === 0) {

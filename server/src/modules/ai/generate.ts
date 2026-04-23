@@ -4,6 +4,7 @@ import type { ZodTypeAny, ZodArray } from 'zod'
 import { z } from 'zod'
 
 import { createAiChatModel, resolveAiFeatureConfig, resolveTemplateModelCapability } from './provider'
+import type { AiProviderType } from './provider-presets'
 import type { AiTemplateModelInput } from './validation'
 
 type AiPromptOptions = {
@@ -281,6 +282,7 @@ export async function generateAiObjectWithFallback<TSchema extends ZodTypeAny>(
 }
 
 export async function testAiTemplateConnectionBySdk(template: {
+  providerType: AiProviderType
   name: string
   baseUrl: string
   apiKey: string
@@ -340,6 +342,7 @@ export async function generateAiArrayWithFallback<TElement extends ZodTypeAny>(
 }
 
 export async function testAiTemplateStructuredOutputsBySdk(template: {
+  providerType: AiProviderType
   name: string
   baseUrl: string
   apiKey: string
