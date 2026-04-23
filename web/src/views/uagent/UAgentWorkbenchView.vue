@@ -73,6 +73,9 @@
 
         <div class="session-foot">
           <n-button quaternary block :disabled="Boolean(store.runtimeError)" @click="handleOpenTaskDrawer">
+            <template #icon>
+              <span aria-hidden="true" class="session-foot-icon" />
+            </template>
             定时任务
           </n-button>
         </div>
@@ -327,6 +330,7 @@ import AppContextMenu, { type AppContextMenuItem } from '../../components/AppCon
 import AppDayNightThemeSwitchLocal from '../../components/AppDayNightThemeSwitchLocal.vue'
 import AppSingleFieldModal from '../../components/AppSingleFieldModal.vue'
 import { AiChat, AiContextMeter, AiSessionStatus } from '../../components/ai'
+import accessAlarmOutlinedIcon from '../../assets/AccessAlarmOutlined.svg'
 
 type ContextMenuAction = 'rename' | 'delete'
 type ContextMenuState = {
@@ -1218,8 +1222,8 @@ function setCurrentChatLiveStatus(sessionId: string, status: 'streaming' | 'read
 .session-panel {
   min-height: 0;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  gap: 16px;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: 14px;
   padding-top: 8px;
 }
 
@@ -1251,21 +1255,38 @@ function setCurrentChatLiveStatus(sessionId: string, status: 'streaming' | 'read
 .session-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   min-height: 0;
   overflow: auto;
+  padding-right: 6px;
 }
 
 .session-foot {
   padding-right: 8px;
+  align-self: end;
+}
+
+.session-foot-icon {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  background-color: currentColor;
+  mask-image: v-bind('`url(${accessAlarmOutlinedIcon})`');
+  mask-repeat: no-repeat;
+  mask-position: center;
+  mask-size: contain;
+  -webkit-mask-image: v-bind('`url(${accessAlarmOutlinedIcon})`');
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  -webkit-mask-size: contain;
 }
 
 .session-item {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
-  padding: 10px 14px;
+  gap: 3px;
+  padding: 8px 12px;
   border: none;
   border-left: 2px solid transparent;
   border-radius: 0 14px 14px 0;
@@ -1285,9 +1306,10 @@ function setCurrentChatLiveStatus(sessionId: string, status: 'streaming' | 'read
 }
 
 .session-title {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--upan-strong-text);
+  line-height: 1.45;
 }
 
 .session-empty {

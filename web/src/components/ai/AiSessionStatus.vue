@@ -59,11 +59,13 @@ const resolvedLabel = computed(() => {
 .ai-session-status-main {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .ai-session-status-loading {
-  transform: translateY(1px);
+  display: inline-flex;
+  transform: translateY(1px) scale(0.82);
+  transform-origin: center;
 }
 
 .ai-session-status-meta {
