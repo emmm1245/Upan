@@ -1,4 +1,4 @@
-// 这个文件用于集中维护 UAgent 工具注册与展示元信息。
+// 【重要】这个文件用于集中维护 UAgent 工具注册与展示元信息。
 import type { ToolSet } from 'ai'
 
 import { createGetCurrentTimeTool } from './get-current-time'
