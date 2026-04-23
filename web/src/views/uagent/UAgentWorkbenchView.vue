@@ -52,32 +52,34 @@
           <n-spin size="small" />
         </div>
 
-        <nav v-else class="session-list" aria-label="UAgent 会话列表">
-          <button
-            v-for="session in store.sessions"
-            :key="session.id"
-            type="button"
-            class="session-item"
-            :class="{ 'session-item-active': session.id === store.currentSessionId }"
-            @click="handleSelectSession(session.id)"
-            @contextmenu.prevent="handleSessionContextMenu($event, session.id)"
-          >
-            <span class="session-title">{{ session.title || '新会话' }}</span>
-            <AiSessionStatus :status="session.lastRunStatus" :meta="formatDateTime(session.lastMessageAt)" />
-          </button>
+        <div v-else class="session-content">
+          <nav class="session-list" aria-label="UAgent 会话列表">
+            <button
+              v-for="session in store.sessions"
+              :key="session.id"
+              type="button"
+              class="session-item"
+              :class="{ 'session-item-active': session.id === store.currentSessionId }"
+              @click="handleSelectSession(session.id)"
+              @contextmenu.prevent="handleSessionContextMenu($event, session.id)"
+            >
+              <span class="session-title">{{ session.title || '新会话' }}</span>
+              <AiSessionStatus :status="session.lastRunStatus" :meta="formatDateTime(session.lastMessageAt)" />
+            </button>
 
-          <div v-if="store.sessions.length === 0" class="session-empty">
-            暂无会话
+            <div v-if="store.sessions.length === 0" class="session-empty">
+              暂无会话
+            </div>
+          </nav>
+
+          <div class="session-foot">
+            <n-button quaternary block :disabled="Boolean(store.runtimeError)" @click="handleOpenTaskDrawer">
+              <template #icon>
+                <span aria-hidden="true" class="session-foot-icon" v-html="accessAlarmOutlinedIcon"></span>
+              </template>
+              定时任务
+            </n-button>
           </div>
-        </nav>
-
-        <div class="session-foot">
-          <n-button quaternary block :disabled="Boolean(store.runtimeError)" @click="handleOpenTaskDrawer">
-            <template #icon>
-              <span aria-hidden="true" class="session-foot-icon" />
-            </template>
-            定时任务
-          </n-button>
         </div>
       </aside>
 
@@ -330,7 +332,7 @@ import AppContextMenu, { type AppContextMenuItem } from '../../components/AppCon
 import AppDayNightThemeSwitchLocal from '../../components/AppDayNightThemeSwitchLocal.vue'
 import AppSingleFieldModal from '../../components/AppSingleFieldModal.vue'
 import { AiChat, AiContextMeter, AiSessionStatus } from '../../components/ai'
-import accessAlarmOutlinedIcon from '../../assets/AccessAlarmOutlined.svg'
+import accessAlarmOutlinedIcon from '../../assets/AccessAlarmOutlined.svg?raw'
 
 type ContextMenuAction = 'rename' | 'delete'
 type ContextMenuState = {
@@ -1220,11 +1222,21 @@ function setCurrentChatLiveStatus(sessionId: string, status: 'streaming' | 'read
 }
 
 .session-panel {
+  height: 100%;
   min-height: 0;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr);
   gap: 14px;
   padding-top: 8px;
+  overflow: hidden;
+}
+
+.session-content {
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 12px;
+  overflow: hidden;
 }
 
 .session-head {
@@ -1263,22 +1275,19 @@ function setCurrentChatLiveStatus(sessionId: string, status: 'streaming' | 'read
 
 .session-foot {
   padding-right: 8px;
-  align-self: end;
 }
 
 .session-foot-icon {
   display: inline-block;
   width: 15px;
   height: 15px;
-  background-color: currentColor;
-  mask-image: v-bind('`url(${accessAlarmOutlinedIcon})`');
-  mask-repeat: no-repeat;
-  mask-position: center;
-  mask-size: contain;
-  -webkit-mask-image: v-bind('`url(${accessAlarmOutlinedIcon})`');
-  -webkit-mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  -webkit-mask-size: contain;
+  line-height: 0;
+}
+
+.session-foot-icon :deep(svg) {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .session-item {

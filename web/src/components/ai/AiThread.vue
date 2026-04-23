@@ -5,6 +5,7 @@
       v-if="!empty"
       ref="scrollRef"
       class="ai-conversation-scroll"
+      @scroll="handleScroll"
     >
       <div class="ai-conversation-stack">
         <slot></slot>
@@ -32,8 +33,34 @@ withDefaults(defineProps<{
   empty: false,
   emptyText: '直接输入题目、思路卡点，或在支持多模态模型时上传题目截图。',
 })
+const emit = defineEmits<{
+  nearBottomChange: [value: boolean]
+}>()
 
 const scrollRef = ref<HTMLElement | null>(null)
+const isNearBottom = ref(true)
+
+function computeIsNearBottom() {
+  const element = scrollRef.value
+
+  if (!element) {
+    return true
+  }
+
+  const distanceToBottom = element.scrollHeight - element.scrollTop - element.clientHeight
+  return distanceToBottom <= 48
+}
+
+function syncScrollState() {
+  const nextValue = computeIsNearBottom()
+
+  if (nextValue === isNearBottom.value) {
+    return
+  }
+
+  isNearBottom.value = nextValue
+  emit('nearBottomChange', nextValue)
+}
 
 function scrollToBottom(behavior: ScrollBehavior = 'smooth') {
   const element = scrollRef.value
@@ -46,10 +73,19 @@ function scrollToBottom(behavior: ScrollBehavior = 'smooth') {
     top: element.scrollHeight,
     behavior,
   })
+
+  emit('nearBottomChange', true)
+  isNearBottom.value = true
+}
+
+function handleScroll() {
+  syncScrollState()
 }
 
 defineExpose({
+  isNearBottom,
   scrollToBottom,
+  syncScrollState,
 })
 </script>
 

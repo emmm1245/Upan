@@ -11,6 +11,7 @@
         class="workspace-thread"
         :empty="chat.messages.length === 0"
         :empty-text="emptyText"
+        @near-bottom-change="handleNearBottomChange"
       >
         <AiMessageShell
           v-for="message in chat.messages"
@@ -28,6 +29,16 @@
           />
         </AiMessageShell>
       </AiThread>
+
+      <button
+        v-if="showScrollToBottomButton"
+        type="button"
+        class="scroll-to-bottom-button"
+        @click="handleScrollToBottom"
+      >
+        <span aria-hidden="true">↓</span>
+        <span>回到底部</span>
+      </button>
 
       <AiComposer
         class="workspace-input"
@@ -74,7 +85,7 @@
 <script setup lang="ts">
 import type { DefaultChatTransport, UIMessage } from 'ai'
 import { Chat as VueChat } from '@ai-sdk/vue'
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, unref, watch } from 'vue'
 import { NAlert } from 'naive-ui'
 
 import AiComposer from './AiComposer.vue'
@@ -132,6 +143,8 @@ const inputValue = ref(readDraftValue())
 const localError = ref(props.disabledReason)
 const conversationRef = ref<InstanceType<typeof AiThread> | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
+const shouldStickToBottom = ref(true)
+const nearBottom = ref(true)
 const {
   pendingFiles,
   uploadingFiles,
@@ -166,6 +179,7 @@ const canSubmit = computed(() => {
   const uploadedFileCount = pendingFiles.value.filter((item) => item.uploadedUrl && !item.errorMessage).length
   return inputValue.value.trim().length > 0 || uploadedFileCount > 0
 })
+const showScrollToBottomButton = computed(() => chat.messages.length > 0 && !nearBottom.value)
 
 watch(() => props.disabledReason, (value) => {
   localError.value = value
@@ -197,11 +211,21 @@ watch(
   async ({ messages, status }, { messages: oldMessages }) => {
     await nextTick()
 
+    conversationRef.value?.syncScrollState()
+
+    const isNearBottom = readIsNearBottom()
+
     if (messages !== oldMessages) {
-      conversationRef.value?.scrollToBottom(oldMessages === 0 ? 'auto' : 'smooth')
+      if (oldMessages === 0 || shouldStickToBottom.value || isNearBottom) {
+        conversationRef.value?.scrollToBottom(oldMessages === 0 ? 'auto' : 'smooth')
+      }
     } else if (status === 'streaming' || status === 'submitted') {
-      conversationRef.value?.scrollToBottom(status === 'submitted' ? 'smooth' : 'auto')
+      if (shouldStickToBottom.value || isNearBottom) {
+        conversationRef.value?.scrollToBottom(status === 'submitted' ? 'smooth' : 'auto')
+      }
     }
+
+    shouldStickToBottom.value = readIsNearBottom()
   },
   { immediate: false },
 )
@@ -232,6 +256,7 @@ async function handleSubmit() {
     }
 
     inputValue.value = ''
+    shouldStickToBottom.value = true
 
     if (props.draftStorageKey) {
       removeStorageValue(props.draftStorageKey)
@@ -322,6 +347,22 @@ function readDraftValue() {
 
   return readStorageValue(props.draftStorageKey) ?? ''
 }
+
+function readIsNearBottom() {
+  const exposedValue = conversationRef.value?.isNearBottom
+  return exposedValue == null ? true : Boolean(unref(exposedValue))
+}
+
+function handleNearBottomChange(value: boolean) {
+  nearBottom.value = value
+  shouldStickToBottom.value = value
+}
+
+function handleScrollToBottom() {
+  shouldStickToBottom.value = true
+  nearBottom.value = true
+  conversationRef.value?.scrollToBottom('smooth')
+}
 </script>
 
 <style scoped>
@@ -351,6 +392,36 @@ function readDraftValue() {
   right: 0;
   bottom: 0;
   z-index: 2;
+}
+
+.scroll-to-bottom-button {
+  position: absolute;
+  right: 20px;
+  bottom: 132px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--upan-ai-conversation-border) 78%, #ffffff 22%);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--upan-ai-conversation-bg) 88%, #ffffff 12%);
+  color: var(--upan-strong-text);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+}
+
+.scroll-to-bottom-button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 28px rgba(15, 23, 42, 0.16);
+}
+
+.scroll-to-bottom-button:focus-visible {
+  outline: 2px solid var(--upan-primary, #2563eb);
+  outline-offset: 2px;
 }
 
 .hidden-input {
