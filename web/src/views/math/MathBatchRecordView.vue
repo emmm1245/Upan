@@ -270,7 +270,7 @@
 若函数满足连续与可导条件，则存在某个 ξ ...</pre>
         </n-tab-pane>
         <n-tab-pane name="mistake" tab="错题导入">
-          <p class="guide-text">每个 chunk 都必须包含 `题目：`、`答案：`，`易错：` 可留空。中英文冒号都支持。</p>
+          <p class="guide-text">每个 chunk 都必须包含 `题目：`；`答案：`、`易错：` 可留空。中英文冒号都支持。</p>
           <pre class="guide-code">题目：
 设函数 f(x)=x^2e^{-x}，求其极值点。
 
@@ -435,7 +435,7 @@ watch(
 const inputPlaceholder = computed(() => (
   mode.value === 'point'
     ? '每条知识点之间用 --- 分隔，例如：\n# 导数定义\n\n函数在一点的导数表示瞬时变化率。\n---\n# 微分中值定理\n\n若函数满足连续与可导条件，则存在某个 ξ ...'
-    : '每道错题之间用 --- 分隔，例如：\n题目：\n设函数 f(x)=x^2e^{-x}，求其极值点。\n\n答案：\n先求导，再根据导数符号变化判断极值类型。\n\n易错：\n容易漏掉乘积求导后的整理。'
+    : '每道错题之间用 --- 分隔，例如：\n题目：\n设函数 f(x)=x^2e^{-x}，求其极值点。\n\n答案：\n先求导，再根据导数符号变化判断极值类型。\n\n易错：\n容易漏掉乘积求导后的整理。\n\n也可以先把答案留空，后面再补。'
 ))
 
 const summary = computed(() => ({
@@ -591,10 +591,6 @@ function parseMistakeChunk(rawText: string) {
 
   if (!contentMd) {
     throw new Error('错题格式不正确：题目内容不能为空。')
-  }
-
-  if (!answerMd) {
-    throw new Error('错题格式不正确：答案不能为空。')
   }
 
   return { contentMd, answerMd, pitfallMd }

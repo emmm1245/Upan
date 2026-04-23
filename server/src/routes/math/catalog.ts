@@ -191,7 +191,7 @@ export const mathCatalogRoutes: FastifyPluginAsync = async (app) => {
           },
           useAiTags: { type: 'boolean' },
         },
-        required: ['contentMd', 'answerMd', 'recordedAt'],
+        required: ['contentMd', 'recordedAt'],
       },
       response: {
         201: {
@@ -342,7 +342,7 @@ export const mathCatalogRoutes: FastifyPluginAsync = async (app) => {
           pitfallMd: { type: 'string' },
           recordedAt: { type: 'string' },
         },
-        required: ['contentMd', 'answerMd', 'recordedAt'],
+        required: ['contentMd', 'recordedAt'],
       },
       response: {
         200: {

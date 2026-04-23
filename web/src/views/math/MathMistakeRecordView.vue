@@ -22,13 +22,13 @@
             />
           </n-form-item>
 
-          <n-form-item label="答案">
+          <n-form-item label="答案（可选）">
             <n-input
               id="mistake-answer"
               v-model:value="draftAnswer"
               type="textarea"
               :autosize="{ minRows: 6, maxRows: 12 }"
-              placeholder="答案不能为空，支持 markdown 和 latex。"
+              placeholder="可选填写答案或解析，支持 markdown 和 latex。"
             />
           </n-form-item>
 
@@ -100,7 +100,7 @@
           <div class="preview-body">
             <app-markdown-renderer
               :content="draftAnswer"
-              empty-text="答案不能为空，这里会显示答案预览。"
+              empty-text="未填写答案时，这里会显示占位。"
             />
           </div>
         </section>

@@ -174,7 +174,7 @@
                 v-model:value="draftAnswer"
                 type="textarea"
                 :autosize="{ minRows: 6, maxRows: 12 }"
-                placeholder="答案不能为空。"
+                placeholder="可选填写答案或解析。"
               />
             </n-form-item>
 

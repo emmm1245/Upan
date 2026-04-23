@@ -95,7 +95,7 @@ export function normalizeMathMistakeInput(input: unknown): MathMistakeInput {
 
   return {
     contentMd: readRequiredString(input.contentMd, '题目正文不能为空。'),
-    answerMd: readRequiredString(input.answerMd, '答案不能为空。'),
+    answerMd: readOptionalString(input.answerMd),
     pitfallMd: readOptionalString(input.pitfallMd),
     recordedAt: readRequiredDateTimeString(input.recordedAt, '记录时间不能为空。'),
     tagIds: normalizeTagIdList(input.tagIds),
@@ -135,7 +135,7 @@ export function normalizeMathMistakeUpdateInput(input: unknown): MathMistakeUpda
 
   return {
     contentMd: readRequiredString(input.contentMd, '题目正文不能为空。'),
-    answerMd: readRequiredString(input.answerMd, '答案不能为空。'),
+    answerMd: readOptionalString(input.answerMd),
     pitfallMd: readOptionalString(input.pitfallMd),
     recordedAt: readRequiredDateTimeString(input.recordedAt, '记录时间不能为空。'),
   }
