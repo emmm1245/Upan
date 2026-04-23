@@ -79,13 +79,17 @@ export const useUAgentStore = defineStore('uagent', () => {
     }
   }
 
-  async function refreshSessions() {
-    loadingSessions.value = true
+  async function refreshSessions(options: { silent?: boolean } = {}) {
+    if (!options.silent) {
+      loadingSessions.value = true
+    }
 
     try {
       sessions.value = await fetchUAgentSessions()
     } finally {
-      loadingSessions.value = false
+      if (!options.silent) {
+        loadingSessions.value = false
+      }
     }
   }
 
@@ -143,6 +147,12 @@ export const useUAgentStore = defineStore('uagent', () => {
       ...latestDetail,
       session: matched ?? latestDetail.session,
     }
+
+    const existingChat = chatMap.get(currentSessionId.value)
+
+    if (existingChat) {
+      existingChat.messages = latestDetail.messages
+    }
   }
 
   async function renameSession(sessionId: string, title: string) {
@@ -181,10 +191,42 @@ export const useUAgentStore = defineStore('uagent', () => {
     writeCachedSessionId('')
   }
 
+  function markSessionRunStatus(sessionId: string, status: UAgentSessionRecord['lastRunStatus']) {
+    if (!sessionId) {
+      return
+    }
+
+    const now = new Date().toISOString()
+
+    sessions.value = sessions.value.map((session) =>
+      session.id === sessionId
+        ? {
+          ...session,
+          lastRunStatus: status,
+          lastMessageAt: now,
+          updatedAt: now,
+        }
+        : session,
+    )
+
+    if (currentDetail.value?.session.id === sessionId) {
+      currentDetail.value = {
+        ...currentDetail.value,
+        session: {
+          ...currentDetail.value.session,
+          lastRunStatus: status,
+          lastMessageAt: now,
+          updatedAt: now,
+        },
+      }
+    }
+  }
+
   function ensureChat(detail: UAgentSessionDetailRecord) {
     const existing = chatMap.get(detail.session.id)
 
     if (existing) {
+      existing.messages = detail.messages
       return existing
     }
 
@@ -272,6 +314,7 @@ export const useUAgentStore = defineStore('uagent', () => {
     syncCurrentSessionMeta,
     renameSession,
     deleteSession,
+    markSessionRunStatus,
     setComposerReasoning,
   }
 })

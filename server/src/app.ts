@@ -17,6 +17,7 @@ import { bookshelfRoutes } from './routes/bookshelf'
 import { englishRoutes } from './routes/english'
 import { mathRoutes } from './routes/math'
 import { uagentRoutes } from './routes/uagent'
+import { startUAgentTaskScheduler } from './modules/uagent/scheduler'
 
 export type BuildAppOptions = RuntimePathOptions & {
   enableDocs?: boolean
@@ -173,6 +174,8 @@ export async function buildApp(options: BuildAppOptions = {}) {
     prefix: '/api/uagent',
     runtimeMode,
   })
+
+  startUAgentTaskScheduler()
 
   await app.register(bookshelfRoutes, {
     prefix: '/api/bookshelf',

@@ -368,4 +368,49 @@ export function ensureUAgentColumns(db: Database.Database) {
   if (!runColumnNames.has('step_count')) {
     db.exec('ALTER TABLE uagent_runs ADD COLUMN step_count INTEGER NOT NULL DEFAULT 0')
   }
+
+  const taskColumns = db.prepare('PRAGMA table_info(uagent_schedule_tasks)').all() as Array<{ name: string }>
+  const taskColumnNames = new Set(taskColumns.map((column) => column.name))
+
+  if (taskColumns.length === 0) {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS uagent_schedule_tasks (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        schedule_type TEXT NOT NULL,
+        time_hm TEXT NOT NULL DEFAULT '',
+        weekday INTEGER NOT NULL DEFAULT -1,
+        prompt TEXT NOT NULL DEFAULT '',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        last_run_day TEXT NOT NULL DEFAULT '',
+        last_session_id TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    `)
+  }
+
+  if (!taskColumnNames.has('time_hm')) {
+    db.exec("ALTER TABLE uagent_schedule_tasks ADD COLUMN time_hm TEXT NOT NULL DEFAULT ''")
+  }
+
+  if (!taskColumnNames.has('weekday')) {
+    db.exec('ALTER TABLE uagent_schedule_tasks ADD COLUMN weekday INTEGER NOT NULL DEFAULT -1')
+  }
+
+  if (!taskColumnNames.has('prompt')) {
+    db.exec("ALTER TABLE uagent_schedule_tasks ADD COLUMN prompt TEXT NOT NULL DEFAULT ''")
+  }
+
+  if (!taskColumnNames.has('enabled')) {
+    db.exec('ALTER TABLE uagent_schedule_tasks ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1')
+  }
+
+  if (!taskColumnNames.has('last_run_day')) {
+    db.exec("ALTER TABLE uagent_schedule_tasks ADD COLUMN last_run_day TEXT NOT NULL DEFAULT ''")
+  }
+
+  if (!taskColumnNames.has('last_session_id')) {
+    db.exec("ALTER TABLE uagent_schedule_tasks ADD COLUMN last_session_id TEXT NOT NULL DEFAULT ''")
+  }
 }

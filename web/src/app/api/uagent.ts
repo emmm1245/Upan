@@ -2,6 +2,7 @@
 import type { UIMessage } from 'ai'
 
 import { getServerOrigin } from '../config/runtime'
+import { getSseErrorMessage, readSseEvents, type ParsedSseEvent } from './sse'
 import { apiClient } from './client'
 
 export type UAgentRuntimeRecord = {
@@ -79,6 +80,26 @@ export type UAgentUploadedFileRecord = {
   url: string
 }
 
+export type UAgentScheduleTaskRecord = {
+  id: string
+  name: string
+  scheduleType: 'daily' | 'weekly'
+  timeHm: string
+  weekday: number | null
+  prompt: string
+  enabled: boolean
+  lastRunDay: string
+  lastSessionId: string
+  createdAt: string
+  updatedAt: string
+}
+
+export type UAgentTaskRunResult = {
+  taskId: string
+  sessionId: string
+  runId: string
+}
+
 type UAgentFilePart = {
   type: 'file'
   url: string
@@ -139,6 +160,64 @@ export async function uploadUAgentFile(file: File) {
     ...response.data.item,
     url: toServerAssetUrl(response.data.item.url),
   }
+}
+
+export async function fetchUAgentScheduleTasks() {
+  const response = await apiClient.get<{ items: UAgentScheduleTaskRecord[] }>('/uagent/schedule-tasks')
+
+  return response.data.items
+}
+
+export async function createUAgentScheduleTask(input: {
+  name: string
+  scheduleType: 'daily' | 'weekly'
+  timeHm: string
+  weekday: number | null
+  prompt: string
+  enabled: boolean
+}) {
+  const response = await apiClient.post<{ item: UAgentScheduleTaskRecord }>('/uagent/schedule-tasks', input)
+
+  return response.data.item
+}
+
+export async function updateUAgentScheduleTask(taskId: string, input: {
+  name: string
+  scheduleType: 'daily' | 'weekly'
+  timeHm: string
+  weekday: number | null
+  prompt: string
+  enabled: boolean
+}) {
+  const response = await apiClient.patch<{ item: UAgentScheduleTaskRecord }>(`/uagent/schedule-tasks/${taskId}`, input)
+
+  return response.data.item
+}
+
+export async function deleteUAgentScheduleTask(taskId: string) {
+  await apiClient.delete(`/uagent/schedule-tasks/${taskId}`)
+}
+
+export async function runUAgentScheduleTaskNow(taskId: string) {
+  const response = await apiClient.post<{ item: UAgentTaskRunResult }>(`/uagent/schedule-tasks/${taskId}/run`)
+
+  return response.data.item
+}
+
+export async function subscribeUAgentTaskEvents(
+  onEvent: (event: ParsedSseEvent) => void | Promise<void>,
+  signal?: AbortSignal,
+) {
+  const response = await fetch(new URL('/api/uagent/task-events', getServerOrigin()).toString(), {
+    method: 'GET',
+    signal,
+  })
+
+  if (!response.ok) {
+    throw new Error(await getSseErrorMessage(response, '连接定时任务事件流失败。'))
+  }
+
+  await readSseEvents(response, onEvent)
 }
 
 function normalizeUAgentSessionDetail(detail: UAgentSessionDetailRecord): UAgentSessionDetailRecord {

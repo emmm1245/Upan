@@ -8,7 +8,7 @@ import type { MultipartFile } from '@fastify/multipart'
 import type { FastifyPluginAsync } from 'fastify'
 
 import { getRuntimePaths } from '../config/paths'
-import type { RuntimeMode } from '../config/runtime-mode'
+import { buildStreamResponseHeaders, type RuntimeMode } from '../config/runtime-mode'
 import {
   createUAgentSessionRecord,
   deleteUAgentSessionRecord,
@@ -20,10 +20,21 @@ import {
 } from '../modules/uagent/runtime'
 import {
   normalizeUAgentChatInput,
+  normalizeUAgentScheduleTaskInput,
   normalizeUAgentSessionCreateInput,
   normalizeUAgentSessionRenameInput,
 } from '../modules/uagent/validation'
+import {
+  createUAgentScheduleTask,
+  deleteUAgentScheduleTask,
+  getUAgentScheduleTaskById,
+  listUAgentScheduleTasks,
+  updateUAgentScheduleTask,
+} from '../modules/uagent/task-repository'
+import { runUAgentScheduleTaskNow } from '../modules/uagent/scheduler'
+import { subscribeUAgentTaskEvents } from '../modules/uagent/task-events'
 import { buildUiMessageStreamHeaders } from './math/helpers'
+import { writeSseEvent } from './shared/sse'
 
 const errorSchema = {
   type: 'object',
@@ -91,6 +102,8 @@ const uagentMessagePartSchema = {
   properties: {
     type: { type: 'string' },
     text: { type: 'string' },
+    state: { type: 'string' },
+    toolName: { type: 'string' },
     mediaType: { type: 'string' },
     filename: { type: 'string' },
     url: { type: 'string' },
@@ -165,6 +178,34 @@ const uagentContextUsageSchema = {
     inputTokens: { type: ['number', 'null'] },
   },
   required: ['inputTokens'],
+} as const
+
+const uagentScheduleTaskSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    name: { type: 'string' },
+    scheduleType: { type: 'string', enum: ['daily', 'weekly'] },
+    timeHm: { type: 'string' },
+    weekday: { type: ['integer', 'null'] },
+    prompt: { type: 'string' },
+    enabled: { type: 'boolean' },
+    lastRunDay: { type: 'string' },
+    lastSessionId: { type: 'string' },
+    createdAt: { type: 'string' },
+    updatedAt: { type: 'string' },
+  },
+  required: ['id', 'name', 'scheduleType', 'timeHm', 'weekday', 'prompt', 'enabled', 'lastRunDay', 'lastSessionId', 'createdAt', 'updatedAt'],
+} as const
+
+const uagentTaskRunResultSchema = {
+  type: 'object',
+  properties: {
+    taskId: { type: 'string' },
+    sessionId: { type: 'string' },
+    runId: { type: 'string' },
+  },
+  required: ['taskId', 'sessionId', 'runId'],
 } as const
 
 export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = async (app, options) => {
@@ -323,6 +364,255 @@ export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = as
         message: error instanceof Error ? error.message : '创建 UAgent 会话失败。',
       }
     }
+  })
+
+  app.get('/schedule-tasks', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '获取 UAgent 定时任务列表',
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            items: {
+              type: 'array',
+              items: uagentScheduleTaskSchema,
+            },
+          },
+          required: ['items'],
+        },
+      },
+    },
+  }, async () => ({
+    items: listUAgentScheduleTasks(),
+  }))
+
+  app.post('/schedule-tasks', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '创建一个 UAgent 定时任务',
+      body: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          scheduleType: { type: 'string', enum: ['daily', 'weekly'] },
+          timeHm: { type: 'string' },
+          weekday: { type: ['integer', 'null'] },
+          prompt: { type: 'string' },
+          enabled: { type: 'boolean' },
+        },
+        required: ['name', 'scheduleType', 'prompt'],
+      },
+      response: {
+        201: {
+          type: 'object',
+          properties: {
+            item: uagentScheduleTaskSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const input = normalizeUAgentScheduleTaskInput(request.body)
+      const item = createUAgentScheduleTask({
+        id: randomUUID(),
+        ...input,
+        createdAt: new Date().toISOString(),
+      })
+
+      reply.code(201)
+      return {
+        item,
+      }
+    } catch (error) {
+      reply.code(400)
+
+      return {
+        message: error instanceof Error ? error.message : '创建定时任务失败。',
+      }
+    }
+  })
+
+  app.patch('/schedule-tasks/:id', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '更新一个 UAgent 定时任务',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      body: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          scheduleType: { type: 'string', enum: ['daily', 'weekly'] },
+          timeHm: { type: 'string' },
+          weekday: { type: ['integer', 'null'] },
+          prompt: { type: 'string' },
+          enabled: { type: 'boolean' },
+        },
+        required: ['name', 'scheduleType', 'prompt'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: uagentScheduleTaskSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '')
+
+    if (!id || !getUAgentScheduleTaskById(id)) {
+      reply.code(404)
+
+      return {
+        message: '定时任务不存在。',
+      }
+    }
+
+    try {
+      const input = normalizeUAgentScheduleTaskInput(request.body)
+      const item = updateUAgentScheduleTask(id, {
+        ...input,
+        updatedAt: new Date().toISOString(),
+      })
+
+      return {
+        item,
+      }
+    } catch (error) {
+      reply.code(400)
+
+      return {
+        message: error instanceof Error ? error.message : '更新定时任务失败。',
+      }
+    }
+  })
+
+  app.delete('/schedule-tasks/:id', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '删除一个 UAgent 定时任务',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            ok: { type: 'boolean' },
+          },
+          required: ['ok'],
+        },
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '')
+
+    if (!id || !deleteUAgentScheduleTask(id)) {
+      reply.code(404)
+
+      return {
+        message: '定时任务不存在。',
+      }
+    }
+
+    return {
+      ok: true,
+    }
+  })
+
+  app.post('/schedule-tasks/:id/run', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '立即执行一个 UAgent 定时任务',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: uagentTaskRunResultSchema,
+          },
+          required: ['item'],
+        },
+        404: errorSchema,
+        400: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '')
+
+    try {
+      const item = await runUAgentScheduleTaskNow(id)
+
+      return {
+        item,
+      }
+    } catch (error) {
+      reply.code(error instanceof Error && error.message.includes('不存在') ? 404 : 400)
+
+      return {
+        message: error instanceof Error ? error.message : '立即执行定时任务失败。',
+      }
+    }
+  })
+
+  app.get('/task-events', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '监听 UAgent 定时任务事件',
+      response: {
+        200: {
+          type: 'null',
+          description: '返回 text/event-stream 事件流。',
+        },
+      },
+    },
+  }, async (request, reply) => {
+    reply.hijack()
+    const headers = buildStreamResponseHeaders(
+      runtimeMode,
+      typeof request.headers.origin === 'string' ? request.headers.origin : undefined,
+    )
+
+    for (const [key, value] of Object.entries(headers)) {
+      reply.raw.setHeader(key, value)
+    }
+
+    reply.raw.flushHeaders?.()
+    writeSseEvent(reply.raw, 'ready', { ok: true })
+
+    const unsubscribe = subscribeUAgentTaskEvents((payload) => {
+      writeSseEvent(reply.raw, payload.type, payload)
+    })
+
+    request.raw.on('close', () => {
+      unsubscribe()
+      reply.raw.end()
+    })
   })
 
   app.get('/sessions/:id', {

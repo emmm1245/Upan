@@ -124,6 +124,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
+  requestStart: []
   persisted: []
 }>()
 
@@ -237,6 +238,7 @@ async function handleSubmit() {
     }
 
     clearPendingFiles()
+    emit('requestStart')
 
     if (files && text) {
       await chat.sendMessage({ text, files })

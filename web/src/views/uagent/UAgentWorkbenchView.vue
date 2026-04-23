@@ -63,15 +63,19 @@
             @contextmenu.prevent="handleSessionContextMenu($event, session.id)"
           >
             <span class="session-title">{{ session.title || '新会话' }}</span>
-            <span class="session-meta">
-              {{ getRunStatusLabel(session.lastRunStatus) }} · {{ formatDateTime(session.lastMessageAt) }}
-            </span>
+            <AiSessionStatus :status="session.lastRunStatus" :meta="formatDateTime(session.lastMessageAt)" />
           </button>
 
           <div v-if="store.sessions.length === 0" class="session-empty">
             暂无会话
           </div>
         </nav>
+
+        <div class="session-foot">
+          <n-button quaternary block :disabled="Boolean(store.runtimeError)" @click="handleOpenTaskDrawer">
+            定时任务
+          </n-button>
+        </div>
       </aside>
 
       <section class="workspace-panel">
@@ -98,6 +102,7 @@
                 accepted-file-types="image/*,.pdf,.txt,.md,.csv,.json"
                 attachment-trigger-tooltip="添加图片或文件"
                 :tool-display-names="toolDisplayNames"
+                @request-start="handleChatRequestStart"
                 @persisted="handleSessionPersisted"
               >
                 <template #input-secondary>
@@ -188,16 +193,132 @@
       :items="contextMenuItems"
       @select="handleContextMenuSelect"
     />
+
+    <n-drawer v-model:show="showTaskDrawer" placement="right" :width="520">
+      <n-drawer-content title="定时任务" closable>
+        <div class="task-drawer">
+          <div class="task-toolbar">
+            <n-button type="primary" secondary @click="handleCreateTaskDraft">
+              新建任务
+            </n-button>
+            <n-button :loading="loadingTasks" @click="handleRefreshTasks">
+              刷新
+            </n-button>
+          </div>
+
+          <div class="task-layout">
+            <aside class="task-list">
+              <button
+                v-for="task in scheduleTasks"
+                :key="task.id"
+                type="button"
+                class="task-item"
+                :class="{ 'task-item-active': task.id === selectedTaskId }"
+                @click="handleSelectTask(task.id)"
+              >
+                <span class="task-item-name">{{ task.name }}</span>
+                <span class="task-item-meta">{{ formatTaskSummary(task) }}</span>
+              </button>
+
+              <div v-if="!loadingTasks && scheduleTasks.length === 0" class="task-empty">
+                暂无任务
+              </div>
+            </aside>
+
+            <section class="task-editor">
+              <n-form label-placement="top">
+                <n-form-item label="任务名称">
+                  <n-input v-model:value="taskDraft.name" placeholder="例如：晨间复盘" />
+                </n-form-item>
+
+                <n-form-item label="类型">
+                  <n-select
+                    :value="taskDraft.scheduleType"
+                    :options="taskTypeOptions"
+                    :consistent-menu-width="false"
+                    :fallback-option="false"
+                    @update:value="handleUpdateTaskType"
+                  />
+                </n-form-item>
+
+                <n-form-item v-if="taskDraft.scheduleType === 'daily'" label="每日时间">
+                  <n-input v-model:value="taskDraft.timeHm" placeholder="09:00" />
+                </n-form-item>
+
+                <n-form-item v-else label="每周周几">
+                  <n-select
+                    :value="taskDraft.weekday"
+                    :options="weekdayOptions"
+                    :consistent-menu-width="false"
+                    :fallback-option="false"
+                    @update:value="handleUpdateTaskWeekday"
+                  />
+                </n-form-item>
+
+                <n-form-item label="Prompt">
+                  <n-input
+                    v-model:value="taskDraft.prompt"
+                    type="textarea"
+                    :autosize="{ minRows: 6, maxRows: 10 }"
+                    placeholder="输入要定时交给 UAgent 的内容"
+                  />
+                </n-form-item>
+
+                <n-form-item label="启用">
+                  <n-switch v-model:value="taskDraft.enabled" />
+                </n-form-item>
+              </n-form>
+
+              <div v-if="selectedTaskMeta" class="task-editor-meta">
+                <span>上次执行：{{ selectedTaskMeta.lastRunDay || '未执行' }}</span>
+                <span>最近会话：{{ selectedTaskMeta.lastSessionId ? selectedTaskMeta.lastSessionId.slice(0, 8) : '--' }}</span>
+              </div>
+
+              <div class="task-editor-actions">
+                <n-button
+                  v-if="selectedTaskId"
+                  :loading="runningTaskId === selectedTaskId"
+                  @click="handleRunTaskNow"
+                >
+                  立即执行
+                </n-button>
+                <n-button
+                  v-if="selectedTaskId"
+                  type="error"
+                  secondary
+                  :loading="deletingTask"
+                  @click="handleDeleteTask"
+                >
+                  删除
+                </n-button>
+                <n-button type="primary" :loading="savingTask" @click="handleSaveTask">
+                  保存
+                </n-button>
+              </div>
+            </section>
+          </div>
+        </div>
+      </n-drawer-content>
+    </n-drawer>
   </section>
 </template>
 
 <script setup lang="ts">
+import { readUIMessageStream, type UIMessage, type UIMessageChunk } from 'ai'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { NAlert, NButton, NSelect, NSpin, NTag, useDialog, useMessage } from 'naive-ui'
+import { NAlert, NButton, NDrawer, NDrawerContent, NForm, NFormItem, NInput, NSelect, NSpin, NSwitch, NTag, type SelectOption, useDialog, useMessage } from 'naive-ui'
 import { useRouter } from 'vue-router'
 
-import type { UAgentSessionRecord } from '../../app/api/uagent'
-import { uploadUAgentFile } from '../../app/api/uagent'
+import type { UAgentScheduleTaskRecord, UAgentSessionRecord } from '../../app/api/uagent'
+import {
+  createUAgentScheduleTask,
+  deleteUAgentScheduleTask,
+  fetchUAgentScheduleTasks,
+  runUAgentScheduleTaskNow,
+  subscribeUAgentTaskEvents,
+  updateUAgentScheduleTask,
+  uploadUAgentFile,
+} from '../../app/api/uagent'
 import { formatDateTime } from '../../app/utils/date'
 import { getErrorMessage } from '../../app/utils/error'
 import { useUiStore } from '../../app/store/ui'
@@ -205,7 +326,7 @@ import { useUAgentStore } from '../../app/store/uagent'
 import AppContextMenu, { type AppContextMenuItem } from '../../components/AppContextMenu.vue'
 import AppDayNightThemeSwitchLocal from '../../components/AppDayNightThemeSwitchLocal.vue'
 import AppSingleFieldModal from '../../components/AppSingleFieldModal.vue'
-import { AiChat, AiContextMeter } from '../../components/ai'
+import { AiChat, AiContextMeter, AiSessionStatus } from '../../components/ai'
 
 type ContextMenuAction = 'rename' | 'delete'
 type ContextMenuState = {
@@ -218,6 +339,22 @@ type TodoItem = {
   content: string
   activeForm: string
   status: 'pending' | 'in_progress' | 'completed'
+}
+type TaskDraft = {
+  name: string
+  scheduleType: 'daily' | 'weekly'
+  timeHm: string
+  weekday: number | null
+  prompt: string
+  enabled: boolean
+}
+type LiveRunEntry = {
+  runId: string
+  sessionId: string
+  chunks: UIMessageChunk[]
+  controller: ReadableStreamDefaultController<UIMessageChunk> | null
+  attached: boolean
+  closed: boolean
 }
 
 const router = useRouter()
@@ -232,12 +369,36 @@ const renameSessionId = ref('')
 const renameTitle = ref('')
 const renamingSession = ref(false)
 const deletingSession = ref(false)
+const showTaskDrawer = ref(false)
+const loadingTasks = ref(false)
+const savingTask = ref(false)
+const deletingTask = ref(false)
+const runningTaskId = ref('')
+const scheduleTasks = ref<UAgentScheduleTaskRecord[]>([])
+const selectedTaskId = ref('')
+const taskDraft = ref<TaskDraft>(createEmptyTaskDraft())
+let taskEventAbortController: AbortController | null = null
+let taskEventReconnectTimer = 0
+const liveRunMap = new Map<string, LiveRunEntry>()
 const contextMenu = ref<ContextMenuState>({
   visible: false,
   x: 0,
   y: 0,
   sessionId: '',
 })
+const taskTypeOptions: SelectOption[] = [
+  { label: '每日', value: 'daily' },
+  { label: '每周', value: 'weekly' },
+] 
+const weekdayOptions: SelectOption[] = [
+  { label: '周日', value: 0 },
+  { label: '周一', value: 1 },
+  { label: '周二', value: 2 },
+  { label: '周三', value: 3 },
+  { label: '周四', value: 4 },
+  { label: '周五', value: 5 },
+  { label: '周六', value: 6 },
+]
 const toolDisplayNames = computed(() =>
   Object.fromEntries(
     (store.runtime?.tools ?? []).map((tool) => [tool.name, tool.displayName]),
@@ -263,6 +424,9 @@ const contextMenuItems = computed<AppContextMenuItem[]>(() => ([
   { key: 'rename', label: '重命名' },
   { key: 'delete', label: '删除' },
 ]))
+const selectedTaskMeta = computed(() =>
+  scheduleTasks.value.find((task) => task.id === selectedTaskId.value) ?? null,
+)
 const latestTodos = computed<TodoItem[]>(() => {
   const messages = store.currentChat?.messages ?? []
 
@@ -332,6 +496,20 @@ const contextStatus = computed(() => {
 
 watch(
   () => ({
+    sessionId: store.currentSessionId,
+    chatId: store.currentChat?.id ?? '',
+  }),
+  ({ sessionId }) => {
+    if (!sessionId) {
+      return
+    }
+
+    attachLiveRunsForSession(sessionId)
+  },
+)
+
+watch(
+  () => ({
     sessionId: store.currentDetail?.session.id ?? '',
     inputTokens: store.currentDetail?.contextUsage.inputTokens ?? null,
   }),
@@ -347,11 +525,20 @@ watch(
 
 onMounted(() => {
   void initializePage()
+  void connectTaskEvents()
   window.addEventListener('click', handleWindowClick)
   window.addEventListener('keydown', handleWindowKeydown)
 })
 
 onBeforeUnmount(() => {
+  taskEventAbortController?.abort()
+  taskEventAbortController = null
+  window.clearTimeout(taskEventReconnectTimer)
+  for (const entry of liveRunMap.values()) {
+    entry.controller?.close()
+    entry.controller = null
+  }
+  liveRunMap.clear()
   window.removeEventListener('click', handleWindowClick)
   window.removeEventListener('keydown', handleWindowKeydown)
 })
@@ -369,6 +556,150 @@ async function handleCreateSession() {
     await store.createSessionAndSelect()
   } catch (error) {
     message.error(getErrorMessage(error, '创建 UAgent 会话失败。'))
+  }
+}
+
+async function handleOpenTaskDrawer() {
+  showTaskDrawer.value = true
+
+  if (scheduleTasks.value.length === 0) {
+    await handleRefreshTasks()
+  }
+}
+
+async function handleRefreshTasks() {
+  loadingTasks.value = true
+
+  try {
+    const items = await fetchUAgentScheduleTasks()
+    scheduleTasks.value = items
+
+    if (selectedTaskId.value) {
+      const matched = items.find((item) => item.id === selectedTaskId.value) ?? null
+
+      if (matched) {
+        taskDraft.value = mapTaskToDraft(matched)
+        return
+      }
+    }
+
+    if (items[0]) {
+      selectedTaskId.value = items[0].id
+      taskDraft.value = mapTaskToDraft(items[0])
+      return
+    }
+
+    selectedTaskId.value = ''
+    taskDraft.value = createEmptyTaskDraft()
+  } catch (error) {
+    message.error(getErrorMessage(error, '读取定时任务失败。'))
+  } finally {
+    loadingTasks.value = false
+  }
+}
+
+function handleCreateTaskDraft() {
+  selectedTaskId.value = ''
+  taskDraft.value = createEmptyTaskDraft()
+}
+
+function handleSelectTask(taskId: string) {
+  const matched = scheduleTasks.value.find((task) => task.id === taskId)
+
+  if (!matched) {
+    return
+  }
+
+  selectedTaskId.value = taskId
+  taskDraft.value = mapTaskToDraft(matched)
+}
+
+function handleUpdateTaskType(value: string | null) {
+  if (value !== 'daily' && value !== 'weekly') {
+    return
+  }
+
+  taskDraft.value = {
+    ...taskDraft.value,
+    scheduleType: value,
+    timeHm: value === 'daily' ? (taskDraft.value.timeHm || '09:00') : '',
+    weekday: value === 'weekly' ? (taskDraft.value.weekday ?? 1) : null,
+  }
+}
+
+function handleUpdateTaskWeekday(value: number | null) {
+  taskDraft.value = {
+    ...taskDraft.value,
+    weekday: typeof value === 'number' ? value : null,
+  }
+}
+
+async function handleSaveTask() {
+  savingTask.value = true
+
+  try {
+    const isEditing = Boolean(selectedTaskId.value)
+    const payload = {
+      name: taskDraft.value.name.trim(),
+      scheduleType: taskDraft.value.scheduleType,
+      timeHm: taskDraft.value.scheduleType === 'daily' ? taskDraft.value.timeHm.trim() : '',
+      weekday: taskDraft.value.scheduleType === 'weekly' ? taskDraft.value.weekday : null,
+      prompt: taskDraft.value.prompt.trim(),
+      enabled: taskDraft.value.enabled,
+    } satisfies TaskDraft
+    const item = selectedTaskId.value
+      ? await updateUAgentScheduleTask(selectedTaskId.value, payload)
+      : await createUAgentScheduleTask(payload)
+
+    scheduleTasks.value = upsertTask(scheduleTasks.value, item)
+    selectedTaskId.value = item.id
+    taskDraft.value = mapTaskToDraft(item)
+    message.success(isEditing ? '定时任务已保存。' : '定时任务已创建。')
+  } catch (error) {
+    message.error(getErrorMessage(error, '保存定时任务失败。'))
+  } finally {
+    savingTask.value = false
+  }
+}
+
+async function handleDeleteTask() {
+  if (!selectedTaskId.value || deletingTask.value) {
+    return
+  }
+
+  deletingTask.value = true
+
+  try {
+    await deleteUAgentScheduleTask(selectedTaskId.value)
+    scheduleTasks.value = scheduleTasks.value.filter((item) => item.id !== selectedTaskId.value)
+    const nextTask = scheduleTasks.value[0] ?? null
+    selectedTaskId.value = nextTask?.id ?? ''
+    taskDraft.value = nextTask ? mapTaskToDraft(nextTask) : createEmptyTaskDraft()
+    message.success('定时任务已删除。')
+  } catch (error) {
+    message.error(getErrorMessage(error, '删除定时任务失败。'))
+  } finally {
+    deletingTask.value = false
+  }
+}
+
+async function handleRunTaskNow() {
+  if (!selectedTaskId.value || runningTaskId.value) {
+    return
+  }
+
+  runningTaskId.value = selectedTaskId.value
+
+  try {
+    const result = await runUAgentScheduleTaskNow(selectedTaskId.value)
+    await store.refreshSessions({ silent: true })
+    await store.loadSession(result.sessionId)
+    showTaskDrawer.value = false
+    message.success('任务已启动。')
+  } catch (error) {
+    message.error(getErrorMessage(error, '立即执行任务失败。'))
+  } finally {
+    runningTaskId.value = ''
   }
 }
 
@@ -396,6 +727,14 @@ async function handleSelectSession(sessionId: string) {
   } catch (error) {
     message.error(getErrorMessage(error, '读取 UAgent 会话失败。'))
   }
+}
+
+function handleChatRequestStart() {
+  if (!store.currentSessionId) {
+    return
+  }
+
+  store.markSessionRunStatus(store.currentSessionId, 'running')
 }
 
 async function handleSessionPersisted() {
@@ -512,6 +851,81 @@ async function handleDeleteSession(sessionId: string) {
   }
 }
 
+async function connectTaskEvents() {
+  taskEventAbortController?.abort()
+  const controller = new AbortController()
+  taskEventAbortController = controller
+
+  try {
+    await subscribeUAgentTaskEvents(async (event) => {
+      if (
+        event.name !== 'task-run-started'
+        && event.name !== 'task-run-chunk'
+        && event.name !== 'task-run-finished'
+      ) {
+        return
+      }
+
+      const payload = typeof event.data === 'object' && event.data !== null
+        ? event.data as Record<string, unknown>
+        : {}
+      const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId : ''
+      const runId = typeof payload.runId === 'string' ? payload.runId : ''
+
+      if (!sessionId || !runId) {
+        return
+      }
+
+      if (event.name === 'task-run-started') {
+        ensureLiveRunEntry(runId, sessionId)
+        await store.refreshSessions({ silent: true })
+        attachLiveRunsForSession(sessionId)
+        return
+      }
+
+      if (event.name === 'task-run-chunk') {
+        const chunk = payload.chunk as UIMessageChunk | undefined
+
+        if (!chunk) {
+          return
+        }
+
+        const entry = ensureLiveRunEntry(runId, sessionId)
+        entry.chunks.push(chunk)
+
+        if (entry.controller) {
+          entry.controller.enqueue(chunk)
+        }
+
+        attachLiveRunsForSession(sessionId)
+        return
+      }
+
+      await store.refreshSessions({ silent: true })
+      finishLiveRun(runId)
+      setCurrentChatLiveStatus(sessionId, 'ready')
+
+      if (sessionId && sessionId === store.currentSessionId) {
+        await store.loadSession(sessionId)
+      }
+    }, controller.signal)
+
+    if (!controller.signal.aborted) {
+      taskEventReconnectTimer = window.setTimeout(() => {
+        void connectTaskEvents()
+      }, 2000)
+    }
+  } catch {
+    if (controller.signal.aborted) {
+      return
+    }
+
+    taskEventReconnectTimer = window.setTimeout(() => {
+      void connectTaskEvents()
+    }, 2000)
+  }
+}
+
 async function handleBack() {
   if (window.history.length > 1) {
     await router.back()
@@ -519,30 +933,6 @@ async function handleBack() {
   }
 
   await router.push('/english?tab=overview')
-}
-
-function getRunStatusLabel(status: string) {
-  if (status === 'running') {
-    return '运行中'
-  }
-
-  if (status === 'completed') {
-    return '已完成'
-  }
-
-  if (status === 'failed') {
-    return '失败'
-  }
-
-  if (status === 'cancelled') {
-    return '已停止'
-  }
-
-  if (status === 'queued') {
-    return '排队中'
-  }
-
-  return '未运行'
 }
 
 function normalizeTodoItems(input: unknown): TodoItem[] {
@@ -614,6 +1004,158 @@ function formatTokenCountCompact(value: number | null) {
 
 function trimTrailingZeros(value: string) {
   return value.replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1')
+}
+
+function createEmptyTaskDraft(): TaskDraft {
+  return {
+    name: '',
+    scheduleType: 'daily',
+    timeHm: '09:00',
+    weekday: 1,
+    prompt: '',
+    enabled: true,
+  }
+}
+
+function mapTaskToDraft(task: UAgentScheduleTaskRecord): TaskDraft {
+  return {
+    name: task.name,
+    scheduleType: task.scheduleType,
+    timeHm: task.scheduleType === 'daily' ? task.timeHm : '09:00',
+    weekday: task.scheduleType === 'weekly' ? (task.weekday ?? 1) : 1,
+    prompt: task.prompt,
+    enabled: task.enabled,
+  }
+}
+
+function upsertTask(list: UAgentScheduleTaskRecord[], task: UAgentScheduleTaskRecord) {
+  const next = list.filter((item) => item.id !== task.id)
+  next.unshift(task)
+  return next
+}
+
+function formatTaskSummary(task: UAgentScheduleTaskRecord) {
+  const scheduleText = task.scheduleType === 'daily'
+    ? `每日 ${task.timeHm}`
+    : `每周 ${weekdayOptions.find((item) => item.value === task.weekday)?.label ?? '未设置'}`
+  const statusText = task.enabled ? '启用' : '停用'
+
+  return `${scheduleText} · ${statusText}`
+}
+
+function ensureLiveRunEntry(runId: string, sessionId: string): LiveRunEntry {
+  const existing = liveRunMap.get(runId)
+
+  if (existing) {
+    return existing
+  }
+
+  const created: LiveRunEntry = {
+    runId,
+    sessionId,
+    chunks: [],
+    controller: null,
+    attached: false,
+    closed: false,
+  }
+
+  liveRunMap.set(runId, created)
+  return created
+}
+
+function finishLiveRun(runId: string) {
+  const entry = liveRunMap.get(runId)
+
+  if (!entry) {
+    return
+  }
+
+  entry.closed = true
+  entry.controller?.close()
+  entry.controller = null
+  window.setTimeout(() => {
+    liveRunMap.delete(runId)
+  }, 30_000)
+}
+
+function attachLiveRunsForSession(sessionId: string) {
+  for (const entry of liveRunMap.values()) {
+    if (entry.sessionId !== sessionId || entry.attached) {
+      continue
+    }
+
+    attachLiveRun(entry)
+  }
+}
+
+function attachLiveRun(entry: LiveRunEntry) {
+  const currentChat = store.currentChat
+
+  if (!currentChat || store.currentSessionId !== entry.sessionId) {
+    return
+  }
+
+  entry.attached = true
+  const baseMessages = [...currentChat.messages]
+  const bufferedChunks = [...entry.chunks]
+  setCurrentChatLiveStatus(entry.sessionId, 'streaming')
+
+  const stream = new ReadableStream<UIMessageChunk>({
+    start(controller) {
+      entry.controller = controller
+
+      for (const chunk of bufferedChunks) {
+        controller.enqueue(chunk)
+      }
+
+      if (entry.closed) {
+        controller.close()
+      }
+    },
+    cancel() {
+      entry.controller = null
+    },
+  })
+
+  void consumeLiveRunStream(entry, baseMessages, stream)
+}
+
+async function consumeLiveRunStream(
+  entry: LiveRunEntry,
+  baseMessages: UIMessage[],
+  stream: ReadableStream<UIMessageChunk>,
+) {
+  try {
+    for await (const message of readUIMessageStream<UIMessage>({ stream })) {
+      const currentChat = store.currentChat
+
+      if (!currentChat || store.currentSessionId !== entry.sessionId) {
+        continue
+      }
+
+      currentChat.messages = [...baseMessages, message]
+    }
+  } finally {
+    entry.controller = null
+
+    if (entry.closed) {
+      setCurrentChatLiveStatus(entry.sessionId, 'ready')
+    }
+  }
+}
+
+function setCurrentChatLiveStatus(sessionId: string, status: 'streaming' | 'ready') {
+  const currentChat = store.currentChat as (typeof store.currentChat & {
+    state?: {
+      status?: 'submitted' | 'streaming' | 'ready' | 'error'
+    }
+  })
+
+  if (!currentChat || store.currentSessionId !== sessionId || !currentChat.state) {
+    return
+  }
+
+  currentChat.state.status = status
 }
 
 </script>
@@ -714,6 +1256,10 @@ function trimTrailingZeros(value: string) {
   overflow: auto;
 }
 
+.session-foot {
+  padding-right: 8px;
+}
+
 .session-item {
   display: flex;
   flex-direction: column;
@@ -744,7 +1290,6 @@ function trimTrailingZeros(value: string) {
   color: var(--upan-strong-text);
 }
 
-.session-meta,
 .session-empty {
   font-size: 12px;
   color: var(--upan-muted-text);
@@ -947,6 +1492,88 @@ function trimTrailingZeros(value: string) {
 .workspace-placeholder {
   flex-direction: column;
   text-align: center;
+}
+
+.task-drawer {
+  display: grid;
+  gap: 16px;
+  min-height: 0;
+}
+
+.task-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.task-layout {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 16px;
+}
+
+.task-list {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.task-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--n-border-color) 84%, transparent);
+  border-radius: 12px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.task-item-active {
+  border-color: color-mix(in srgb, var(--n-primary-color) 70%, transparent);
+  background: color-mix(in srgb, var(--n-primary-color) 8%, transparent);
+}
+
+.task-item-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--upan-strong-text);
+}
+
+.task-item-meta,
+.task-empty {
+  font-size: 12px;
+  color: var(--upan-muted-text);
+}
+
+.task-editor {
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  gap: 14px;
+}
+
+.task-editor-meta {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--upan-muted-text);
+}
+
+.task-editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
 }
 
 </style>

@@ -4,6 +4,7 @@ export { default as AiChat } from './AiChat.vue'
 export { default as AiContextMeter } from './AiContextMeter.vue'
 export { default as AiModelSelector } from './AiModelSelector.vue'
 export { default as AiSessionMenu } from './AiSessionMenu.vue'
+export { default as AiSessionStatus } from './AiSessionStatus.vue'
 
 export type { AIAttachmentItem, AIAttachmentStatus, AIFileUploader, AIImageUploader, AIModelOption, AISessionOption, AIUploadedFile } from './types'
 

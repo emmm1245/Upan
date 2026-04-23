@@ -10,6 +10,15 @@ export type UAgentSessionRenameInput = {
   title: string
 }
 
+export type UAgentScheduleTaskInput = {
+  name: string
+  scheduleType: 'daily' | 'weekly'
+  timeHm: string
+  weekday: number | null
+  prompt: string
+  enabled: boolean
+}
+
 export type UAgentChatInput = {
   id: string
   message: UIMessage
@@ -72,6 +81,51 @@ export function normalizeUAgentSessionRenameInput(input: unknown): UAgentSession
 
   return {
     title,
+  }
+}
+
+export function normalizeUAgentScheduleTaskInput(input: unknown): UAgentScheduleTaskInput {
+  if (typeof input !== 'object' || input === null) {
+    throw new Error('定时任务请求无效。')
+  }
+
+  const record = input as Record<string, unknown>
+  const name = typeof record.name === 'string' ? record.name.trim() : ''
+  const scheduleType = record.scheduleType === 'daily' || record.scheduleType === 'weekly'
+    ? record.scheduleType
+    : null
+  const timeHm = typeof record.timeHm === 'string' ? record.timeHm.trim() : ''
+  const prompt = typeof record.prompt === 'string' ? record.prompt.trim() : ''
+  const weekday = Number.isInteger(record.weekday) ? Number(record.weekday) : null
+  const enabled = typeof record.enabled === 'boolean' ? record.enabled : true
+
+  if (!name) {
+    throw new Error('任务名称不能为空。')
+  }
+
+  if (!scheduleType) {
+    throw new Error('任务类型无效。')
+  }
+
+  if (scheduleType === 'daily' && !/^([01]\d|2[0-3]):([0-5]\d)$/.test(timeHm)) {
+    throw new Error('每日任务时间格式应为 HH:mm。')
+  }
+
+  if (scheduleType === 'weekly' && (weekday === null || weekday < 0 || weekday > 6)) {
+    throw new Error('每周任务必须选择有效的周几。')
+  }
+
+  if (!prompt) {
+    throw new Error('任务 prompt 不能为空。')
+  }
+
+  return {
+    name,
+    scheduleType,
+    timeHm: scheduleType === 'daily' ? timeHm : '',
+    weekday: scheduleType === 'weekly' ? weekday : null,
+    prompt,
+    enabled,
   }
 }
 
