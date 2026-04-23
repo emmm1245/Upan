@@ -30,54 +30,56 @@
         </AiMessageShell>
       </AiThread>
 
-      <button
-        v-if="showScrollToBottomButton"
-        type="button"
-        class="scroll-to-bottom-button"
-        @click="handleScrollToBottom"
-      >
-        <span aria-hidden="true">↓</span>
-        <span>回到底部</span>
-      </button>
+      <div class="workspace-controls">
+        <button
+          v-if="showScrollToBottomButton"
+          type="button"
+          class="scroll-to-bottom-button"
+          aria-label="回到底部"
+          @click="handleScrollToBottom"
+        >
+          <span class="scroll-to-bottom-icon" aria-hidden="true" v-html="arrowDownIcon"></span>
+        </button>
 
-      <AiComposer
-        class="workspace-input"
-        v-model="inputValue"
-        :disabled="disabled"
-        :can-submit="canSubmit"
-        :stop-mode="chat.status === 'streaming' || chat.status === 'submitted'"
-        :placeholder="inputPlaceholder"
-        @submit="handleSubmit"
-        @stop="handleStop"
-        @paste="handlePaste"
-      >
-        <template #attachments>
-          <AiComposerAttachments
-            :items="attachmentItems"
-            :show-trigger="canUseFileInput"
-            :trigger-tooltip="attachmentTriggerTooltip"
-            :disabled="disabled"
-            @remove="removePendingFile"
-            @trigger="handlePickFiles"
-          />
-        </template>
+        <AiComposer
+          class="workspace-input"
+          v-model="inputValue"
+          :disabled="disabled"
+          :can-submit="canSubmit"
+          :stop-mode="chat.status === 'streaming' || chat.status === 'submitted'"
+          :placeholder="inputPlaceholder"
+          @submit="handleSubmit"
+          @stop="handleStop"
+          @paste="handlePaste"
+        >
+          <template #attachments>
+            <AiComposerAttachments
+              :items="attachmentItems"
+              :show-trigger="canUseFileInput"
+              :trigger-tooltip="attachmentTriggerTooltip"
+              :disabled="disabled"
+              @remove="removePendingFile"
+              @trigger="handlePickFiles"
+            />
+          </template>
 
-        <template #secondary>
-          <slot name="input-secondary"></slot>
-        </template>
+          <template #secondary>
+            <slot name="input-secondary"></slot>
+          </template>
 
-        <template #footer>
-          <input
-            v-if="canUseFileInput"
-            ref="fileInputRef"
-            type="file"
-            :accept="acceptedFileTypes"
-            multiple
-            class="hidden-input"
-            @change="handleFilesChange"
-          >
-        </template>
-      </AiComposer>
+          <template #footer>
+            <input
+              v-if="canUseFileInput"
+              ref="fileInputRef"
+              type="file"
+              :accept="acceptedFileTypes"
+              multiple
+              class="hidden-input"
+              @change="handleFilesChange"
+            >
+          </template>
+        </AiComposer>
+      </div>
     </div>
   </section>
 </template>
@@ -87,6 +89,7 @@ import type { DefaultChatTransport, UIMessage } from 'ai'
 import { Chat as VueChat } from '@ai-sdk/vue'
 import { computed, nextTick, onBeforeUnmount, ref, unref, watch } from 'vue'
 import { NAlert } from 'naive-ui'
+import arrowDownIcon from '../../assets/ArrowDown.svg?raw'
 
 import AiComposer from './AiComposer.vue'
 import AiComposerAttachments from './AiComposerAttachments.vue'
@@ -375,7 +378,6 @@ function handleScrollToBottom() {
   position: relative;
   display: grid;
   grid-template-rows: minmax(0, 1fr);
-  gap: 14px;
   height: 100%;
   min-height: 0;
 }
@@ -386,24 +388,33 @@ function handleScrollToBottom() {
   padding-bottom: 116px;
 }
 
-.workspace-input {
+.workspace-controls {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.workspace-input {
+  width: 100%;
+  min-height: 0;
+  pointer-events: auto;
 }
 
 .scroll-to-bottom-button {
-  position: absolute;
-  right: 20px;
-  bottom: 132px;
-  z-index: 2;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 38px;
-  padding: 0 12px;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin-right: 12px;
+  padding: 0;
   border: 1px solid color-mix(in srgb, var(--upan-ai-conversation-border) 78%, #ffffff 22%);
   border-radius: 999px;
   background: color-mix(in srgb, var(--upan-ai-conversation-bg) 88%, #ffffff 12%);
@@ -411,6 +422,7 @@ function handleScrollToBottom() {
   box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
   backdrop-filter: blur(8px);
   cursor: pointer;
+  pointer-events: auto;
   transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
 }
 
@@ -422,6 +434,20 @@ function handleScrollToBottom() {
 .scroll-to-bottom-button:focus-visible {
   outline: 2px solid var(--upan-primary, #2563eb);
   outline-offset: 2px;
+}
+
+.scroll-to-bottom-icon {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+}
+
+.scroll-to-bottom-icon :deep(svg) {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .hidden-input {
