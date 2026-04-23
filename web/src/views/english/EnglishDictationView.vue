@@ -138,9 +138,13 @@
     </section>
 
     <section v-else class="panel completion-panel">
-      <div class="intro-copy">
-        <p class="section-label">完成页</p>
-        <h3 class="section-title">这一轮结束了。</h3>
+      <div class="workspace-head">
+        <div class="intro-copy">
+          <p class="section-label">完成页</p>
+          <h3 class="section-title">这一轮结束了。</h3>
+        </div>
+
+        <n-button secondary @click="clearWorkflow">返回配置页</n-button>
       </div>
 
       <div class="summary-grid">
