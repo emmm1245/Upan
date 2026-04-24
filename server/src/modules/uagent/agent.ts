@@ -12,11 +12,61 @@ import {
   resolveUAgentTokenBudget,
 } from './token-budget'
 
+type UAgentRuntimeToolSnapshot = {
+  localTools: Array<{
+    name: string
+    displayName: string
+    description: string
+  }>
+  mcp: {
+    servers: Array<{
+      serverId: string
+      serverName: string
+      instructions: string
+      toolCount: number
+      promptCount: number
+      resourceCount: number
+    }>
+    tools: Array<{
+      name: string
+      displayName: string
+      description: string
+      serverId: string
+      serverName: string
+    }>
+    prompts: Array<{
+      name: string
+      description: string
+      serverId: string
+      serverName: string
+    }>
+    resources: Array<{
+      uri: string
+      name: string
+      description: string
+      mimeType: string
+      serverId: string
+      serverName: string
+    }>
+    unavailableServers: Array<{
+      serverId: string
+      serverName: string
+      status: 'attached' | 'failed'
+      toolCount: number
+      promptCount: number
+      resourceCount: number
+      attemptCount: number
+      message: string
+    }>
+  }
+}
+
 type CreateUAgentMainAgentInput = {
   template: Pick<AiTemplateRecord, 'providerType' | 'name' | 'baseUrl' | 'apiKey'>
   model: string
   tools: ToolSet
   tavilyApiKey: string
+  runtimeToolSnapshot: UAgentRuntimeToolSnapshot
   contextWindowTokens?: number
   maxOutputTokens?: number
   reasoningPreference?: AiReasoningPreferenceInput | null
@@ -26,6 +76,7 @@ type CreateUAgentMainAgentInput = {
 export function createUAgentMainAgent(input: CreateUAgentMainAgentInput) {
   const instructions = buildUAgentSystemPrompt({
     tavilyApiKey: input.tavilyApiKey,
+    runtimeToolSnapshot: input.runtimeToolSnapshot,
   })
   const staticContextTokens = estimateStaticContextTokens({
     system: instructions,

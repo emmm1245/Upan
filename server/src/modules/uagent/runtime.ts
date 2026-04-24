@@ -182,6 +182,7 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
     tavilyApiKey: tavilyBinding?.apiKey ?? '',
   }
   const localTools = getUAgentTools(baseToolContext)
+  const localToolMetas = listUAgentToolMetas(baseToolContext)
   const mcpTools = await resolveEnabledMcpTools()
   const tools = mergeToolSets(localTools, mcpTools.tools)
 
@@ -234,6 +235,16 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
       model: runtime.model,
       tools,
       tavilyApiKey: tavilyBinding?.apiKey ?? '',
+      runtimeToolSnapshot: {
+        localTools: localToolMetas,
+        mcp: {
+          servers: mcpTools.serverMetas,
+          tools: mcpTools.toolMetas,
+          prompts: mcpTools.promptMetas,
+          resources: mcpTools.resourceMetas,
+          unavailableServers: mcpTools.diagnostics.filter((diagnostic) => diagnostic.status === 'failed'),
+        },
+      },
       ...(modelCapability?.contextWindowTokens === undefined ? {} : { contextWindowTokens: modelCapability.contextWindowTokens }),
       ...(modelCapability?.maxOutputTokens === undefined ? {} : { maxOutputTokens: modelCapability.maxOutputTokens }),
       reasoningPreference: {

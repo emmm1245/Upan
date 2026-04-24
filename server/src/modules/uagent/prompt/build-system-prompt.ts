@@ -1,11 +1,63 @@
 // 这个文件用于按分段规则构造 UAgent 的系统提示词。
 import { getUAgentToolPolicies } from '../tools/registry'
 
-export function buildUAgentSystemPrompt(input?: { tavilyApiKey?: string }) {
+type UAgentRuntimeToolSnapshot = {
+  localTools: Array<{
+    name: string
+    displayName: string
+    description: string
+  }>
+  mcp: {
+    servers: Array<{
+      serverId: string
+      serverName: string
+      instructions: string
+      toolCount: number
+      promptCount: number
+      resourceCount: number
+    }>
+    tools: Array<{
+      name: string
+      displayName: string
+      description: string
+      serverId: string
+      serverName: string
+    }>
+    prompts: Array<{
+      name: string
+      description: string
+      serverId: string
+      serverName: string
+    }>
+    resources: Array<{
+      uri: string
+      name: string
+      description: string
+      mimeType: string
+      serverId: string
+      serverName: string
+    }>
+    unavailableServers: Array<{
+      serverId: string
+      serverName: string
+      status: 'attached' | 'failed'
+      toolCount: number
+      promptCount: number
+      resourceCount: number
+      attemptCount: number
+      message: string
+    }>
+  }
+}
+
+export function buildUAgentSystemPrompt(input?: { tavilyApiKey?: string, runtimeToolSnapshot?: UAgentRuntimeToolSnapshot }) {
   return [
     buildIdentitySection(),
     buildResponseSection(),
     buildToolPolicySection(input),
+    buildMcpRuntimeAvailabilitySection(input?.runtimeToolSnapshot),
+    buildMcpServerInstructionsSection(input?.runtimeToolSnapshot),
+    buildMcpCapabilityIndexSection(input?.runtimeToolSnapshot),
     buildRuntimeSection(),
     buildCurrentTimeSection(),
   ].join('\n\n').trim()
@@ -40,6 +92,78 @@ function buildToolPolicySection(input?: { tavilyApiKey?: string }) {
   return [
     '工具使用要求：',
     ...policies.map((policy, index) => `${index + 1}. ${policy}`),
+  ].join('\n')
+}
+
+function buildMcpRuntimeAvailabilitySection(snapshot?: UAgentRuntimeToolSnapshot) {
+  if (!snapshot) {
+    return ''
+  }
+
+  const connectedServerNames = snapshot.mcp.servers.map((server) => server.serverName)
+  const unavailableServerNames = snapshot.mcp.unavailableServers.map((server) => server.serverName)
+
+  return [
+    'MCP 运行时状态：',
+    connectedServerNames.length > 0
+      ? `1. 本轮已连接的 MCP 服务：${connectedServerNames.join('、')}。`
+      : '1. 本轮没有成功连接的 MCP 服务。',
+    unavailableServerNames.length > 0
+      ? `2. 以下 MCP 服务在重试后仍不可用：${unavailableServerNames.join('、')}。回答、规划和选工具时，不要假设它们可用。`
+      : '2. 当前没有重试后仍不可用的 MCP 服务。',
+  ].join('\n')
+}
+
+function buildMcpServerInstructionsSection(snapshot?: UAgentRuntimeToolSnapshot) {
+  if (!snapshot) {
+    return ''
+  }
+
+  const instructionBlocks = snapshot.mcp.servers
+    .filter((server) => server.instructions)
+    .map((server) => `## ${server.serverName}\n${server.instructions}`)
+
+  if (instructionBlocks.length === 0) {
+    return ''
+  }
+
+  return [
+    'MCP 服务说明：',
+    ...instructionBlocks,
+  ].join('\n\n')
+}
+
+function buildMcpCapabilityIndexSection(snapshot?: UAgentRuntimeToolSnapshot) {
+  if (!snapshot) {
+    return ''
+  }
+
+  const blocks = snapshot.mcp.servers.map((server) => {
+    const toolLines = snapshot.mcp.tools
+      .filter((tool) => tool.serverId === server.serverId)
+      .map((tool) => `${tool.name}${tool.description ? `：${tool.description}` : ''}`)
+    const promptLines = snapshot.mcp.prompts
+      .filter((prompt) => prompt.serverId === server.serverId)
+      .map((prompt) => `${prompt.name}${prompt.description ? `：${prompt.description}` : ''}`)
+    const resourceLines = snapshot.mcp.resources
+      .filter((resource) => resource.serverId === server.serverId)
+      .map((resource) => resource.name === resource.uri ? resource.uri : `${resource.name}（${resource.uri}）`)
+
+    return [
+      `- ${server.serverName}`,
+      toolLines.length > 0 ? `  tools: ${toolLines.join('；')}` : '  tools: 无',
+      promptLines.length > 0 ? `  prompts: ${promptLines.join('；')}` : '  prompts: 无',
+      resourceLines.length > 0 ? `  resources: ${resourceLines.join('；')}` : '  resources: 无',
+    ].join('\n')
+  })
+
+  if (blocks.length === 0) {
+    return ''
+  }
+
+  return [
+    'MCP 能力索引：',
+    ...blocks,
   ].join('\n')
 }
 
