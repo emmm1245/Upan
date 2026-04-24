@@ -45,7 +45,7 @@ function getUAgentToolDefinitions(context: UAgentToolContext): UAgentToolDefinit
     ? [{
         name: 'web_search_tool',
         displayName: '联网搜索',
-        description: '使用 Tavily 搜索公开网页与最新资料。',
+        description: '搜索公开网页与最新资料。',
         createTool: (context) => createWebSearchTool({
           tavilyApiKey: context.tavilyApiKey,
         }),
@@ -80,15 +80,18 @@ export function getUAgentToolPolicies(context: UAgentToolContext) {
 
   return [
     `当前已接入的工具有：${toolNameList}。`,
-    '当任务明显超过两个步骤，或你需要向用户展示阶段进度时，先使用 todo_tool 建立任务清单。',
+    '优先使用最贴合任务的专用工具；能用专用工具完成的事，不要为了方便而绕远路。',
+    '只有当任务较长、存在多个明确阶段、或用户需要可见进度时，才使用 todo_tool；单个直接任务、纯解释类请求或收尾阶段通常不需要它。',
     'todo_tool 里的任务状态要随着执行推进及时更新；同一时刻最多只有一个 in_progress。',
     '当用户询问今日、昨日、近几天或总生词数时，优先调用 get_english_words 再回答。',
     'get_english_words 的 recent-record-days 返回的是最近有记录的日期，不是自然连续日期。',
     '如果查询结果对应的真实日期与用户口中的今天、昨天或近几天不完全一致，需要在回答中简要告知实际命中的日期。',
     ...(context.tavilyApiKey
       ? [
-          '当问题需要最新资料、背景知识或公开网页信息时，优先使用 web_search_tool。',
-          '当用户给出具体链接，或搜索摘要不足以支撑回答时，使用 web_fetch_tool 读取网页正文。',
+          '你具备联网搜索能力。',
+          '当问题依赖最新资料、外部事实或公开网页信息时，使用 web_search_tool 获取依据。',
+          '当用户给出具体链接，或搜索结果不足以支撑结论时，使用 web_fetch_tool 读取正文。',
+          '使用联网结果回答时，应基于检索到的内容组织答案，不要把搜索过程本身当作结果。',
         ]
       : []),
   ]

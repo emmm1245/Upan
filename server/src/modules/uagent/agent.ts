@@ -46,7 +46,7 @@ export function createUAgentMainAgent(input: CreateUAgentMainAgentInput) {
     }),
     instructions,
     tools,
-    stopWhen: stepCountIs(8),
+    stopWhen: stepCountIs(20),
     prepareStep: async ({ stepNumber, messages }) => {
       let nextMessages = messages
 
