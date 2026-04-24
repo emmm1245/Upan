@@ -191,6 +191,33 @@ export function ensureAiApiBindingsTable(db: Database.Database) {
   })
 }
 
+export function ensureAiMcpServersTable(db: Database.Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ai_mcp_servers (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      allowed_tools_json TEXT NOT NULL DEFAULT '[]',
+      discovered_tools_json TEXT NOT NULL DEFAULT '[]',
+      config_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )
+  `)
+
+  const columns = db.prepare('PRAGMA table_info(ai_mcp_servers)').all() as Array<{ name: string }>
+  const columnNames = new Set(columns.map((column) => column.name))
+
+  if (!columnNames.has('allowed_tools_json')) {
+    db.exec("ALTER TABLE ai_mcp_servers ADD COLUMN allowed_tools_json TEXT NOT NULL DEFAULT '[]'")
+  }
+
+  if (!columnNames.has('discovered_tools_json')) {
+    db.exec("ALTER TABLE ai_mcp_servers ADD COLUMN discovered_tools_json TEXT NOT NULL DEFAULT '[]'")
+  }
+}
+
 export function ensureAiFeatureBindingColumns(db: Database.Database) {
   const columns = db.prepare('PRAGMA table_info(ai_feature_bindings)').all() as Array<{ name: string }>
   const columnNames = new Set(columns.map((column) => column.name))

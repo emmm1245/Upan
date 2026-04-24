@@ -3,11 +3,12 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { convertToModelMessages, type FilePart, type ImagePart, type ModelMessage, type TextPart, type UIMessage } from 'ai'
+import { convertToModelMessages, type FilePart, type ImagePart, type ModelMessage, type TextPart, type ToolSet, type UIMessage } from 'ai'
 
 import { getRuntimePaths } from '../../config/paths'
 import { resolveAiFeatureConfig } from '../ai/provider'
 import { getAiApiBindingByKey } from '../ai/repository'
+import { resolveEnabledMcpTools } from '../mcp/service'
 import { resolveAiReasoningControl, type AiReasoningControl } from '../ai/reasoning-controls'
 import { createUAgentMainAgent } from './agent'
 import {
@@ -16,7 +17,7 @@ import {
   normalizeUAgentMessagesForModel,
   repairIncompleteToolHistory,
 } from './messages'
-import { listUAgentToolMetas } from './tools/registry'
+import { getUAgentTools, listUAgentToolMetas, type UAgentToolContext } from './tools/registry'
 import {
   createUAgentRun,
   createUAgentRunEvent,
@@ -169,9 +170,7 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
   const { template } = resolveAiFeatureConfig(UAGENT_FEATURE_KEY)
   const modelCapability = template.models.find((model) => model.id === runtime.model) ?? null
   const tavilyBinding = getAiApiBindingByKey('tavily')
-  const agent = createUAgentMainAgent({
-    template,
-    model: runtime.model,
+  const baseToolContext: UAgentToolContext = {
     getTodos: () => getUAgentSessionById(session.id)?.todos ?? [],
     setTodos: (todos) => {
       updateUAgentSession(session.id, {
@@ -181,21 +180,10 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
       })
     },
     tavilyApiKey: tavilyBinding?.apiKey ?? '',
-    ...(modelCapability?.contextWindowTokens === undefined ? {} : { contextWindowTokens: modelCapability.contextWindowTokens }),
-    ...(modelCapability?.maxOutputTokens === undefined ? {} : { maxOutputTokens: modelCapability.maxOutputTokens }),
-    reasoningPreference: {
-      ...(input.reasoning.enabled === null ? {} : { enabled: input.reasoning.enabled }),
-      ...(input.reasoning.effort === null ? {} : { effort: input.reasoning.effort }),
-    },
-    onStepStart: async ({ stepNumber, messageCount, estimatedInputTokens }) => {
-      stepEstimatedInputTokens.set(stepNumber, estimatedInputTokens)
-      appendRunEvent(runId, session.id, 'step-start', {
-        stepNumber,
-        messageCount,
-        estimatedInputTokens,
-      }, stepNumber)
-    },
-  })
+  }
+  const localTools = getUAgentTools(baseToolContext)
+  const mcpTools = await resolveEnabledMcpTools()
+  const tools = mergeToolSets(localTools, mcpTools.tools)
 
   createUAgentRun({
     id: runId,
@@ -215,6 +203,14 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
     templateId: runtime.templateId,
     model: runtime.model,
   })
+  for (const diagnostic of mcpTools.diagnostics) {
+    appendRunEvent(runId, session.id, diagnostic.status === 'attached' ? 'mcp-attached' : 'mcp-failed', {
+      serverId: diagnostic.serverId,
+      serverName: diagnostic.serverName,
+      toolCount: diagnostic.toolCount,
+      message: diagnostic.message,
+    })
+  }
   if (hasUAgentHistoryCleanupChanges(cleanupReport)) {
     appendRunEvent(runId, session.id, 'history-normalized', cleanupReport)
   }
@@ -232,96 +228,153 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
     updatedAt: now,
   })
 
-  const result = await agent.stream({
-    messages: modelMessages,
-    onStepFinish: async ({ stepNumber, finishReason, usage, toolCalls, toolResults }) => {
-      updateUAgentRun(runId, {
-        stepCount: stepNumber + 1,
-        updatedAt: new Date().toISOString(),
-      })
-
-      for (const toolCall of toolCalls ?? []) {
-        appendRunEvent(runId, session.id, 'tool-use', {
-          toolName: toolCall.toolName,
-          toolCallId: toolCall.toolCallId,
-          input: toolCall.input,
+  try {
+    const agent = createUAgentMainAgent({
+      template,
+      model: runtime.model,
+      tools,
+      tavilyApiKey: tavilyBinding?.apiKey ?? '',
+      ...(modelCapability?.contextWindowTokens === undefined ? {} : { contextWindowTokens: modelCapability.contextWindowTokens }),
+      ...(modelCapability?.maxOutputTokens === undefined ? {} : { maxOutputTokens: modelCapability.maxOutputTokens }),
+      reasoningPreference: {
+        ...(input.reasoning.enabled === null ? {} : { enabled: input.reasoning.enabled }),
+        ...(input.reasoning.effort === null ? {} : { effort: input.reasoning.effort }),
+      },
+      onStepStart: async ({ stepNumber, messageCount, estimatedInputTokens }) => {
+        stepEstimatedInputTokens.set(stepNumber, estimatedInputTokens)
+        appendRunEvent(runId, session.id, 'step-start', {
+          stepNumber,
+          messageCount,
+          estimatedInputTokens,
         }, stepNumber)
-      }
+      },
+    })
 
-      for (const toolResult of toolResults ?? []) {
-        appendRunEvent(runId, session.id, 'tool-result', {
-          toolName: toolResult.toolName,
-          toolCallId: toolResult.toolCallId,
-          output: toolResult.output,
+    const result = await agent.stream({
+      messages: modelMessages,
+      onStepFinish: async ({ stepNumber, finishReason, usage, toolCalls, toolResults }) => {
+        updateUAgentRun(runId, {
+          stepCount: stepNumber + 1,
+          updatedAt: new Date().toISOString(),
+        })
+
+        for (const toolCall of toolCalls ?? []) {
+          appendRunEvent(runId, session.id, 'tool-use', {
+            toolName: toolCall.toolName,
+            toolCallId: toolCall.toolCallId,
+            input: toolCall.input,
+          }, stepNumber)
+        }
+
+        for (const toolResult of toolResults ?? []) {
+          appendRunEvent(runId, session.id, 'tool-result', {
+            toolName: toolResult.toolName,
+            toolCallId: toolResult.toolCallId,
+            output: toolResult.output,
+          }, stepNumber)
+        }
+
+        appendRunEvent(runId, session.id, 'step-finish', {
+          finishReason: String(finishReason ?? 'other'),
+          usage: readUsage(usage, stepEstimatedInputTokens.get(stepNumber)),
+          toolCallCount: toolCalls?.length ?? 0,
+          toolResultCount: toolResults?.length ?? 0,
         }, stepNumber)
-      }
+      },
+    })
 
-      appendRunEvent(runId, session.id, 'step-finish', {
-        finishReason: String(finishReason ?? 'other'),
-        usage: readUsage(usage, stepEstimatedInputTokens.get(stepNumber)),
-        toolCallCount: toolCalls?.length ?? 0,
-        toolResultCount: toolResults?.length ?? 0,
-      }, stepNumber)
-    },
-  })
+    return {
+      runId,
+      originalMessages,
+      result,
+      onFinish: ({ responseMessage }: { responseMessage: UIMessage }) => {
+        const finishedAt = new Date().toISOString()
+        const persistedMessage = sanitizeAssistantMessageForHistory(responseMessage)
 
-  return {
-    runId,
-    originalMessages,
-    result,
-    onFinish: ({ responseMessage }: { responseMessage: UIMessage }) => {
-      const finishedAt = new Date().toISOString()
-      const persistedMessage = sanitizeAssistantMessageForHistory(responseMessage)
+        appendRunEvent(runId, session.id, 'assistant-output', {
+          message: persistedMessage,
+        })
+        appendRunEvent(runId, session.id, 'run-completed', {
+          status: 'completed',
+        })
 
-      appendRunEvent(runId, session.id, 'assistant-output', {
-        message: persistedMessage,
-      })
-      appendRunEvent(runId, session.id, 'run-completed', {
-        status: 'completed',
-      })
+        updateUAgentRun(runId, {
+          status: 'completed',
+          finishedAt,
+          updatedAt: finishedAt,
+        })
 
-      updateUAgentRun(runId, {
-        status: 'completed',
-        finishedAt,
-        updatedAt: finishedAt,
-      })
+        updateUAgentSession(session.id, {
+          templateId: runtime.templateId,
+          model: runtime.model,
+          lastRunId: runId,
+          lastRunStatus: 'completed',
+          lastMessageAt: finishedAt,
+          updatedAt: finishedAt,
+        })
 
-      updateUAgentSession(session.id, {
-        templateId: runtime.templateId,
-        model: runtime.model,
-        lastRunId: runId,
-        lastRunStatus: 'completed',
-        lastMessageAt: finishedAt,
-        updatedAt: finishedAt,
-      })
-    },
-    onError: (error: unknown) => {
-      const finishedAt = new Date().toISOString()
-      const errorMessage = error instanceof Error ? error.message : 'UAgent 响应失败。'
+        void mcpTools.close()
+      },
+      onError: (error: unknown) => {
+        const finishedAt = new Date().toISOString()
+        const errorMessage = error instanceof Error ? error.message : 'UAgent 响应失败。'
 
-      appendRunEvent(runId, session.id, 'run-failed', {
-        errorMessage,
-      })
+        appendRunEvent(runId, session.id, 'run-failed', {
+          errorMessage,
+        })
 
-      updateUAgentRun(runId, {
-        status: 'failed',
-        errorMessage,
-        finishedAt,
-        updatedAt: finishedAt,
-      })
+        updateUAgentRun(runId, {
+          status: 'failed',
+          errorMessage,
+          finishedAt,
+          updatedAt: finishedAt,
+        })
 
-      updateUAgentSession(session.id, {
-        templateId: runtime.templateId,
-        model: runtime.model,
-        lastRunId: runId,
-        lastRunStatus: 'failed',
-        lastMessageAt: finishedAt,
-        updatedAt: finishedAt,
-      })
+        updateUAgentSession(session.id, {
+          templateId: runtime.templateId,
+          model: runtime.model,
+          lastRunId: runId,
+          lastRunStatus: 'failed',
+          lastMessageAt: finishedAt,
+          updatedAt: finishedAt,
+        })
 
-      return errorMessage
-    },
+        void mcpTools.close()
+
+        return errorMessage
+      },
+    }
+  } catch (error) {
+    const finishedAt = new Date().toISOString()
+    const errorMessage = error instanceof Error ? error.message : 'UAgent 响应失败。'
+
+    appendRunEvent(runId, session.id, 'run-failed', {
+      errorMessage,
+    })
+
+    updateUAgentRun(runId, {
+      status: 'failed',
+      errorMessage,
+      finishedAt,
+      updatedAt: finishedAt,
+    })
+
+    updateUAgentSession(session.id, {
+      templateId: runtime.templateId,
+      model: runtime.model,
+      lastRunId: runId,
+      lastRunStatus: 'failed',
+      lastMessageAt: finishedAt,
+      updatedAt: finishedAt,
+    })
+
+    await mcpTools.close()
+    throw error
   }
+}
+
+function mergeToolSets(...toolSets: ToolSet[]) {
+  return Object.assign({}, ...toolSets) as ToolSet
 }
 
 function listUAgentSessionMessages(sessionId: string) {

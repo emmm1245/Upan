@@ -6,6 +6,8 @@ export type UAgentRunStatus = 'queued' | 'running' | 'completed' | 'failed' | 'c
 export type UAgentRunEventType =
   | 'user-message'
   | 'run-created'
+  | 'mcp-attached'
+  | 'mcp-failed'
   | 'history-normalized'
   | 'step-start'
   | 'step-finish'

@@ -42,6 +42,36 @@ export type AiApiBinding = {
   apiKey: string
 }
 
+export type AiMcpRemoteConfig = {
+  type: 'http' | 'sse'
+  url: string
+  headers: Record<string, string>
+}
+
+export type AiMcpStdioConfig = {
+  type: 'stdio'
+  command: string
+  args: string[]
+  env: Record<string, string>
+}
+
+export type AiMcpServerConfig = AiMcpRemoteConfig | AiMcpStdioConfig
+
+export type AiMcpServer = {
+  id: string
+  name: string
+  description: string
+  enabled: boolean
+  allowedTools: string[]
+  discoveredTools: Array<{
+    name: string
+    description: string
+  }>
+  config: AiMcpServerConfig
+  createdAt: string
+  updatedAt: string
+}
+
 export type AiFeatureBinding = {
   featureKey: string
   templateId: string
@@ -121,6 +151,46 @@ export async function saveAiApiBinding(bindingKey: string, input: { apiKey: stri
   const response = await apiClient.put<{ item: AiApiBinding }>(`/ai/api-bindings/${bindingKey}`, input)
 
   return response.data.item
+}
+
+export async function fetchAiMcpServers() {
+  const response = await apiClient.get<{ items: AiMcpServer[] }>('/ai/mcp-servers')
+
+  return response.data.items
+}
+
+export async function createAiMcpServer(input: Omit<AiMcpServer, 'id' | 'createdAt' | 'updatedAt'>) {
+  const response = await apiClient.post<{ item: AiMcpServer }>('/ai/mcp-servers', input)
+
+  return response.data.item
+}
+
+export async function updateAiMcpServer(id: string, input: Omit<AiMcpServer, 'id' | 'createdAt' | 'updatedAt'>) {
+  const response = await apiClient.put<{ item: AiMcpServer }>(`/ai/mcp-servers/${id}`, input)
+
+  return response.data.item
+}
+
+export async function deleteAiMcpServer(id: string) {
+  await apiClient.delete(`/ai/mcp-servers/${id}`)
+}
+
+export async function testAiMcpServer(input: Omit<AiMcpServer, 'id' | 'createdAt' | 'updatedAt'>) {
+  const response = await apiClient.post<{
+    ok: boolean
+    message: string
+    tools: Array<{
+      name: string
+      description: string
+    }>
+    serverInfo?: {
+      name: string
+      version: string
+      title?: string
+    }
+  }>('/ai/mcp-servers/test', input)
+
+  return response.data
 }
 
 export async function testAiTemplate(input: AiTemplatePayload) {

@@ -18,6 +18,15 @@ import {
 } from '../modules/ai/repository'
 import { testAiTemplateConnectionBySdk, testAiTemplateStructuredOutputsBySdk } from '../modules/ai/generate'
 import { normalizeAiApiBindingInput, normalizeFeatureBindingInput, normalizeTemplateInput } from '../modules/ai/validation'
+import {
+  createAiMcpServer,
+  deleteAiMcpServer,
+  getAiMcpServerById,
+  listAiMcpServers,
+  updateAiMcpServer,
+} from '../modules/mcp/repository'
+import { testAiMcpServerConnection } from '../modules/mcp/service'
+import { normalizeAiMcpServerInput } from '../modules/mcp/validation'
 
 const templateSchema = {
   type: 'object',
@@ -124,6 +133,95 @@ const apiBindingInputSchema = {
     apiKey: { type: 'string' },
   },
   required: ['apiKey'],
+} as const
+
+const mcpRemoteConfigSchema = {
+  type: 'object',
+  properties: {
+    type: { type: 'string', enum: ['http', 'sse'] },
+    url: { type: 'string' },
+    headers: {
+      type: 'object',
+      additionalProperties: { type: 'string' },
+    },
+  },
+  required: ['type', 'url', 'headers'],
+} as const
+
+const mcpStdioConfigSchema = {
+  type: 'object',
+  properties: {
+    type: { type: 'string', enum: ['stdio'] },
+    command: { type: 'string' },
+    args: {
+      type: 'array',
+      items: { type: 'string' },
+    },
+    env: {
+      type: 'object',
+      additionalProperties: { type: 'string' },
+    },
+  },
+  required: ['type', 'command', 'args', 'env'],
+} as const
+
+const mcpConfigSchema = {
+  anyOf: [mcpRemoteConfigSchema, mcpStdioConfigSchema],
+} as const
+
+const mcpServerSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    name: { type: 'string' },
+    description: { type: 'string' },
+    enabled: { type: 'boolean' },
+    allowedTools: {
+      type: 'array',
+      items: { type: 'string' },
+    },
+    discoveredTools: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          description: { type: 'string' },
+        },
+        required: ['name', 'description'],
+      },
+    },
+    config: mcpConfigSchema,
+    createdAt: { type: 'string' },
+    updatedAt: { type: 'string' },
+  },
+  required: ['id', 'name', 'description', 'enabled', 'allowedTools', 'discoveredTools', 'config', 'createdAt', 'updatedAt'],
+} as const
+
+const mcpServerInputSchema = {
+  type: 'object',
+  properties: {
+    name: { type: 'string' },
+    description: { type: 'string' },
+    enabled: { type: 'boolean' },
+    allowedTools: {
+      type: 'array',
+      items: { type: 'string' },
+    },
+    discoveredTools: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          description: { type: 'string' },
+        },
+        required: ['name', 'description'],
+      },
+    },
+    config: mcpConfigSchema,
+  },
+  required: ['name', 'enabled', 'allowedTools', 'discoveredTools', 'config'],
 } as const
 
 const errorSchema = {
@@ -517,6 +615,219 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
 
       return {
         message: error instanceof Error ? error.message : 'Schema 级 JSON 能力检测失败。',
+      }
+    }
+  })
+
+  app.get('/mcp-servers', {
+    schema: {
+      tags: ['AI'],
+      summary: '获取 MCP 服务配置列表',
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            items: {
+              type: 'array',
+              items: mcpServerSchema,
+            },
+          },
+          required: ['items'],
+        },
+      },
+    },
+  }, async () => ({
+    items: listAiMcpServers(),
+  }))
+
+  app.post('/mcp-servers', {
+    schema: {
+      tags: ['AI'],
+      summary: '创建 MCP 服务配置',
+      body: mcpServerInputSchema,
+      response: {
+        201: {
+          type: 'object',
+          properties: {
+            item: mcpServerSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const input = normalizeAiMcpServerInput(request.body)
+      const now = new Date().toISOString()
+      const item = createAiMcpServer({
+        id: randomUUID(),
+        ...input,
+        createdAt: now,
+        updatedAt: now,
+      })
+
+      reply.code(201)
+      return {
+        item,
+      }
+    } catch (error) {
+      reply.code(400)
+
+      return {
+        message: error instanceof Error ? error.message : '创建 MCP 服务失败。',
+      }
+    }
+  })
+
+  app.put('/mcp-servers/:id', {
+    schema: {
+      tags: ['AI'],
+      summary: '更新 MCP 服务配置',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      body: mcpServerInputSchema,
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: mcpServerSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '')
+
+    if (!id || !getAiMcpServerById(id)) {
+      reply.code(404)
+
+      return {
+        message: 'MCP 服务不存在。',
+      }
+    }
+
+    try {
+      const input = normalizeAiMcpServerInput(request.body)
+      const item = updateAiMcpServer(id, {
+        ...input,
+        updatedAt: new Date().toISOString(),
+      })
+
+      if (!item) {
+        reply.code(404)
+
+        return {
+          message: 'MCP 服务不存在。',
+        }
+      }
+
+      return {
+        item,
+      }
+    } catch (error) {
+      reply.code(400)
+
+      return {
+        message: error instanceof Error ? error.message : '更新 MCP 服务失败。',
+      }
+    }
+  })
+
+  app.delete('/mcp-servers/:id', {
+    schema: {
+      tags: ['AI'],
+      summary: '删除 MCP 服务配置',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            ok: { type: 'boolean' },
+          },
+          required: ['ok'],
+        },
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '')
+
+    if (!id || !deleteAiMcpServer(id)) {
+      reply.code(404)
+
+      return {
+        message: 'MCP 服务不存在。',
+      }
+    }
+
+    return {
+      ok: true,
+    }
+  })
+
+  app.post('/mcp-servers/test', {
+    schema: {
+      tags: ['AI'],
+      summary: '测试 MCP 服务连接',
+      body: mcpServerInputSchema,
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            ok: { type: 'boolean' },
+            message: { type: 'string' },
+            tools: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  name: { type: 'string' },
+                  description: { type: 'string' },
+                },
+                required: ['name', 'description'],
+              },
+            },
+            serverInfo: {
+              type: 'object',
+              properties: {
+                name: { type: 'string' },
+                version: { type: 'string' },
+                title: { type: 'string' },
+              },
+              required: ['name', 'version'],
+            },
+          },
+          required: ['ok', 'message', 'tools'],
+        },
+        400: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const input = normalizeAiMcpServerInput(request.body)
+      const result = await testAiMcpServerConnection(input.config)
+
+      return result
+    } catch (error) {
+      reply.code(400)
+
+      return {
+        message: error instanceof Error ? error.message : '测试 MCP 服务失败。',
       }
     }
   })

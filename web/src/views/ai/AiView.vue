@@ -10,6 +10,7 @@ import { useRoute } from 'vue-router'
 import { studyModules } from '../../app/config/modules'
 import AiApiBindingsView from './AiApiBindingsView.vue'
 import AiFeaturesView from './AiFeaturesView.vue'
+import AiMcpView from './AiMcpView.vue'
 import AiTemplatesView from './AiTemplatesView.vue'
 
 const route = useRoute()
@@ -24,6 +25,10 @@ const currentView = computed(() => {
 
   if (tabKey === 'api-bindings') {
     return AiApiBindingsView
+  }
+
+  if (tabKey === 'mcp') {
+    return AiMcpView
   }
 
   return AiTemplatesView

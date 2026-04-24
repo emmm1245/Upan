@@ -7,6 +7,7 @@ import { getRuntimePaths } from '../config/paths'
 import {
   ensureAiApiBindingsTable,
   ensureAiFeatureBindingColumns,
+  ensureAiMcpServersTable,
   ensureAiTemplateColumns,
   ensureBookshelfBookColumns,
   ensureEnglishAiDictionaryTable,
@@ -36,6 +37,7 @@ function createDatabase() {
   ensureSchemaMetaTable(db)
   ensureAiTemplateColumns(db)
   ensureAiApiBindingsTable(db)
+  ensureAiMcpServersTable(db)
   ensureAiFeatureBindingColumns(db)
   ensureGraduateDictionary(db, runtimePaths.graduateSqlFile)
   ensureEnglishAiDictionaryTable(db)

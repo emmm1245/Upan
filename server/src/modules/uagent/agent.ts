@@ -1,5 +1,5 @@
 // 这个文件用于创建 UAgent 的主 ToolLoopAgent 实例。
-import { ToolLoopAgent, stepCountIs, type ModelMessage } from 'ai'
+import { ToolLoopAgent, stepCountIs, type ModelMessage, type ToolSet } from 'ai'
 
 import { createAiChatModel } from '../ai/provider'
 import type { AiReasoningPreferenceInput } from '../ai/reasoning-controls'
@@ -11,14 +11,11 @@ import {
   estimateStaticContextTokens,
   resolveUAgentTokenBudget,
 } from './token-budget'
-import { getUAgentTools } from './tools/registry'
-import type { UAgentTodoRecord } from './repository'
 
 type CreateUAgentMainAgentInput = {
   template: Pick<AiTemplateRecord, 'providerType' | 'name' | 'baseUrl' | 'apiKey'>
   model: string
-  getTodos: () => UAgentTodoRecord[]
-  setTodos: (todos: UAgentTodoRecord[]) => void
+  tools: ToolSet
   tavilyApiKey: string
   contextWindowTokens?: number
   maxOutputTokens?: number
@@ -30,14 +27,9 @@ export function createUAgentMainAgent(input: CreateUAgentMainAgentInput) {
   const instructions = buildUAgentSystemPrompt({
     tavilyApiKey: input.tavilyApiKey,
   })
-  const tools = getUAgentTools({
-    getTodos: input.getTodos,
-    setTodos: input.setTodos,
-    tavilyApiKey: input.tavilyApiKey,
-  })
   const staticContextTokens = estimateStaticContextTokens({
     system: instructions,
-    tools,
+    tools: input.tools,
   })
 
   return new ToolLoopAgent({
@@ -45,7 +37,7 @@ export function createUAgentMainAgent(input: CreateUAgentMainAgentInput) {
       ...(input.reasoningPreference === undefined ? {} : { reasoningPreference: input.reasoningPreference }),
     }),
     instructions,
-    tools,
+    tools: input.tools,
     stopWhen: stepCountIs(20),
     prepareStep: async ({ stepNumber, messages }) => {
       let nextMessages = messages

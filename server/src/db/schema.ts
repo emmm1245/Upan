@@ -30,6 +30,18 @@ export function createCoreTables(db: Database.Database) {
       updated_at TEXT NOT NULL DEFAULT ''
     );
 
+    CREATE TABLE IF NOT EXISTS ai_mcp_servers (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      allowed_tools_json TEXT NOT NULL DEFAULT '[]',
+      discovered_tools_json TEXT NOT NULL DEFAULT '[]',
+      config_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS english_words (
       id TEXT PRIMARY KEY,
       word TEXT NOT NULL,
