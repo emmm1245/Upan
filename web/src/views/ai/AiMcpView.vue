@@ -5,7 +5,7 @@
       <div class="page-copy">
         <h2 class="page-title">MCP 配置</h2>
         <p class="page-description">
-          启用后，UAgent 会默认挂载这里的 MCP 工具。配置结构尽量贴近通用 MCP 习惯：远程服务走 `type/url/headers`，本地服务走 `type/command/args/env`。
+          启用后，UAgent 会默认挂载这里的 MCP 工具。这里兼容两种粘贴方式：直接贴 MCP 服务本体，或直接贴官方常见的 `mcpServers` 配置片段。
         </p>
       </div>
       <div class="page-stats">
@@ -68,10 +68,7 @@
         <n-form label-placement="top" class="editor-form">
           <section class="form-section">
             <n-grid :cols="2" :x-gap="16">
-              <n-form-item-gi label="服务名">
-                <n-input v-model:value="draft.name" placeholder="例如：Context7 Docs" />
-              </n-form-item-gi>
-              <n-form-item-gi label="启用">
+              <n-form-item-gi span="2" label="启用">
                 <div class="switch-row">
                   <n-switch v-model:value="draft.enabled" />
                 </div>
@@ -180,7 +177,6 @@ import {
 import { getErrorMessage } from '../../app/utils/error'
 
 type McpDraft = {
-  name: string
   enabled: boolean
   configText: string
 }
@@ -206,10 +202,13 @@ const draft = reactive<McpDraft>(createEmptyDraft())
 
 const enabledCount = computed(() => items.value.filter((item) => item.enabled).length)
 const sampleConfigText = JSON.stringify({
-  type: 'http',
-  url: 'https://example.com/mcp',
-  headers: {
-    Authorization: 'Bearer your-token',
+  mcpServers: {
+    example: {
+      url: 'https://mcp.example.com/mcp',
+      headers: {
+        EXAMPLE_API_KEY: 'YOUR_API_KEY',
+      },
+    },
   },
 }, null, 2)
 
@@ -330,23 +329,24 @@ function applyItem(item: AiMcpServer) {
   errorMessage.value = ''
   discoveredTools.value = [...item.discoveredTools]
   selectedToolNames.value = [...item.allowedTools]
-  draft.name = item.name
   draft.enabled = item.enabled
   draft.configText = JSON.stringify(item.config, null, 2)
 }
 
 function serializeDraft() {
+  const parsedConfig = parseConfigInput(draft.configText)
+
   return {
-    name: draft.name.trim(),
+    name: resolveServerName(parsedConfig),
     description: '',
     enabled: draft.enabled,
     allowedTools: [...selectedToolNames.value],
     discoveredTools: [...discoveredTools.value],
-    config: parseConfigText(draft.configText),
+    config: parsedConfig.config,
   }
 }
 
-function parseConfigText(input: string): AiMcpServerConfig {
+function parseConfigInput(input: string): { serverName: string; config: AiMcpServerConfig } {
   let parsed: unknown
 
   try {
@@ -359,24 +359,90 @@ function parseConfigText(input: string): AiMcpServerConfig {
     throw new Error('MCP Config JSON 必须是对象。')
   }
 
-  const record = parsed as Record<string, unknown>
+  const extracted = extractMcpServerConfig(parsed as Record<string, unknown>)
+  const record = extracted.config
 
   if (record.type === 'stdio' || typeof record.command === 'string') {
     return {
-      type: 'stdio',
-      command: typeof record.command === 'string' ? record.command : '',
-      args: Array.isArray(record.args)
-        ? record.args.filter((item): item is string => typeof item === 'string')
-        : [],
-      env: normalizeHeaders(record.env),
+      serverName: extracted.serverName,
+      config: {
+        type: 'stdio',
+        command: typeof record.command === 'string' ? record.command : '',
+        args: Array.isArray(record.args)
+          ? record.args.filter((item): item is string => typeof item === 'string')
+          : [],
+        env: normalizeHeaders(record.env),
+      },
     }
   }
 
   return {
-    type: record.type === 'sse' ? 'sse' : 'http',
-    url: typeof record.url === 'string' ? record.url : '',
-    headers: normalizeHeaders(record.headers),
+    serverName: extracted.serverName,
+    config: {
+      type: record.type === 'sse' ? 'sse' : 'http',
+      url: typeof record.url === 'string' ? record.url : (typeof record.serverUrl === 'string' ? record.serverUrl : ''),
+      headers: normalizeHeaders(record.headers),
+    },
   }
+}
+
+function extractMcpServerConfig(input: Record<string, unknown>) {
+  const mcpServers = input.mcpServers
+
+  if (typeof mcpServers !== 'object' || mcpServers === null || Array.isArray(mcpServers)) {
+    const topLevelEntries = Object.entries(input).filter((entry): entry is [string, Record<string, unknown>] =>
+      typeof entry[0] === 'string'
+      && typeof entry[1] === 'object'
+      && entry[1] !== null
+      && !Array.isArray(entry[1]),
+    )
+
+    if (topLevelEntries.length === 1 && !looksLikeDirectServerConfig(input)) {
+      const [serverName, config] = topLevelEntries[0]!
+
+      return {
+        serverName: serverName.trim(),
+        config,
+      }
+    }
+
+    return {
+      serverName: '',
+      config: input,
+    }
+  }
+
+  const entries = Object.entries(mcpServers).filter((entry): entry is [string, Record<string, unknown>] =>
+    typeof entry[0] === 'string'
+    && typeof entry[1] === 'object'
+    && entry[1] !== null
+    && !Array.isArray(entry[1]),
+  )
+
+  if (entries.length !== 1) {
+    throw new Error('当前只支持一次粘贴一个 MCP 服务配置。')
+  }
+
+  const [serverName, config] = entries[0]!
+
+  return {
+    serverName: serverName.trim(),
+    config,
+  }
+}
+
+function looksLikeDirectServerConfig(input: Record<string, unknown>) {
+  return (
+    typeof input.url === 'string'
+    || typeof input.serverUrl === 'string'
+    || typeof input.command === 'string'
+    || Array.isArray(input.args)
+    || input.type === 'http'
+    || input.type === 'sse'
+    || input.type === 'stdio'
+    || input.type === 'streamable-http'
+    || input.type === 'streamableHttp'
+  )
 }
 
 function normalizeHeaders(input: unknown) {
@@ -424,7 +490,6 @@ function openToolDescription(tool: McpToolItem) {
 
 function createEmptyDraft(): McpDraft {
   return {
-    name: '',
     enabled: true,
     configText: JSON.stringify({
       type: 'http',
@@ -432,6 +497,43 @@ function createEmptyDraft(): McpDraft {
       headers: {},
     }, null, 2),
   }
+}
+
+function resolveServerName(input: { serverName: string; config: AiMcpServerConfig }) {
+  if (input.serverName.trim()) {
+    return input.serverName.trim()
+  }
+
+  if (input.config.type === 'stdio') {
+    const packageName = input.config.args.find((item) =>
+      item.startsWith('@') || /^[a-z0-9][a-z0-9-_/]*$/i.test(item),
+    )
+
+    if (packageName) {
+      return normalizeServerName(packageName)
+    }
+
+    return normalizeServerName(input.config.command)
+  }
+
+  try {
+    const parsed = new URL(input.config.url)
+    const pathname = parsed.pathname.split('/').filter(Boolean).at(-1) || parsed.hostname
+    return normalizeServerName(pathname || parsed.hostname)
+  } catch {
+    return 'mcp-server'
+  }
+}
+
+function normalizeServerName(input: string) {
+  const normalized = input
+    .trim()
+    .toLowerCase()
+    .replace(/^@/, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+
+  return normalized || 'mcp-server'
 }
 </script>
 
