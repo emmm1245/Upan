@@ -67,6 +67,7 @@ export type AiMcpServer = {
     name: string
     description: string
   }>
+  rawConfigText: string
   config: AiMcpServerConfig
   createdAt: string
   updatedAt: string

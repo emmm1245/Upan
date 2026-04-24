@@ -37,6 +37,7 @@ export function createCoreTables(db: Database.Database) {
       enabled INTEGER NOT NULL DEFAULT 1,
       allowed_tools_json TEXT NOT NULL DEFAULT '[]',
       discovered_tools_json TEXT NOT NULL DEFAULT '[]',
+      raw_config_text TEXT NOT NULL DEFAULT '',
       config_json TEXT NOT NULL DEFAULT '{}',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL

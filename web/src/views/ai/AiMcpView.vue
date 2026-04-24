@@ -287,6 +287,7 @@ async function handleSave() {
       ...payload,
       allowedTools: [...selectedToolNames.value],
       discoveredTools: result.tools,
+      rawConfigText: draft.configText,
     }
     const item = selectedId.value
       ? await updateAiMcpServer(selectedId.value, nextPayload)
@@ -330,7 +331,7 @@ function applyItem(item: AiMcpServer) {
   discoveredTools.value = [...item.discoveredTools]
   selectedToolNames.value = [...item.allowedTools]
   draft.enabled = item.enabled
-  draft.configText = JSON.stringify(item.config, null, 2)
+  draft.configText = item.rawConfigText.trim() || JSON.stringify(item.config, null, 2)
 }
 
 function serializeDraft() {
@@ -342,6 +343,7 @@ function serializeDraft() {
     enabled: draft.enabled,
     allowedTools: [...selectedToolNames.value],
     discoveredTools: [...discoveredTools.value],
+    rawConfigText: draft.configText,
     config: parsedConfig.config,
   }
 }

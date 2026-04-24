@@ -22,6 +22,7 @@ export type AiMcpServerRecord = {
     name: string
     description: string
   }>
+  rawConfigText: string
   config: AiMcpServerConfigRecord
   createdAt: string
   updatedAt: string
@@ -34,6 +35,7 @@ type AiMcpServerRow = {
   enabled: number
   allowed_tools_json: string
   discovered_tools_json: string
+  raw_config_text: string
   config_json: string
   created_at: string
   updated_at: string
@@ -42,7 +44,7 @@ type AiMcpServerRow = {
 export function listAiMcpServers() {
   const db = getDatabase()
   const rows = db.prepare(`
-      SELECT id, name, description, enabled, allowed_tools_json, discovered_tools_json, config_json, created_at, updated_at
+      SELECT id, name, description, enabled, allowed_tools_json, discovered_tools_json, raw_config_text, config_json, created_at, updated_at
       FROM ai_mcp_servers
       ORDER BY enabled DESC, updated_at DESC, id DESC
     `).all() as AiMcpServerRow[]
@@ -57,7 +59,7 @@ export function listEnabledAiMcpServers() {
 export function getAiMcpServerById(id: string) {
   const db = getDatabase()
   const row = db.prepare(`
-      SELECT id, name, description, enabled, allowed_tools_json, discovered_tools_json, config_json, created_at, updated_at
+      SELECT id, name, description, enabled, allowed_tools_json, discovered_tools_json, raw_config_text, config_json, created_at, updated_at
       FROM ai_mcp_servers
       WHERE id = ?
     `).get(id) as AiMcpServerRow | undefined
@@ -76,6 +78,7 @@ export function createAiMcpServer(input: AiMcpServerRecord) {
         enabled,
         allowed_tools_json,
         discovered_tools_json,
+        raw_config_text,
         config_json,
         created_at,
         updated_at
@@ -87,6 +90,7 @@ export function createAiMcpServer(input: AiMcpServerRecord) {
         @enabled,
         @allowed_tools_json,
         @discovered_tools_json,
+        @raw_config_text,
         @config_json,
         @created_at,
         @updated_at
@@ -98,6 +102,7 @@ export function createAiMcpServer(input: AiMcpServerRecord) {
     enabled: input.enabled ? 1 : 0,
     allowed_tools_json: JSON.stringify(input.allowedTools),
     discovered_tools_json: JSON.stringify(input.discoveredTools),
+    raw_config_text: input.rawConfigText,
     config_json: JSON.stringify(input.config),
     created_at: input.createdAt,
     updated_at: input.updatedAt,
@@ -115,6 +120,7 @@ export function updateAiMcpServer(id: string, input: Omit<AiMcpServerRecord, 'id
           enabled = @enabled,
           allowed_tools_json = @allowed_tools_json,
           discovered_tools_json = @discovered_tools_json,
+          raw_config_text = @raw_config_text,
           config_json = @config_json,
           updated_at = @updated_at
       WHERE id = @id
@@ -125,6 +131,7 @@ export function updateAiMcpServer(id: string, input: Omit<AiMcpServerRecord, 'id
     enabled: input.enabled ? 1 : 0,
     allowed_tools_json: JSON.stringify(input.allowedTools),
     discovered_tools_json: JSON.stringify(input.discoveredTools),
+    raw_config_text: input.rawConfigText,
     config_json: JSON.stringify(input.config),
     updated_at: input.updatedAt,
   })
@@ -150,6 +157,7 @@ function mapAiMcpServerRow(row: AiMcpServerRow): AiMcpServerRecord {
     enabled: Boolean(row.enabled),
     allowedTools: allowedTools.length > 0 ? allowedTools : legacyAllowedTools,
     discoveredTools: normalizeDiscoveredTools(row.discovered_tools_json),
+    rawConfigText: row.raw_config_text,
     config: parseConfigJson(row.config_json),
     createdAt: row.created_at,
     updatedAt: row.updated_at,

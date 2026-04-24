@@ -19,6 +19,7 @@ export type AiMcpServerInput = {
     name: string
     description: string
   }>
+  rawConfigText: string
   config: AiMcpServerConfigInput
 }
 
@@ -33,6 +34,7 @@ export function normalizeAiMcpServerInput(input: unknown): AiMcpServerInput {
     enabled: Boolean(input.enabled),
     allowedTools: normalizeAllowedTools(input.allowedTools),
     discoveredTools: normalizeDiscoveredTools(input.discoveredTools),
+    rawConfigText: readOptionalString(input.rawConfigText),
     config: normalizeAiMcpServerConfigInput(input.config),
   }
 }

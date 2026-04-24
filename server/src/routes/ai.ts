@@ -191,11 +191,12 @@ const mcpServerSchema = {
         required: ['name', 'description'],
       },
     },
+    rawConfigText: { type: 'string' },
     config: mcpConfigSchema,
     createdAt: { type: 'string' },
     updatedAt: { type: 'string' },
   },
-  required: ['id', 'name', 'description', 'enabled', 'allowedTools', 'discoveredTools', 'config', 'createdAt', 'updatedAt'],
+  required: ['id', 'name', 'description', 'enabled', 'allowedTools', 'discoveredTools', 'rawConfigText', 'config', 'createdAt', 'updatedAt'],
 } as const
 
 const mcpServerInputSchema = {
@@ -219,9 +220,10 @@ const mcpServerInputSchema = {
         required: ['name', 'description'],
       },
     },
+    rawConfigText: { type: 'string' },
     config: mcpConfigSchema,
   },
-  required: ['name', 'enabled', 'allowedTools', 'discoveredTools', 'config'],
+  required: ['name', 'enabled', 'allowedTools', 'discoveredTools', 'rawConfigText', 'config'],
 } as const
 
 const errorSchema = {

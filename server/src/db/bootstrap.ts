@@ -200,6 +200,7 @@ export function ensureAiMcpServersTable(db: Database.Database) {
       enabled INTEGER NOT NULL DEFAULT 1,
       allowed_tools_json TEXT NOT NULL DEFAULT '[]',
       discovered_tools_json TEXT NOT NULL DEFAULT '[]',
+      raw_config_text TEXT NOT NULL DEFAULT '',
       config_json TEXT NOT NULL DEFAULT '{}',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -215,6 +216,10 @@ export function ensureAiMcpServersTable(db: Database.Database) {
 
   if (!columnNames.has('discovered_tools_json')) {
     db.exec("ALTER TABLE ai_mcp_servers ADD COLUMN discovered_tools_json TEXT NOT NULL DEFAULT '[]'")
+  }
+
+  if (!columnNames.has('raw_config_text')) {
+    db.exec("ALTER TABLE ai_mcp_servers ADD COLUMN raw_config_text TEXT NOT NULL DEFAULT ''")
   }
 }
 
