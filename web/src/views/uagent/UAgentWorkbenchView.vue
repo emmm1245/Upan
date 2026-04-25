@@ -101,7 +101,7 @@
                 :draft-storage-key="`upan.uagent.draft.${store.currentDetail.session.id}`"
                 empty-text="请输入你的任务。"
                 input-placeholder="把任务交给 UAgent~"
-                assistant-empty-text="UAgent 正在组织响应。"
+                assistant-empty-text="UAgent正在工作~"
                 assistant-title=""
                 user-title=""
                 accepted-file-types="image/*,.pdf,.txt,.md,.csv,.json"
@@ -199,7 +199,7 @@
       @select="handleContextMenuSelect"
     />
 
-    <n-drawer v-model:show="showTaskDrawer" placement="right" :width="520">
+    <n-drawer v-model:show="showTaskDrawer" placement="right" :width="600">
       <n-drawer-content title="定时任务" closable>
         <div class="task-drawer">
           <div class="task-toolbar">
@@ -269,7 +269,7 @@
                   />
                 </n-form-item>
 
-                <n-form-item label="启用">
+                <n-form-item label="启用" label-placement="left" :label-width="60">
                   <n-switch v-model:value="taskDraft.enabled" />
                 </n-form-item>
               </n-form>
@@ -1527,7 +1527,7 @@ function setCurrentChatLiveStatus(sessionId: string, status: 'streaming' | 'read
 
 .task-drawer {
   display: grid;
-  gap: 16px;
+  gap: 4px;
   min-height: 0;
 }
 
@@ -1541,15 +1541,14 @@ function setCurrentChatLiveStatus(sessionId: string, status: 'streaming' | 'read
 .task-layout {
   min-height: 0;
   display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: 120px minmax(0, 1fr);
 }
 
 .task-list {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
   overflow: auto;
   padding-right: 4px;
 }
@@ -1557,11 +1556,11 @@ function setCurrentChatLiveStatus(sessionId: string, status: 'streaming' | 'read
 .task-item {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   align-items: flex-start;
-  padding: 10px 12px;
+  padding: 6px 8px;
   border: 1px solid color-mix(in srgb, var(--n-border-color) 84%, transparent);
-  border-radius: 12px;
+  border-radius: 10px;
   background: transparent;
   text-align: left;
   cursor: pointer;
@@ -1573,14 +1572,14 @@ function setCurrentChatLiveStatus(sessionId: string, status: 'streaming' | 'read
 }
 
 .task-item-name {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--upan-strong-text);
 }
 
 .task-item-meta,
 .task-empty {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--upan-muted-text);
 }
 
@@ -1588,7 +1587,7 @@ function setCurrentChatLiveStatus(sessionId: string, status: 'streaming' | 'read
   min-height: 0;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto auto;
-  gap: 14px;
+  gap: 10px;
 }
 
 .task-editor-meta {

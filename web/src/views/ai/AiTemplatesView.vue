@@ -137,7 +137,6 @@
                 <template #icon>
                   <n-icon><AddOutline /></n-icon>
                 </template>
-                新增
               </n-button>
             </div>
 
