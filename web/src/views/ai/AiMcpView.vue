@@ -648,9 +648,9 @@ function normalizeServerName(input: string) {
 
 .page-layout {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: 240px minmax(0, 1fr);
   min-height: 640px;
-  overflow: hidden;
+  overflow: visible;
   border: 1px solid var(--mcp-hairline);
   border-radius: 18px;
   background: var(--mcp-subtle-bg);
@@ -663,7 +663,7 @@ function normalizeServerName(input: string) {
 }
 
 .sidebar {
-  padding: 16px;
+  padding: 14px;
   border-right: 1px solid var(--mcp-hairline);
   background: color-mix(in srgb, var(--upan-panel-bg) 58%, transparent);
   display: flex;
@@ -759,7 +759,7 @@ function normalizeServerName(input: string) {
 }
 
 .editor {
-  padding: 22px 26px 24px;
+  padding: 20px 24px 24px;
   background: color-mix(in srgb, var(--upan-panel-bg) 84%, transparent);
 }
 
@@ -916,7 +916,6 @@ function normalizeServerName(input: string) {
     overflow: visible;
   }
 
-  .page-header,
   .sidebar-head,
   .editor-header {
     flex-direction: column;

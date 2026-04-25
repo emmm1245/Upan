@@ -1,14 +1,7 @@
 <!-- 这个文件负责应用的基础布局骨架。 -->
 <template>
-  <n-layout has-sider class="app-shell">
-    <n-layout-sider
-      bordered
-      collapse-mode="width"
-      :collapsed-width="64"
-      :width="236"
-      content-style="padding: 24px 14px;"
-      class="app-sider"
-    >
+  <div class="app-shell">
+    <aside class="app-sider">
       <div class="brand-block">
         <div class="brand">Upan</div>
         <n-text depth="3" class="brand-subtitle">考研智能工作台</n-text>
@@ -20,17 +13,13 @@
         class="module-menu"
         @update:value="handleModuleChange"
       />
-    </n-layout-sider>
+    </aside>
 
-    <n-layout class="main-layout">
-      <n-layout-header bordered class="app-header">
+    <div class="main-layout">
+      <header class="app-header">
         <div class="header-top">
           <div class="header-meta">
             <n-text class="header-title">{{ currentModule?.label ?? 'Upan' }}</n-text>
-            <n-text class="header-tab-label">{{ currentTab?.label ?? '总览' }}</n-text>
-            <n-text depth="3" class="header-description">
-              {{ currentTab?.description ?? '当前先完成结构骨架，模块内容后续逐步补齐。' }}
-            </n-text>
           </div>
 
           <div class="header-actions">
@@ -64,17 +53,17 @@
             :tab="tab.label"
           />
         </n-tabs>
-      </n-layout-header>
+      </header>
 
-      <n-layout-content content-style="padding: 24px;" class="app-content">
+      <main class="app-content">
         <div class="content-inner">
           <router-view v-slot="{ Component }">
             <component :is="Component" class="route-view" />
           </router-view>
         </div>
-      </n-layout-content>
-    </n-layout>
-  </n-layout>
+      </main>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -82,10 +71,6 @@ import { computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NButton,
-  NLayout,
-  NLayoutContent,
-  NLayoutHeader,
-  NLayoutSider,
   NMenu,
   NTabPane,
   NTabs,
@@ -130,10 +115,6 @@ const currentTabKey = computed(() => {
 
   return matchedTab?.key ?? getDefaultTabKey(currentModule.value)
 })
-
-const currentTab = computed(
-  () => uiStore.activeTab ?? findTabByKey(currentModule.value, currentTabKey.value),
-)
 
 const menuOptions: MenuOption[] = studyModules.map((module) => ({
   key: module.key,
@@ -195,22 +176,33 @@ async function handleOpenLogsDirectory() {
 
 <style scoped>
 .app-shell {
-  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 196px minmax(0, 1fr);
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
 }
 
 .app-sider {
+  min-width: 0;
+  padding: 22px 10px;
+  border-right: 1px solid var(--upan-panel-border);
+  background: var(--upan-page-bg);
   box-shadow: 1px 0 0 rgba(17, 17, 17, 0.04);
+  overflow: hidden;
 }
 
 .main-layout {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  height: 100vh;
+  min-height: 0;
   background: transparent;
+  overflow: hidden;
 }
 
 .brand-block {
-  margin-bottom: 28px;
+  margin-bottom: 24px;
   padding: 2px 10px 0;
 }
 
@@ -227,19 +219,20 @@ async function handleOpenLogsDirectory() {
 }
 
 .app-header {
-  position: sticky;
-  top: 0;
   z-index: 10;
-  padding: 18px 24px 0;
+  flex-shrink: 0;
+  padding: 14px 20px 0;
+  border-bottom: 1px solid var(--upan-panel-border);
+  background: color-mix(in srgb, var(--upan-page-bg) 92%, transparent);
   backdrop-filter: blur(8px);
 }
 
 .header-top {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .header-meta {
@@ -250,20 +243,6 @@ async function handleOpenLogsDirectory() {
   display: block;
   font-size: 20px;
   font-weight: 600;
-}
-
-.header-tab-label {
-  display: block;
-  margin-top: 6px;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.header-description {
-  display: block;
-  margin-top: 4px;
-  font-size: 13px;
-  max-width: 720px;
 }
 
 .header-actions {
@@ -287,6 +266,8 @@ async function handleOpenLogsDirectory() {
   background: transparent;
   flex: 1;
   min-height: 0;
+  overflow: auto;
+  padding: 18px 20px 24px;
 }
 
 .content-inner {
@@ -294,7 +275,6 @@ async function handleOpenLogsDirectory() {
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  height: calc(100vh - 122px);
 }
 
 .route-view {
@@ -303,12 +283,25 @@ async function handleOpenLogsDirectory() {
 }
 
 @media (max-width: 768px) {
+  .app-shell {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+
+  .app-sider {
+    padding: 16px 8px;
+  }
+
+  .brand-block {
+    display: none;
+  }
+
   .app-header {
-    padding: 16px 16px 0;
+    padding: 12px 14px 0;
   }
 
   .header-top {
     flex-direction: column;
+    align-items: stretch;
   }
 
   .header-actions {

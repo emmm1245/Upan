@@ -1124,9 +1124,9 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
 
 .page-layout {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: 240px minmax(0, 1fr);
   min-height: 640px;
-  overflow: hidden;
+  overflow: visible;
   border: 1px solid var(--template-hairline);
   border-radius: 18px;
   background: var(--template-subtle-bg);
@@ -1139,7 +1139,7 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
 }
 
 .sidebar {
-  padding: 16px;
+  padding: 14px;
   border-right: 1px solid var(--template-hairline);
   background: color-mix(in srgb, var(--upan-panel-bg) 58%, transparent);
   display: flex;
@@ -1295,7 +1295,7 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
 }
 
 .editor {
-  padding: 22px 26px 24px;
+  padding: 20px 24px 24px;
   background: color-mix(in srgb, var(--upan-panel-bg) 84%, transparent);
 }
 
@@ -1592,7 +1592,6 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
   }
 
   .editor-header,
-  .page-header,
   .setting-row {
     flex-direction: column;
     align-items: stretch;

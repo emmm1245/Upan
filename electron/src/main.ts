@@ -44,6 +44,7 @@ async function createMainWindow() {
 
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show()
+    mainWindow?.maximize()
   })
 
   mainWindow.on('closed', () => {
