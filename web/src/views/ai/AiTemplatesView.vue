@@ -3,14 +3,12 @@
   <section class="ai-page">
     <header class="page-header">
       <div class="page-copy">
-        <h2 class="page-title">AI 供应商</h2>
-        <p class="page-description">
-          左侧维护官方供应商与自定义兼容模板，右侧编辑当前配置。预设供应商直接填入密钥和模型即可，只有 OpenAI Compatible 支持新增。
-        </p>
+        <h2 class="page-title">AI 模板</h2>
+        <p class="page-description">管理供应商、密钥和模型能力。</p>
       </div>
       <div class="page-stats">
-        <n-tag size="small" type="success">{{ presetTemplates.length }} 个预设供应商</n-tag>
-        <n-tag size="small" type="default">{{ customTemplates.length }} 个兼容模板</n-tag>
+        <span>{{ presetTemplates.length }} 预设</span>
+        <span>{{ customTemplates.length }} 兼容</span>
       </div>
     </header>
 
@@ -19,8 +17,7 @@
         <section class="sidebar-section">
           <div class="section-head">
             <div>
-              <h3 class="section-title">预设供应商</h3>
-              <p class="section-hint">固定入口，直接编辑即可。</p>
+              <h3 class="section-title">供应商</h3>
             </div>
           </div>
           <div class="provider-list">
@@ -39,7 +36,9 @@
                   <span class="provider-meta">{{ readProviderLabel(template.providerType) }}</span>
                 </div>
               </div>
-              <span class="provider-status">{{ template.models.length > 0 ? `${template.models.length} 个模型` : '待配置' }}</span>
+              <span class="provider-status" :class="{ 'provider-status-empty': template.models.length === 0 }">
+                {{ template.models.length > 0 ? template.models.length : '!' }}
+              </span>
             </button>
           </div>
         </section>
@@ -47,18 +46,19 @@
         <section class="sidebar-section">
           <div class="section-head">
             <div>
-              <h3 class="section-title">OpenAI Compatible</h3>
-              <p class="section-hint">用于新增自定义兼容端点。</p>
+              <h3 class="section-title">兼容端点</h3>
             </div>
-            <n-button type="primary" secondary size="small" @click="handleCreate">
-              新建
+            <n-button quaternary circle size="small" title="新建模板" @click="handleCreate">
+              <template #icon>
+                <n-icon><AddOutline /></n-icon>
+              </template>
             </n-button>
           </div>
 
           <div class="custom-search">
             <n-input
               v-model:value="templateSearch"
-              placeholder="搜索名称、地址或模型"
+              placeholder="搜索模板"
               clearable
             />
           </div>
@@ -85,7 +85,9 @@
                   <span class="provider-meta">{{ template.baseUrl || '未填写地址' }}</span>
                 </div>
               </div>
-              <span class="provider-status">{{ template.models.length > 0 ? `${template.models.length} 个模型` : '待配置' }}</span>
+              <span class="provider-status" :class="{ 'provider-status-empty': template.models.length === 0 }">
+                {{ template.models.length > 0 ? template.models.length : '!' }}
+              </span>
             </button>
           </div>
         </section>
@@ -96,22 +98,14 @@
           <div>
             <div class="editor-headline">
               <h3 class="editor-title">{{ editorTitle }}</h3>
-              <n-tag size="small" :type="draft.providerType === 'openai-compatible' ? 'default' : 'success'">
-                {{ readProviderLabel(draft.providerType) }}
-              </n-tag>
+              <span class="editor-provider">{{ readProviderLabel(draft.providerType) }}</span>
             </div>
             <p class="editor-hint">{{ editorHint }}</p>
           </div>
           <div class="editor-state">
-            <n-tag :type="draft.stream ? 'success' : 'default'">
-              {{ draft.stream ? '默认流式开启' : '默认流式关闭' }}
-            </n-tag>
-            <n-tag :type="getDefaultDraftModelStructuredSupport() ? 'warning' : 'default'">
-              {{ getDefaultDraftModelStructuredSupport() ? '默认模型支持 Schema' : '默认模型普通文本' }}
-            </n-tag>
-            <n-tag size="small" :type="saveStatusTagType">
-              {{ saveStatusLabel }}
-            </n-tag>
+            <span class="state-pill" :class="{ 'state-pill-active': draft.stream }">流式</span>
+            <span class="state-pill" :class="{ 'state-pill-active': getDefaultDraftModelStructuredSupport() }">Schema</span>
+            <span class="save-state" :class="`save-state-${saveStatus}`">{{ saveStatusLabel }}</span>
           </div>
         </header>
 
@@ -119,33 +113,39 @@
           <section class="form-section">
             <div class="form-section-head">
               <h4 class="form-section-title">基础配置</h4>
-              <p class="form-section-copy">供应商类型已固定，主要维护名称、地址与密钥。</p>
             </div>
-            <n-grid :cols="2" :x-gap="16" responsive="screen" item-responsive>
-              <n-form-item-gi span="2 m:1" label="模板名">
+            <div class="setting-list">
+              <label class="config-row">
+                <span class="config-label">模板名</span>
                 <n-input v-model:value="draft.name" placeholder="例如：DeepSeek 主账号" />
-              </n-form-item-gi>
-              <n-form-item-gi span="2 m:1" label="接口地址">
-                <n-input v-model:value="draft.baseUrl" placeholder="例如：https://api.openai.com/v1" />
-              </n-form-item-gi>
-              <n-form-item-gi span="2" label="API Key">
+              </label>
+              <label class="config-row">
+                <span class="config-label">接口地址</span>
+                <n-input v-model:value="draft.baseUrl" placeholder="https://api.openai.com/v1" />
+              </label>
+              <label class="config-row">
+                <span class="config-label">API Key</span>
                 <n-input
                   v-model:value="draft.apiKey"
                   type="password"
                   show-password-on="click"
-                  placeholder="请输入当前供应商使用的密钥"
+                  placeholder="请输入密钥"
                 />
-              </n-form-item-gi>
-            </n-grid>
+              </label>
+            </div>
           </section>
 
           <section class="form-section">
             <div class="form-section-head models-head">
               <div>
                 <h4 class="form-section-title">模型列表</h4>
-                <p class="form-section-copy">模型能力继续按自动识别优先，只有识别错了再手工覆盖。</p>
               </div>
-              <n-button quaternary size="small" @click="handleAddModel">新增模型</n-button>
+              <n-button quaternary size="small" @click="handleAddModel">
+                <template #icon>
+                  <n-icon><AddOutline /></n-icon>
+                </template>
+                新增
+              </n-button>
             </div>
 
             <div v-if="draft.models.length === 0" class="empty-models">
@@ -153,59 +153,108 @@
             </div>
 
             <div v-else class="model-list">
-              <article v-for="(model, index) in draft.models" :key="`${model.id}-${index}`" class="model-item">
+              <article
+                v-for="(model, index) in draft.models"
+                :key="`${model.id}-${index}`"
+                class="model-item"
+                :class="{ 'model-item-default': model.id === draft.defaultModel }"
+              >
                 <div class="model-main">
                   <div class="model-copy">
                     <div class="model-line">
                       <span class="model-name">{{ model.id || '未命名模型' }}</span>
-                      <span v-if="model.id === draft.defaultModel" class="model-default">默认</span>
+                      <n-tooltip v-if="model.id === draft.defaultModel" trigger="hover">
+                        <template #trigger>
+                          <span class="model-default">
+                            <n-icon><Star /></n-icon>
+                          </span>
+                        </template>
+                        默认模型
+                      </n-tooltip>
                     </div>
-                    <div class="model-tags">
-                      <n-tag size="small" :type="model.supportsStructuredOutputs ? 'warning' : 'default'">
-                        {{ model.supportsStructuredOutputs ? 'Schema JSON' : '普通 JSON' }}
-                      </n-tag>
-                      <n-tag v-if="model.supportsToolCalling" size="small" type="success">工具</n-tag>
-                      <n-tag v-if="model.supportsReasoning" size="small" type="warning">推理</n-tag>
-                      <n-tag v-if="model.supportsVision" size="small" type="info">视觉</n-tag>
+                    <div class="model-stats compact">
+                      <span>窗口 {{ formatTokenCount(model.contextWindowTokens ?? 0) }}</span>
+                      <span>输出 {{ formatTokenCount(model.maxOutputTokens ?? 0) }}</span>
+                      <span>{{ getModelCapabilitySummary(model) }}</span>
                     </div>
                   </div>
                   <div class="model-actions">
-                    <n-button size="small" secondary :disabled="!model.id || model.id === draft.defaultModel" @click="handleSetDefaultModel(index)">
-                      设为默认
+                    <div class="capability-icons">
+                      <n-tooltip v-if="model.supportsStructuredOutputs" trigger="hover">
+                        <template #trigger>
+                          <span class="capability-dot json-icon capability-dot-active">
+                            <n-icon :size="18"><Json /></n-icon>
+                          </span>
+                        </template>
+                        支持 Schema JSON
+                      </n-tooltip>
+                      <n-tooltip v-if="model.supportsToolCalling" trigger="hover">
+                        <template #trigger>
+                          <span class="capability-dot capability-dot-active">
+                            <n-icon><Tools /></n-icon>
+                          </span>
+                        </template>
+                        工具调用
+                      </n-tooltip>
+                      <n-tooltip v-if="model.supportsReasoning" trigger="hover">
+                        <template #trigger>
+                          <span class="capability-dot capability-dot-active">
+                            <n-icon><SparklesOutline /></n-icon>
+                          </span>
+                        </template>
+                        推理
+                      </n-tooltip>
+                      <n-tooltip v-if="model.supportsVision" trigger="hover">
+                        <template #trigger>
+                          <span class="capability-dot capability-dot-active">
+                            <n-icon><EyeOutline /></n-icon>
+                          </span>
+                        </template>
+                        视觉
+                      </n-tooltip>
+                    </div>
+
+                    <n-button
+                      size="small"
+                      quaternary
+                      circle
+                      :loading="structuredTestingIndex === index"
+                      title="模型设置"
+                      @click="openModelSettings(index)"
+                    >
+                      <template #icon>
+                        <n-icon><SettingsOutline /></n-icon>
+                      </template>
                     </n-button>
-                    <n-button size="small" secondary :disabled="!model.id" @click="handleToggleVisionSupport(index)">
-                      {{ model.supportsVision ? '关闭视觉' : '开启视觉' }}
-                    </n-button>
-                    <n-button size="small" secondary :loading="structuredTestingIndex === index" :disabled="!model.id" @click="handleStructuredTest(index)">
-                      检测 Schema
-                    </n-button>
-                    <n-button size="small" tertiary @click="openModelSettings(index)">设置</n-button>
-                    <n-button quaternary type="error" :disabled="draft.models.length === 1" @click="handleRemoveModel(index)">
-                      删除
-                    </n-button>
+
+                    <n-dropdown
+                      trigger="click"
+                      :options="buildModelActionOptions(index)"
+                      @select="handleModelAction"
+                    >
+                      <n-button size="small" quaternary circle title="更多操作" @click.stop>
+                        <template #icon>
+                          <n-icon><EllipsisHorizontal /></n-icon>
+                        </template>
+                      </n-button>
+                    </n-dropdown>
                   </div>
-                </div>
-                <div class="model-stats">
-                  <span>窗口 {{ formatTokenCount(model.contextWindowTokens ?? 0) }}</span>
-                  <span>输出 {{ formatTokenCount(model.maxOutputTokens ?? 0) }}</span>
-                  <span>{{ getModelCapabilitySummary(model) }}</span>
                 </div>
               </article>
             </div>
           </section>
 
           <section class="form-section">
-            <div class="setting-row">
+            <div class="setting-row compact-row">
               <div>
                 <h4 class="form-section-title">默认流式请求</h4>
-                <p class="form-section-copy">交互型功能默认按流式请求，后续由后端统一兼容非流式。</p>
               </div>
               <n-switch v-model:value="draft.stream" />
             </div>
-            <div class="setting-row">
+            <div class="setting-row compact-row">
               <div>
                 <h4 class="form-section-title">Schema JSON</h4>
-                <p class="form-section-copy">默认模型 {{ draft.defaultModel || '未设置' }} 的结构化能力可按模型单独检测。</p>
+                <p class="form-section-copy">默认模型：{{ draft.defaultModel || '未设置' }}</p>
                 <n-text
                   v-if="structuredCapabilityMessage"
                   depth="3"
@@ -214,9 +263,9 @@
                   {{ structuredCapabilityMessage }}
                 </n-text>
               </div>
-              <n-tag :type="getDefaultDraftModelStructuredSupport() ? 'warning' : 'default'">
-                {{ getDefaultDraftModelStructuredSupport() ? '默认模型支持' : '默认模型未启用' }}
-              </n-tag>
+              <span class="state-pill" :class="{ 'state-pill-active': getDefaultDraftModelStructuredSupport() }">
+                {{ getDefaultDraftModelStructuredSupport() ? '已启用' : '未启用' }}
+              </span>
             </div>
           </section>
 
@@ -263,12 +312,10 @@
           </div>
 
           <div class="model-settings-meta">
-            <n-tag size="small" :type="editingModel.supportsStructuredOutputs ? 'warning' : 'default'">
-              {{ editingModel.supportsStructuredOutputs ? 'Schema JSON' : '普通 JSON' }}
-            </n-tag>
-            <n-tag v-if="editingModel.supportsToolCalling" size="small" type="success">工具调用</n-tag>
-            <n-tag v-if="editingModel.supportsReasoning" size="small" type="warning">推理</n-tag>
-            <n-tag v-if="editingModel.supportsVision" size="small" type="info">视觉</n-tag>
+            <span class="state-pill" :class="{ 'state-pill-active': editingModel.supportsStructuredOutputs }">Schema</span>
+            <span v-if="editingModel.supportsToolCalling" class="state-pill state-pill-active">工具</span>
+            <span v-if="editingModel.supportsReasoning" class="state-pill state-pill-active">推理</span>
+            <span v-if="editingModel.supportsVision" class="state-pill state-pill-active">视觉</span>
           </div>
 
           <div class="model-stats">
@@ -332,18 +379,31 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import {
   NAlert,
   NButton,
+  NDropdown,
   NForm,
-  NFormItemGi,
-  NGrid,
+  NIcon,
   NInput,
   NModal,
   NSelect,
   NSpin,
   NSwitch,
-  NTag,
   NText,
+  NTooltip,
   useMessage,
+  type DropdownOption,
 } from 'naive-ui'
+import {
+  AddOutline,
+  EllipsisHorizontal,
+  EyeOutline,
+  SettingsOutline,
+  SparklesOutline,
+  Star,
+} from '@vicons/ionicons5'
+import {
+  Json,
+  Tools,
+} from '@vicons/carbon'
 
 import {
   createAiTemplate,
@@ -470,22 +530,6 @@ const saveActionLabel = computed(() => {
 
   return '保存'
 })
-const saveStatusTagType = computed(() => {
-  if (saveStatus.value === 'saving') {
-    return 'info'
-  }
-
-  if (saveStatus.value === 'dirty') {
-    return 'warning'
-  }
-
-  if (saveStatus.value === 'error') {
-    return 'error'
-  }
-
-  return 'success'
-})
-
 onMounted(() => {
   void loadTemplates()
 })
@@ -676,6 +720,65 @@ function handleCapabilityOverrideChange(
 function openModelSettings(index: number) {
   editingModelIndex.value = index
   showModelSettings.value = true
+}
+
+function buildModelActionOptions(index: number): DropdownOption[] {
+  const model = draft.models[index]
+
+  return [
+    {
+      label: '设为默认',
+      key: `${index}:default`,
+      disabled: !model?.id || model.id === draft.defaultModel,
+    },
+    {
+      label: model?.supportsVision ? '关闭视觉' : '开启视觉',
+      key: `${index}:vision`,
+      disabled: !model?.id,
+    },
+    {
+      label: '检测 Schema',
+      key: `${index}:schema`,
+      disabled: !model?.id,
+    },
+    {
+      type: 'divider',
+      key: `${index}:divider`,
+    },
+    {
+      label: '删除',
+      key: `${index}:remove`,
+      disabled: draft.models.length === 1,
+    },
+  ]
+}
+
+function handleModelAction(key: string | number) {
+  const [indexText, action] = String(key).split(':')
+  const index = Number(indexText)
+
+  if (!Number.isInteger(index) || index < 0 || index >= draft.models.length) {
+    return
+  }
+
+  if (action === 'default') {
+    handleSetDefaultModel(index)
+    return
+  }
+
+  if (action === 'vision') {
+    handleToggleVisionSupport(index)
+    return
+  }
+
+  if (action === 'schema') {
+    void handleStructuredTest(index)
+    return
+  }
+
+  if (action === 'remove') {
+    handleRemoveModel(index)
+  }
 }
 
 async function handleSave() {
@@ -1020,14 +1123,17 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
 .ai-page {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 16px;
+  --template-subtle-bg: color-mix(in srgb, var(--upan-panel-bg) 74%, transparent);
+  --template-row-hover: color-mix(in srgb, var(--upan-accent) 8%, var(--upan-surface-bg));
+  --template-hairline: color-mix(in srgb, var(--upan-panel-border) 62%, transparent);
 }
 
 .page-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 16px;
 }
 
 .page-copy {
@@ -1036,124 +1142,134 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
 
 .page-title {
   margin: 0;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 600;
   color: var(--upan-strong-text);
 }
 
 .page-description {
-  margin: 10px 0 0;
+  margin: 4px 0 0;
+  font-size: 13px;
   color: var(--upan-muted-text);
-  line-height: 1.7;
 }
 
 .page-stats {
   display: flex;
-  gap: 8px;
+  gap: 10px;
+  color: var(--upan-soft-text);
+  font-size: 12px;
 }
 
 .page-layout {
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
-  gap: 24px;
+  grid-template-columns: 300px minmax(0, 1fr);
+  min-height: 640px;
+  overflow: hidden;
+  border: 1px solid var(--template-hairline);
+  border-radius: 18px;
+  background: var(--template-subtle-bg);
+  box-shadow: var(--upan-panel-shadow);
 }
 
 .sidebar,
 .editor {
-  border: 1px solid var(--upan-panel-border);
-  border-radius: 28px;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--upan-panel-bg) 92%, #ffffff 8%) 0%, var(--upan-panel-bg) 100%);
-  box-shadow: var(--upan-panel-shadow);
+  min-width: 0;
 }
 
 .sidebar {
-  padding: 20px;
+  padding: 16px;
+  border-right: 1px solid var(--template-hairline);
+  background: color-mix(in srgb, var(--upan-panel-bg) 58%, transparent);
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
 }
 
 .sidebar-section {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 
 .section-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
+  min-height: 28px;
 }
 
 .section-title,
 .editor-title,
 .form-section-title {
   margin: 0;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--upan-strong-text);
 }
 
-.section-hint,
+.editor-title {
+  font-size: 18px;
+}
+
 .editor-hint,
 .form-section-copy {
-  margin: 6px 0 0;
-  font-size: 13px;
-  line-height: 1.6;
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--upan-soft-text);
 }
 
 .custom-search {
-  padding-top: 2px;
+  padding: 2px 0 4px;
 }
 
 .provider-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 4px;
 }
 
 .provider-item {
   width: 100%;
-  border: 1px solid color-mix(in srgb, var(--upan-panel-border) 82%, transparent);
-  border-radius: 18px;
-  background: color-mix(in srgb, var(--upan-panel-bg) 88%, #ffffff 12%);
-  padding: 14px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  padding: 8px 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   text-align: left;
-  transition: border-color 0.2s ease, transform 0.2s ease, background 0.2s ease;
+  transition: background 0.16s ease, color 0.16s ease;
+  cursor: pointer;
 }
 
 .provider-item:hover {
-  transform: translateY(-1px);
-  border-color: color-mix(in srgb, var(--upan-accent) 35%, var(--upan-panel-border));
+  background: var(--template-row-hover);
 }
 
 .provider-item-active {
-  border-color: color-mix(in srgb, var(--upan-accent) 65%, white);
-  background: color-mix(in srgb, var(--upan-accent) 9%, var(--upan-panel-bg));
+  background: color-mix(in srgb, var(--upan-accent) 12%, var(--upan-surface-bg));
 }
 
 .provider-main {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .provider-avatar {
-  width: 34px;
-  height: 34px;
-  border-radius: 12px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--upan-accent) 18%, white), color-mix(in srgb, var(--upan-accent) 8%, var(--upan-panel-bg)));
-  color: var(--upan-strong-text);
+  background: color-mix(in srgb, var(--upan-accent) 15%, var(--upan-surface-bg));
+  color: color-mix(in srgb, var(--upan-accent) 82%, var(--upan-strong-text));
   font-size: 13px;
   font-weight: 700;
   flex-shrink: 0;
@@ -1183,31 +1299,43 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
 
 .provider-status {
   flex-shrink: 0;
+  min-width: 26px;
+  height: 22px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--upan-surface-bg) 82%, transparent);
   font-size: 12px;
-  color: var(--upan-muted-text);
+  color: var(--upan-soft-text);
+}
+
+.provider-status-empty {
+  color: #c24141;
 }
 
 .empty-state,
 .empty-models {
-  min-height: 80px;
-  border: 1px dashed color-mix(in srgb, var(--upan-panel-border) 80%, transparent);
-  border-radius: 18px;
+  min-height: 72px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--upan-surface-bg) 56%, transparent);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .editor {
-  padding: 24px 28px 28px;
+  padding: 22px 26px 24px;
+  background: color-mix(in srgb, var(--upan-panel-bg) 84%, transparent);
 }
 
 .editor-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid color-mix(in srgb, var(--upan-panel-border) 72%, transparent);
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--template-hairline);
 }
 
 .editor-headline {
@@ -1216,95 +1344,194 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
   gap: 10px;
 }
 
+.editor-provider {
+  color: var(--upan-soft-text);
+  font-size: 12px;
+}
+
 .editor-state {
   display: flex;
-  gap: 8px;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
 }
 
 .editor-form {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  margin-top: 20px;
+  gap: 16px;
+  margin-top: 16px;
 }
 
 .form-section {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 18px 0 0;
+  gap: 12px;
+  padding: 14px 0 0;
 }
 
 .form-section + .form-section {
-  border-top: 1px solid color-mix(in srgb, var(--upan-panel-border) 68%, transparent);
+  border-top: 1px solid var(--template-hairline);
 }
 
 .models-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.setting-list {
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--upan-surface-bg) 48%, transparent);
+}
+
+.config-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+  min-height: 54px;
+  padding: 8px 12px;
+}
+
+.config-row + .config-row {
+  border-top: 1px solid var(--template-hairline);
+}
+
+.config-label {
+  color: var(--upan-muted-text);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .model-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
 }
 
 .model-item {
-  border: 1px solid color-mix(in srgb, var(--upan-panel-border) 80%, transparent);
-  border-radius: 20px;
-  padding: 16px 18px;
-  background: color-mix(in srgb, var(--upan-panel-bg) 90%, #ffffff 10%);
+  border-radius: 14px;
+  padding: 10px 12px;
+  background: transparent;
+  transition: background 0.16s ease;
+}
+
+.model-item:hover,
+.model-item-default {
+  background: var(--template-row-hover);
 }
 
 .model-main {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
 }
 
 .model-copy {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
 
 .model-line {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
 .model-default {
-  border-radius: 999px;
-  padding: 2px 8px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
   background: color-mix(in srgb, var(--upan-accent) 15%, transparent);
   color: var(--upan-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.model-stats {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--upan-muted-text);
+}
+
+.model-stats.compact {
+  margin-top: 0;
+}
+
+.model-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.capability-icons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 2px;
+}
+
+.capability-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--upan-soft-text);
+  background: transparent;
+}
+
+.capability-dot-active {
+  color: color-mix(in srgb, var(--upan-accent) 76%, var(--upan-strong-text));
+  background: color-mix(in srgb, var(--upan-accent) 12%, transparent);
+}
+
+.json-icon {
+  font-size: 18px;
+}
+
+.state-pill,
+.save-state {
+  min-height: 24px;
+  border-radius: 999px;
+  padding: 3px 9px;
+  display: inline-flex;
+  align-items: center;
+  background: color-mix(in srgb, var(--upan-surface-bg) 72%, transparent);
+  color: var(--upan-muted-text);
   font-size: 12px;
   font-weight: 600;
 }
 
-.model-tags,
-.model-actions,
-.editor-state {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+.state-pill-active {
+  background: color-mix(in srgb, var(--upan-accent) 14%, transparent);
+  color: color-mix(in srgb, var(--upan-accent) 82%, var(--upan-strong-text));
 }
 
-.model-stats {
-  margin-top: 10px;
-  display: flex;
-  gap: 16px;
-  flex-wrap: wrap;
-  font-size: 12px;
-  color: var(--upan-muted-text);
+.save-state-saved {
+  color: #2c7a4b;
+}
+
+.save-state-dirty,
+.save-state-saving {
+  color: #a16207;
+}
+
+.save-state-error {
+  color: #c24141;
 }
 
 .setting-row {
@@ -1312,6 +1539,13 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+}
+
+.compact-row {
+  min-height: 52px;
+  border-radius: 14px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--upan-surface-bg) 44%, transparent);
 }
 
 .capability-success {
@@ -1326,7 +1560,7 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
   display: flex;
   gap: 12px;
   flex-wrap: wrap;
-  padding-top: 4px;
+  padding-top: 2px;
 }
 
 .model-settings-title {
@@ -1337,7 +1571,7 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
 .model-settings-body {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 }
 
 .model-settings-section {
@@ -1355,7 +1589,7 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
 
 .model-settings-meta {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
@@ -1374,10 +1608,13 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
 @media (max-width: 1024px) {
   .page-layout {
     grid-template-columns: 1fr;
+    overflow: visible;
   }
 
   .sidebar {
     order: 2;
+    border-right: 0;
+    border-top: 1px solid var(--template-hairline);
   }
 
   .editor {
@@ -1386,14 +1623,39 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
 
   .editor-header,
   .page-header,
-  .setting-row,
-  .model-main {
+  .setting-row {
     flex-direction: column;
     align-items: stretch;
   }
 
+  .model-main {
+    align-items: flex-start;
+  }
+
   .model-override-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .editor,
+  .sidebar {
+    padding: 14px;
+  }
+
+  .config-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    align-items: stretch;
+  }
+
+  .model-main {
+    flex-direction: column;
+  }
+
+  .model-actions {
+    width: 100%;
+    justify-content: flex-end;
   }
 }
 </style>
