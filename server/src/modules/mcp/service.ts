@@ -1,11 +1,20 @@
 // 这个文件用于创建 MCP client、拉取工具并管理一次运行内的连接生命周期。
-import { createMCPClient, type MCPClient } from '@ai-sdk/mcp'
-import { Experimental_StdioMCPTransport } from '@ai-sdk/mcp/mcp-stdio'
+import { createMCPClient, type MCPClient, type MCPTransport } from '@ai-sdk/mcp'
 import type { ToolSet } from 'ai'
 import os from 'node:os'
+import { createRequire } from 'node:module'
 
 import { listEnabledAiMcpServers, type AiMcpServerRecord } from './repository'
 import type { AiMcpServerConfigInput } from './validation'
+
+const require = createRequire(__filename)
+const { Experimental_StdioMCPTransport } = require('@ai-sdk/mcp/mcp-stdio') as {
+  Experimental_StdioMCPTransport: new (config: {
+    command: string
+    args?: string[]
+    env?: Record<string, string>
+  }) => MCPTransport
+}
 
 export type ResolvedMcpToolsResult = {
   tools: ToolSet
@@ -138,9 +147,7 @@ async function resolveServerSnapshot(server: AiMcpServerRecord) {
     try {
       client = await createClient(server.config)
       const definitions = await client.listTools()
-      const filteredDefinitions = definitions.tools.filter((tool) =>
-        server.allowedTools.length === 0 || server.allowedTools.includes(tool.name),
-      )
+      const filteredDefinitions = definitions.tools.filter((tool) => server.allowedTools.includes(tool.name))
       const rawTools = client.toolsFromDefinitions({
         ...definitions,
         tools: filteredDefinitions,
@@ -158,7 +165,7 @@ async function resolveServerSnapshot(server: AiMcpServerRecord) {
           continue
         }
 
-        tools[prefixedName] = currentTool
+        tools[prefixedName] = currentTool as ToolSet[string]
         toolMetas.push({
           name: prefixedName,
           displayName: tool.title?.trim() || `${server.name} / ${tool.name}`,
@@ -285,8 +292,14 @@ async function readMcpResources(client: MCPClient) {
   }
 }
 
-function readServerInstructions(serverInfo: { instructions?: string } | null | undefined) {
-  return serverInfo?.instructions?.trim() || ''
+function readServerInstructions(serverInfo: unknown) {
+  if (typeof serverInfo !== 'object' || serverInfo === null) {
+    return ''
+  }
+
+  const instructions = (serverInfo as { instructions?: unknown }).instructions
+
+  return typeof instructions === 'string' ? instructions.trim() : ''
 }
 
 function buildPrefixedToolName(server: AiMcpServerRecord, toolName: string) {

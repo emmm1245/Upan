@@ -33,10 +33,9 @@
         </div>
 
         <div v-else class="server-list">
-          <button
+          <div
             v-for="item in items"
             :key="item.id"
-            type="button"
             class="server-item"
             :class="{ 'server-item-active': item.id === selectedId }"
             @click="handleSelect(item.id)"
@@ -46,11 +45,15 @@
                 <span class="server-name">{{ item.name }}</span>
                 <span class="server-meta">{{ readServerMeta(item) }}</span>
               </div>
-              <n-tag size="small" :type="item.enabled ? 'success' : 'default'">
-                {{ item.enabled ? '已启用' : '未启用' }}
-              </n-tag>
+              <n-switch
+                size="small"
+                :value="item.enabled"
+                :loading="togglingIds.includes(item.id)"
+                @click.stop
+                @update:value="handleToggleServer(item, $event)"
+              />
             </div>
-          </button>
+          </div>
         </div>
       </aside>
 
@@ -58,7 +61,7 @@
         <header class="editor-header">
           <div>
             <h3 class="editor-title">{{ selectedId ? '编辑 MCP 服务' : '新建 MCP 服务' }}</h3>
-            <p class="editor-hint">保存时会自动测试连接并刷新工具列表。工具关闭后也会继续保留在列表里，只是不挂载给 UAgent。</p>
+            <p class="editor-hint">保存后会刷新工具列表；服务是否挂载给 UAgent，在左侧列表单独控制。</p>
           </div>
           <n-tag :type="draft.enabled ? 'success' : 'default'">
             {{ draft.enabled ? '启用中' : '未启用' }}
@@ -68,32 +71,23 @@
         <n-form label-placement="top" class="editor-form">
           <section class="form-section">
             <n-grid :cols="2" :x-gap="16">
-              <n-form-item-gi span="2" label="启用">
-                <div class="switch-row">
-                  <n-switch v-model:value="draft.enabled" />
-                </div>
-              </n-form-item-gi>
               <n-form-item-gi span="2" label="MCP Config JSON">
                 <n-input
                   v-model:value="draft.configText"
                   type="textarea"
                   :autosize="{ minRows: 12, maxRows: 18 }"
-                  placeholder='{"type":"http","url":"https://example.com/mcp","headers":{}}'
+                  :placeholder="sampleConfigText"
                 />
               </n-form-item-gi>
             </n-grid>
           </section>
-
-          <n-alert type="info" :show-icon="false">
-            JSON 示例：{{ sampleConfigText }}
-          </n-alert>
 
           <section class="tool-section">
             <div class="tool-section-head">
               <div>
                 <div class="tool-section-title">工具列表</div>
                 <div class="tool-section-copy">
-                  {{ discoveredTools.length > 0 ? '保存成功后可逐个控制工具开关。未勾选时表示不挂载；点“说明”可查看工具描述。' : '先保存配置，拿到可用工具列表后再选择。' }}
+                  {{ discoveredTools.length > 0 ? '可逐个控制工具开关。未勾选时表示不挂载；点“说明”可查看工具描述。' : '保存配置后会检测工具列表。' }}
                 </div>
               </div>
               <div v-if="discoveredTools.length > 0" class="tool-actions">
@@ -191,6 +185,7 @@ const items = ref<AiMcpServer[]>([])
 const loading = ref(false)
 const saving = ref(false)
 const deleting = ref(false)
+const togglingIds = ref<string[]>([])
 const selectedId = ref('')
 const errorMessage = ref('')
 const successMessage = ref('')
@@ -201,16 +196,25 @@ const activeToolDescription = ref<McpToolItem | null>(null)
 const draft = reactive<McpDraft>(createEmptyDraft())
 
 const enabledCount = computed(() => items.value.filter((item) => item.enabled).length)
-const sampleConfigText = JSON.stringify({
-  mcpServers: {
+const sampleConfigText = [
+  JSON.stringify({
     example: {
       url: 'https://mcp.example.com/mcp',
       headers: {
-        EXAMPLE_API_KEY: 'YOUR_API_KEY',
+        'x-api-key': 'YOUR_EXAMPLE_API_KEY',
       },
     },
-  },
-}, null, 2)
+  }, null, 2),
+  '',
+  JSON.stringify({
+    mcpServers: {
+      example: {
+        command: 'npx',
+        args: ['-y', 'mcp-remote', 'https://mcp.example.com/mcp'],
+      },
+    },
+  }, null, 2),
+].join('\n')
 
 onMounted(() => {
   void loadItems()
@@ -272,35 +276,106 @@ async function handleSave() {
 
   try {
     const payload = serializeDraft()
-    const result = await testAiMcpServer(payload)
-    discoveredTools.value = result.tools
-
-    if (selectedToolNames.value.length === 0) {
-      selectedToolNames.value = result.tools.map((tool) => tool.name)
-    } else {
-      selectedToolNames.value = result.tools
-        .map((tool) => tool.name)
-        .filter((toolName) => selectedToolNames.value.includes(toolName))
-    }
-
-    const nextPayload = {
-      ...payload,
-      allowedTools: [...selectedToolNames.value],
-      discoveredTools: result.tools,
-      rawConfigText: draft.configText,
-    }
     const item = selectedId.value
-      ? await updateAiMcpServer(selectedId.value, nextPayload)
-      : await createAiMcpServer(nextPayload)
+      ? await updateAiMcpServer(selectedId.value, payload)
+      : await createAiMcpServer(payload)
 
     selectedId.value = item.id
-    successMessage.value = `MCP 配置已保存，发现 ${result.tools.length} 个工具。`
-    await loadItems()
+    applyItem(item)
+    items.value = upsertMcpServer(items.value, item)
+    successMessage.value = 'MCP 配置已保存，正在检测工具。'
+
+    try {
+      const detectedItem = await refreshServerTools(item)
+      successMessage.value = `MCP 配置已保存，发现 ${detectedItem.discoveredTools.length} 个工具。`
+    } catch (error) {
+      if (item.enabled) {
+        const disabledItem = await updateAiMcpServer(item.id, {
+          ...toMcpPayload(item),
+          enabled: false,
+        })
+
+        items.value = upsertMcpServer(items.value, disabledItem)
+        applyItem(disabledItem)
+      }
+
+      errorMessage.value = getErrorMessage(error, 'MCP 配置已保存，但工具检测失败。')
+    }
+
   } catch (error) {
     errorMessage.value = getErrorMessage(error, '保存 MCP 配置失败。')
   } finally {
     saving.value = false
   }
+}
+
+async function handleToggleServer(item: AiMcpServer, enabled: boolean) {
+  if (togglingIds.value.includes(item.id)) {
+    return
+  }
+
+  togglingIds.value = [...togglingIds.value, item.id]
+  errorMessage.value = ''
+  successMessage.value = ''
+
+  try {
+    const nextItem = await updateAiMcpServer(item.id, {
+      ...toMcpPayload(item),
+      enabled,
+    })
+
+    items.value = upsertMcpServer(items.value, nextItem)
+
+    if (selectedId.value === item.id) {
+      applyItem(nextItem)
+    }
+
+    if (!enabled) {
+      successMessage.value = `${nextItem.name} 已关闭。`
+      return
+    }
+
+    try {
+      const detectedItem = await refreshServerTools(nextItem)
+      successMessage.value = `${detectedItem.name} 已开启，发现 ${detectedItem.discoveredTools.length} 个工具。`
+    } catch (error) {
+      const disabledItem = await updateAiMcpServer(nextItem.id, {
+        ...toMcpPayload(nextItem),
+        enabled: false,
+      })
+
+      items.value = upsertMcpServer(items.value, disabledItem)
+
+      if (selectedId.value === disabledItem.id) {
+        applyItem(disabledItem)
+      }
+
+      errorMessage.value = getErrorMessage(error, `${nextItem.name} 开启失败，已自动关闭。`)
+    }
+  } catch (error) {
+    errorMessage.value = getErrorMessage(error, '更新 MCP 启用状态失败。')
+  } finally {
+    togglingIds.value = togglingIds.value.filter((id) => id !== item.id)
+  }
+}
+
+async function refreshServerTools(item: AiMcpServer) {
+  const result = await testAiMcpServer(toMcpPayload(item))
+  const nextToolNames = result.tools.map((tool) => tool.name)
+  const allowedTools = mergeAllowedTools(item.allowedTools, nextToolNames)
+  const updatedItem = await updateAiMcpServer(item.id, {
+    ...toMcpPayload(item),
+    allowedTools,
+    discoveredTools: result.tools,
+  })
+
+  items.value = upsertMcpServer(items.value, updatedItem)
+
+  if (selectedId.value === updatedItem.id) {
+    applyItem(updatedItem)
+  }
+
+  return updatedItem
 }
 
 async function handleDelete() {
@@ -492,13 +567,49 @@ function openToolDescription(tool: McpToolItem) {
 
 function createEmptyDraft(): McpDraft {
   return {
-    enabled: true,
+    enabled: false,
     configText: JSON.stringify({
       type: 'http',
       url: '',
       headers: {},
     }, null, 2),
   }
+}
+
+function toMcpPayload(item: AiMcpServer): Omit<AiMcpServer, 'id' | 'createdAt' | 'updatedAt'> {
+  return {
+    name: item.name,
+    description: item.description,
+    enabled: item.enabled,
+    allowedTools: [...item.allowedTools],
+    discoveredTools: [...item.discoveredTools],
+    rawConfigText: item.rawConfigText,
+    config: item.config,
+  }
+}
+
+function mergeAllowedTools(currentAllowedTools: string[], nextToolNames: string[]) {
+  if (currentAllowedTools.length === 0) {
+    return [...nextToolNames]
+  }
+
+  const nextToolNameSet = new Set(nextToolNames)
+  const keptTools = currentAllowedTools.filter((toolName) => nextToolNameSet.has(toolName))
+  const newTools = nextToolNames.filter((toolName) => !currentAllowedTools.includes(toolName))
+
+  return [...keptTools, ...newTools]
+}
+
+function upsertMcpServer(currentItems: AiMcpServer[], item: AiMcpServer) {
+  const index = currentItems.findIndex((currentItem) => currentItem.id === item.id)
+
+  if (index < 0) {
+    return [item, ...currentItems]
+  }
+
+  const nextItems = [...currentItems]
+  nextItems[index] = item
+  return nextItems
 }
 
 function resolveServerName(input: { serverName: string; config: AiMcpServerConfig }) {
@@ -686,12 +797,6 @@ function normalizeServerName(input: string) {
 
 .form-section {
   padding-top: 4px;
-}
-
-.switch-row {
-  min-height: 42px;
-  display: flex;
-  align-items: center;
 }
 
 .form-actions {
