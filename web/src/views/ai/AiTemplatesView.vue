@@ -134,8 +134,9 @@
                 <h4 class="form-section-title">模型列表</h4>
               </div>
               <n-button quaternary size="small" @click="handleAddModel">
-                <template #icon>
-                  <n-icon><AddOutline /></n-icon>
+                <template #icon> 
+                  <!-- 新增按钮 -->
+                  <n-icon><AddOutline /></n-icon>  
                 </template>
               </n-button>
             </div>

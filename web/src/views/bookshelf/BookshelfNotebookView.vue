@@ -341,7 +341,7 @@ watch(noteContent, (value) => {
   clearSaveTimer()
   saveTimer = window.setTimeout(() => {
     void saveCurrentNote()
-  }, 800)
+  }, 100)
 })
 
 onBeforeUnmount(() => {
