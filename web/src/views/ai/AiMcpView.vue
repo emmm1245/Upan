@@ -1,27 +1,17 @@
 <!-- 这个文件用于渲染 AI 管理里的 MCP 服务配置页。 -->
 <template>
   <section class="mcp-page">
-    <header class="page-header">
-      <div class="page-copy">
-        <h2 class="page-title">MCP 配置</h2>
-        <p class="page-description">
-          启用后，UAgent 会默认挂载这里的 MCP 工具。这里兼容两种粘贴方式：直接贴 MCP 服务本体，或直接贴官方常见的 `mcpServers` 配置片段。
-        </p>
-      </div>
-      <div class="page-stats">
-        <n-tag size="small" type="success">{{ enabledCount }} 个已启用</n-tag>
-        <n-tag size="small" type="default">{{ items.length }} 个服务</n-tag>
-      </div>
-    </header>
-
     <div class="page-layout">
       <aside class="sidebar">
         <div class="sidebar-head">
           <div>
             <h3 class="section-title">服务列表</h3>
-            <p class="section-hint">左侧切换当前编辑的 MCP 服务。</p>
           </div>
-          <n-button type="primary" secondary size="small" @click="handleCreate">新建</n-button>
+          <n-button quaternary size="small" @click="handleCreate">新建</n-button>
+        </div>
+        <div class="section-stats">
+          <span>{{ enabledCount }} 已启用</span>
+          <span>{{ items.length }} 服务</span>
         </div>
 
         <div v-if="loading" class="empty-state">
@@ -63,23 +53,22 @@
             <h3 class="editor-title">{{ selectedId ? '编辑 MCP 服务' : '新建 MCP 服务' }}</h3>
             <p class="editor-hint">保存后会刷新工具列表；服务是否挂载给 UAgent，在左侧列表单独控制。</p>
           </div>
-          <n-tag :type="draft.enabled ? 'success' : 'default'">
+          <span class="state-pill" :class="{ 'state-pill-active': draft.enabled }">
             {{ draft.enabled ? '启用中' : '未启用' }}
-          </n-tag>
+          </span>
         </header>
 
         <n-form label-placement="top" class="editor-form">
           <section class="form-section">
-            <n-grid :cols="2" :x-gap="16">
-              <n-form-item-gi span="2" label="MCP Config JSON">
-                <n-input
-                  v-model:value="draft.configText"
-                  type="textarea"
-                  :autosize="{ minRows: 12, maxRows: 18 }"
-                  :placeholder="sampleConfigText"
-                />
-              </n-form-item-gi>
-            </n-grid>
+            <label class="config-block">
+              <span class="config-label">MCP Config JSON</span>
+              <n-input
+                v-model:value="draft.configText"
+                type="textarea"
+                :autosize="{ minRows: 12, maxRows: 18 }"
+                :placeholder="sampleConfigText"
+              />
+            </label>
           </section>
 
           <section class="tool-section">
@@ -87,12 +76,12 @@
               <div>
                 <div class="tool-section-title">工具列表</div>
                 <div class="tool-section-copy">
-                  {{ discoveredTools.length > 0 ? '可逐个控制工具开关。未勾选时表示不挂载；点“说明”可查看工具描述。' : '保存配置后会检测工具列表。' }}
+                  {{ discoveredTools.length > 0 ? `${selectedToolNames.length} / ${discoveredTools.length} 已挂载` : '保存配置后会检测工具列表。' }}
                 </div>
               </div>
               <div v-if="discoveredTools.length > 0" class="tool-actions">
-                <n-button size="small" secondary @click="selectAllTools">全选</n-button>
-                <n-button size="small" secondary @click="clearAllTools">全不选</n-button>
+                <n-button size="small" quaternary @click="selectAllTools">全选</n-button>
+                <n-button size="small" quaternary @click="clearAllTools">清空</n-button>
               </div>
             </div>
 
@@ -109,7 +98,7 @@
                   <n-button
                     v-if="tool.description"
                     size="small"
-                    secondary
+                    quaternary
                     @click.prevent="openToolDescription(tool)"
                   >
                     说明
@@ -148,13 +137,10 @@ import {
   NAlert,
   NButton,
   NForm,
-  NFormItemGi,
-  NGrid,
   NInput,
   NModal,
   NSpin,
   NSwitch,
-  NTag,
   NText,
   useMessage,
 } from 'naive-ui'
@@ -654,112 +640,100 @@ function normalizeServerName(input: string) {
 .mcp-page {
   display: flex;
   flex-direction: column;
-  gap: 24px;
-}
-
-.page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 24px;
-}
-
-.page-copy {
-  max-width: 760px;
-}
-
-.page-title {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--upan-strong-text);
-}
-
-.page-description {
-  margin: 10px 0 0;
-  color: var(--upan-muted-text);
-  line-height: 1.7;
-}
-
-.page-stats {
-  display: flex;
-  gap: 8px;
+  gap: 16px;
+  --mcp-subtle-bg: color-mix(in srgb, var(--upan-panel-bg) 74%, transparent);
+  --mcp-row-hover: color-mix(in srgb, var(--upan-accent) 8%, var(--upan-surface-bg));
+  --mcp-hairline: color-mix(in srgb, var(--upan-panel-border) 62%, transparent);
 }
 
 .page-layout {
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
-  gap: 24px;
+  grid-template-columns: 300px minmax(0, 1fr);
+  min-height: 640px;
+  overflow: hidden;
+  border: 1px solid var(--mcp-hairline);
+  border-radius: 18px;
+  background: var(--mcp-subtle-bg);
+  box-shadow: var(--upan-panel-shadow);
 }
 
 .sidebar,
 .editor {
-  border: 1px solid var(--upan-panel-border);
-  border-radius: 28px;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--upan-panel-bg) 92%, #ffffff 8%) 0%, var(--upan-panel-bg) 100%);
-  box-shadow: var(--upan-panel-shadow);
+  min-width: 0;
 }
 
 .sidebar {
-  padding: 20px;
+  padding: 16px;
+  border-right: 1px solid var(--mcp-hairline);
+  background: color-mix(in srgb, var(--upan-panel-bg) 58%, transparent);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 
 .sidebar-head,
 .editor-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.section-stats {
+  display: flex;
+  gap: 10px;
+  color: var(--upan-soft-text);
+  font-size: 12px;
+  margin-bottom: 8px;
 }
 
 .section-title,
 .editor-title {
   margin: 0;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--upan-strong-text);
 }
 
-.section-hint,
+.editor-title {
+  font-size: 18px;
+}
+
 .editor-hint {
-  margin: 6px 0 0;
-  font-size: 13px;
-  line-height: 1.6;
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--upan-soft-text);
 }
 
 .server-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 4px;
 }
 
 .server-item {
   width: 100%;
-  border: 1px solid color-mix(in srgb, var(--upan-panel-border) 82%, transparent);
-  border-radius: 18px;
-  background: color-mix(in srgb, var(--upan-panel-bg) 88%, #ffffff 12%);
-  padding: 14px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  padding: 9px 10px;
   text-align: left;
-  transition: border-color 0.2s ease, transform 0.2s ease, background 0.2s ease;
+  transition: background 0.16s ease;
+  cursor: pointer;
 }
 
 .server-item:hover {
-  transform: translateY(-1px);
-  border-color: color-mix(in srgb, var(--upan-accent) 35%, var(--upan-panel-border));
+  background: var(--mcp-row-hover);
 }
 
 .server-item-active {
-  border-color: color-mix(in srgb, var(--upan-accent) 65%, white);
-  background: color-mix(in srgb, var(--upan-accent) 9%, var(--upan-panel-bg));
+  background: color-mix(in srgb, var(--upan-accent) 12%, var(--upan-surface-bg));
 }
 
 .server-main {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
@@ -785,18 +759,31 @@ function normalizeServerName(input: string) {
 }
 
 .editor {
-  padding: 24px 28px 28px;
+  padding: 22px 26px 24px;
+  background: color-mix(in srgb, var(--upan-panel-bg) 84%, transparent);
 }
 
 .editor-form {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  margin-top: 20px;
+  margin-top: 16px;
 }
 
 .form-section {
-  padding-top: 4px;
+  padding-top: 0;
+}
+
+.config-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.config-label {
+  color: var(--upan-muted-text);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .form-actions {
@@ -809,12 +796,13 @@ function normalizeServerName(input: string) {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 4px 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--mcp-hairline);
 }
 
 .tool-section-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
@@ -826,9 +814,9 @@ function normalizeServerName(input: string) {
 }
 
 .tool-section-copy {
-  margin-top: 6px;
-  font-size: 13px;
-  line-height: 1.6;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--upan-soft-text);
 }
 
@@ -841,7 +829,7 @@ function normalizeServerName(input: string) {
 .tool-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
 }
 
 .tool-item {
@@ -849,10 +837,14 @@ function normalizeServerName(input: string) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 14px;
-  border: 1px solid color-mix(in srgb, var(--upan-panel-border) 78%, transparent);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--upan-panel-bg) 92%, #ffffff 8%);
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: transparent;
+  transition: background 0.16s ease;
+}
+
+.tool-item:hover {
+  background: var(--mcp-row-hover);
 }
 
 .tool-item-main {
@@ -875,6 +867,23 @@ function normalizeServerName(input: string) {
   min-height: 84px;
 }
 
+.state-pill {
+  min-height: 24px;
+  border-radius: 999px;
+  padding: 3px 9px;
+  display: inline-flex;
+  align-items: center;
+  background: color-mix(in srgb, var(--upan-surface-bg) 72%, transparent);
+  color: var(--upan-muted-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.state-pill-active {
+  background: color-mix(in srgb, var(--upan-accent) 14%, transparent);
+  color: color-mix(in srgb, var(--upan-accent) 82%, var(--upan-strong-text));
+}
+
 .tool-description-modal {
   width: min(560px, calc(100vw - 32px));
 }
@@ -894,8 +903,8 @@ function normalizeServerName(input: string) {
 
 .empty-state {
   min-height: 120px;
-  border: 1px dashed color-mix(in srgb, var(--upan-panel-border) 80%, transparent);
-  border-radius: 18px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--upan-surface-bg) 56%, transparent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -904,6 +913,7 @@ function normalizeServerName(input: string) {
 @media (max-width: 1024px) {
   .page-layout {
     grid-template-columns: 1fr;
+    overflow: visible;
   }
 
   .page-header,
@@ -911,6 +921,11 @@ function normalizeServerName(input: string) {
   .editor-header {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--mcp-hairline);
   }
 }
 </style>

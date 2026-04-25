@@ -1,15 +1,6 @@
 <!-- 这个文件用于渲染 AI 管理里的其他 API 绑定页。 -->
 <template>
   <section class="api-bindings-page">
-    <div class="page-toolbar">
-      <div class="toolbar-copy">
-        <h2 class="section-title">其他 API 绑定</h2>
-        <p class="section-description">
-          这里集中放第三方能力的密钥配置。
-        </p>
-      </div>
-    </div>
-
     <div v-if="loading" class="empty-state">
       <n-spin size="small" />
     </div>
@@ -21,22 +12,21 @@
             <div class="binding-title">{{ item.name }}</div>
             <n-text depth="3">{{ item.description }}</n-text>
           </div>
-          <n-tag size="small" :type="item.apiKey ? 'success' : 'default'">
+          <span class="state-pill" :class="{ 'state-pill-active': item.apiKey }">
             {{ item.apiKey ? '已配置' : '未配置' }}
-          </n-tag>
+          </span>
         </header>
 
         <div class="binding-body">
-          <n-form label-placement="top">
-            <n-form-item label="API Key">
-              <n-input
-                v-model:value="drafts[item.key]"
-                type="password"
-                show-password-on="click"
-                placeholder="请输入当前服务的密钥"
-              />
-            </n-form-item>
-          </n-form>
+          <label class="config-row">
+            <span class="config-label">API Key</span>
+            <n-input
+              v-model:value="drafts[item.key]"
+              type="password"
+              show-password-on="click"
+              placeholder="请输入当前服务的密钥"
+            />
+          </label>
 
           <n-alert v-if="statusMap[item.key]?.type === 'error'" type="error" :show-icon="false" class="status-alert">
             {{ statusMap[item.key]?.message }}
@@ -62,7 +52,7 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { NAlert, NButton, NForm, NFormItem, NInput, NSpin, NTag, NText } from 'naive-ui'
+import { NAlert, NButton, NInput, NSpin, NText } from 'naive-ui'
 
 import { fetchAiApiBindings, saveAiApiBinding, type AiApiBinding } from '../../app/api/ai'
 import { getErrorMessage } from '../../app/utils/error'
@@ -128,30 +118,9 @@ async function handleSave(bindingKey: string) {
 .api-bindings-page {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-}
-
-.page-toolbar {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
   gap: 16px;
-}
-
-.toolbar-copy {
-  max-width: 720px;
-}
-
-.section-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.section-description {
-  margin: 8px 0 0;
-  color: var(--upan-muted-text);
-  line-height: 1.6;
+  --bindings-subtle-bg: color-mix(in srgb, var(--upan-panel-bg) 74%, transparent);
+  --bindings-hairline: color-mix(in srgb, var(--upan-panel-border) 62%, transparent);
 }
 
 .empty-state {
@@ -165,13 +134,13 @@ async function handleSave(bindingKey: string) {
 .binding-list {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
 }
 
 .panel {
-  border: 1px solid var(--upan-panel-border);
-  border-radius: 20px;
-  background: var(--upan-panel-bg);
+  border: 1px solid var(--bindings-hairline);
+  border-radius: 18px;
+  background: var(--bindings-subtle-bg);
   box-shadow: var(--upan-panel-shadow);
 }
 
@@ -181,10 +150,10 @@ async function handleSave(bindingKey: string) {
 
 .panel-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 20px 22px 0;
+  padding: 16px 18px 0;
 }
 
 .binding-title {
@@ -194,25 +163,65 @@ async function handleSave(bindingKey: string) {
 }
 
 .binding-body {
-  padding: 18px 22px 22px;
+  padding: 14px 18px 18px;
+}
+
+.config-row {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+  min-height: 52px;
+  border-radius: 14px;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--upan-surface-bg) 48%, transparent);
+}
+
+.config-label {
+  color: var(--upan-muted-text);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .form-actions {
   display: flex;
   justify-content: flex-end;
-  margin-top: 12px;
+  margin-top: 10px;
 }
 
 .status-alert {
   margin-top: 8px;
 }
 
+.state-pill {
+  min-height: 24px;
+  border-radius: 999px;
+  padding: 3px 9px;
+  display: inline-flex;
+  align-items: center;
+  background: color-mix(in srgb, var(--upan-surface-bg) 72%, transparent);
+  color: var(--upan-muted-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.state-pill-active {
+  background: color-mix(in srgb, var(--upan-accent) 14%, transparent);
+  color: color-mix(in srgb, var(--upan-accent) 82%, var(--upan-strong-text));
+}
+
 @media (max-width: 768px) {
   .page-toolbar,
   .panel-header,
-  .form-actions {
+  .form-actions,
+  .config-row {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .config-row {
+    display: flex;
+    gap: 8px;
   }
 }
 </style>

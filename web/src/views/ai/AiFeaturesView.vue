@@ -1,39 +1,28 @@
 <!-- 这个文件用于渲染带模块分类和筛选的 AI 功能绑定页。 -->
 <template>
   <section class="ai-page">
-    <div class="page-toolbar">
-      <div class="toolbar-copy">
-        <h2 class="section-title">功能绑定</h2>
-        <p class="section-description">
-          先按模块筛选 AI 功能，再在当前模块里完成模板和模型绑定。展示层分类，不改后端绑定结构。
-        </p>
-      </div>
-
-      <div class="toolbar-summary">
-        <n-tag size="small" round>{{ features.length }} 个功能</n-tag>
-        <n-tag size="small" type="success" round>{{ boundFeatureCount }} 个已绑定</n-tag>
-      </div>
-    </div>
-
     <section class="panel module-strip-panel">
       <header class="panel-header">
-        <span>模块分类</span>
+        <div>
+          <span>模块分类</span>
+          <div class="section-stats">
+            <span>{{ features.length }} 功能</span>
+            <span>{{ boundFeatureCount }} 已绑定</span>
+          </div>
+        </div>
       </header>
 
       <div class="module-strip-body">
-        <n-tabs
-          type="segment"
-          :value="activeModuleKey"
-          animated
-          @update:value="handleModuleChange"
-        >
-          <n-tab-pane
-            v-for="item in moduleTabOptions"
+        <button
+          v-for="item in moduleTabOptions"
             :key="item.key"
-            :name="item.key"
-            :tab="item.label"
-          />
-        </n-tabs>
+          type="button"
+          class="module-tab-button"
+          :class="{ 'module-tab-button-active': item.key === activeModuleKey }"
+          @click="handleModuleChange(item.key)"
+        >
+          {{ item.label }}
+        </button>
       </div>
     </section>
 
@@ -82,7 +71,7 @@
                 <p class="feature-section-description">{{ section.description }}</p>
               </div>
 
-              <n-tag size="small" round>{{ section.items.length }} 个功能</n-tag>
+              <span class="count-pill">{{ section.items.length }}</span>
             </div>
 
             <div class="feature-list">
@@ -94,12 +83,10 @@
                   </div>
 
                   <div class="feature-status">
-                    <n-tag v-if="isFeatureDirty(feature)" size="small" type="warning" ghost>
-                      未保存
-                    </n-tag>
-                    <n-tag size="small" :type="feature.binding ? 'success' : 'default'">
+                    <span v-if="isFeatureDirty(feature)" class="state-pill save-state-dirty">未保存</span>
+                    <span class="state-pill" :class="{ 'state-pill-active': feature.binding }">
                       {{ feature.binding ? '已绑定' : '未绑定' }}
-                    </n-tag>
+                    </span>
                   </div>
                 </div>
 
@@ -151,7 +138,6 @@
                   </div>
 
                   <div class="field action-field">
-                    <label class="field-label">操作</label>
                     <n-button
                       type="primary"
                       :loading="savingFeatureKey === feature.key"
@@ -184,9 +170,6 @@ import {
   NInputNumber,
   NSelect,
   NSpin,
-  NTabPane,
-  NTabs,
-  NTag,
   NText,
   useMessage,
 } from 'naive-ui'
@@ -540,48 +523,51 @@ async function handleSave(featureKey: string) {
 .ai-page {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-}
-
-.page-toolbar {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
   gap: 16px;
+  min-height: 0;
+  --features-subtle-bg: color-mix(in srgb, var(--upan-panel-bg) 74%, transparent);
+  --features-row-hover: color-mix(in srgb, var(--upan-accent) 8%, var(--upan-surface-bg));
+  --features-hairline: color-mix(in srgb, var(--upan-panel-border) 62%, transparent);
 }
 
-.toolbar-copy {
-  max-width: 720px;
-}
 
-.toolbar-summary {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.section-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.section-description {
-  margin: 8px 0 0;
-  color: var(--upan-muted-text);
-  line-height: 1.6;
-}
 
 .panel {
-  border: 1px solid var(--upan-panel-border);
-  border-radius: 20px;
-  background: var(--upan-panel-bg);
+  border: 1px solid var(--features-hairline);
+  border-radius: 18px;
+  background: var(--features-subtle-bg);
   box-shadow: var(--upan-panel-shadow);
+  overflow: visible;
 }
 
 .module-strip-body {
-  padding: 12px 22px 18px;
+  padding: 10px 14px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.module-tab-button {
+  min-height: 32px;
+  border: 0;
+  border-radius: 999px;
+  padding: 0 12px;
+  background: transparent;
+  color: var(--upan-muted-text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.module-tab-button:hover {
+  background: var(--features-row-hover);
+  color: var(--upan-strong-text);
+}
+
+.module-tab-button-active {
+  background: color-mix(in srgb, var(--upan-accent) 14%, var(--upan-surface-bg));
+  color: color-mix(in srgb, var(--upan-accent) 82%, var(--upan-strong-text));
 }
 
 .panel-header {
@@ -589,9 +575,18 @@ async function handleSave(featureKey: string) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 20px 22px 0;
+  padding: 16px 18px 0;
   font-size: 14px;
   font-weight: 600;
+  color: var(--upan-strong-text);
+}
+
+.section-stats {
+  display: flex;
+  gap: 10px;
+  color: var(--upan-soft-text);
+  font-size: 12px;
+  margin-top: 4px;
 }
 
 .panel-header-with-filters {
@@ -630,14 +625,14 @@ async function handleSave(featureKey: string) {
 .section-list {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  padding: 18px 22px 22px;
+  gap: 16px;
+  padding: 16px 18px 20px;
 }
 
 .feature-section {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 
 .feature-section-header {
@@ -649,27 +644,33 @@ async function handleSave(featureKey: string) {
 
 .feature-section-title {
   margin: 0;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
+  color: var(--upan-strong-text);
 }
 
 .feature-section-description {
-  margin: 8px 0 0;
+  margin: 4px 0 0;
+  font-size: 12px;
   color: var(--upan-muted-text);
-  line-height: 1.6;
+  line-height: 1.5;
 }
 
 .feature-list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 6px;
 }
 
 .feature-item {
-  padding: 18px;
-  border: 1px solid var(--upan-surface-border);
-  border-radius: 16px;
-  background: var(--upan-surface-bg);
+  padding: 14px;
+  border-radius: 14px;
+  background: transparent;
+  transition: background 0.16s ease;
+}
+
+.feature-item:hover {
+  background: var(--features-row-hover);
 }
 
 .feature-main {
@@ -685,21 +686,23 @@ async function handleSave(featureKey: string) {
 
 .feature-name {
   margin: 0;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
+  color: var(--upan-strong-text);
 }
 
 .feature-description {
-  margin: 8px 0 0;
+  margin: 4px 0 0;
+  font-size: 12px;
   color: var(--upan-muted-text);
-  line-height: 1.6;
+  line-height: 1.5;
 }
 
 .feature-form {
   display: grid;
   grid-template-columns: minmax(220px, 1.2fr) minmax(220px, 1.2fr) 120px 140px auto;
-  gap: 14px;
-  margin-top: 18px;
+  gap: 12px;
+  margin-top: 12px;
 }
 
 .field {
@@ -711,7 +714,7 @@ async function handleSave(featureKey: string) {
 .field-label {
   font-size: 13px;
   font-weight: 600;
-  color: var(--upan-strong-text);
+  color: var(--upan-muted-text);
 }
 
 .action-field {
@@ -724,7 +727,37 @@ async function handleSave(featureKey: string) {
 
 .binding-text {
   display: block;
-  margin-top: 14px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.feature-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.count-pill,
+.state-pill {
+  min-height: 24px;
+  border-radius: 999px;
+  padding: 3px 9px;
+  display: inline-flex;
+  align-items: center;
+  background: color-mix(in srgb, var(--upan-surface-bg) 72%, transparent);
+  color: var(--upan-muted-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.state-pill-active {
+  background: color-mix(in srgb, var(--upan-accent) 14%, transparent);
+  color: color-mix(in srgb, var(--upan-accent) 82%, var(--upan-strong-text));
+}
+
+.save-state-dirty {
+  color: #a16207;
 }
 
 @media (max-width: 960px) {

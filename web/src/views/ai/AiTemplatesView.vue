@@ -1,17 +1,6 @@
 <!-- 这个文件用于渲染 AI 供应商配置页与 openai-compatible 自定义模板列表。 -->
 <template>
   <section class="ai-page">
-    <header class="page-header">
-      <div class="page-copy">
-        <h2 class="page-title">AI 模板</h2>
-        <p class="page-description">管理供应商、密钥和模型能力。</p>
-      </div>
-      <div class="page-stats">
-        <span>{{ presetTemplates.length }} 预设</span>
-        <span>{{ customTemplates.length }} 兼容</span>
-      </div>
-    </header>
-
     <div class="page-layout">
       <aside class="sidebar">
         <section class="sidebar-section">
@@ -19,6 +8,10 @@
             <div>
               <h3 class="section-title">供应商</h3>
             </div>
+          </div>
+          <div class="section-stats">
+            <span>{{ presetTemplates.length }} 预设</span>
+            <span>{{ customTemplates.length }} 兼容</span>
           </div>
           <div class="provider-list">
             <button
@@ -166,7 +159,7 @@
                       <n-tooltip v-if="model.id === draft.defaultModel" trigger="hover">
                         <template #trigger>
                           <span class="model-default">
-                            <n-icon><Star /></n-icon>
+                            <n-icon><Pin /></n-icon>
                           </span>
                         </template>
                         默认模型
@@ -398,10 +391,10 @@ import {
   EyeOutline,
   SettingsOutline,
   SparklesOutline,
-  Star,
 } from '@vicons/ionicons5'
 import {
   Json,
+  Pin,
   Tools,
 } from '@vicons/carbon'
 
@@ -1129,37 +1122,6 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
   --template-hairline: color-mix(in srgb, var(--upan-panel-border) 62%, transparent);
 }
 
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.page-copy {
-  max-width: 760px;
-}
-
-.page-title {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 600;
-  color: var(--upan-strong-text);
-}
-
-.page-description {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--upan-muted-text);
-}
-
-.page-stats {
-  display: flex;
-  gap: 10px;
-  color: var(--upan-soft-text);
-  font-size: 12px;
-}
-
 .page-layout {
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr);
@@ -1197,6 +1159,14 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
   justify-content: space-between;
   gap: 10px;
   min-height: 28px;
+}
+
+.section-stats {
+  display: flex;
+  gap: 10px;
+  color: var(--upan-soft-text);
+  font-size: 12px;
+  margin-bottom: 8px;
 }
 
 .section-title,
