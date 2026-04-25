@@ -109,6 +109,9 @@
             <n-tag :type="getDefaultDraftModelStructuredSupport() ? 'warning' : 'default'">
               {{ getDefaultDraftModelStructuredSupport() ? '默认模型支持 Schema' : '默认模型普通文本' }}
             </n-tag>
+            <n-tag size="small" :type="saveStatusTagType">
+              {{ saveStatusLabel }}
+            </n-tag>
           </div>
         </header>
 
@@ -222,7 +225,14 @@
 
           <div class="form-actions">
             <n-button :loading="testing" @click="handleTest">测试连接</n-button>
-            <n-button type="primary" :loading="saving" @click="handleSave">保存</n-button>
+            <n-button
+              type="primary"
+              :loading="saving"
+              :disabled="saveStatus === 'saved'"
+              @click="handleSave"
+            >
+              {{ saveActionLabel }}
+            </n-button>
             <n-button
               v-if="selectedTemplate && !selectedTemplate.isPreset"
               type="error"
@@ -318,7 +328,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   NAlert,
   NButton,
@@ -376,6 +386,7 @@ const loading = ref(false)
 const saving = ref(false)
 const deleting = ref(false)
 const testing = ref(false)
+const saveStatus = ref<'saved' | 'dirty' | 'saving' | 'error'>('saved')
 const structuredTestingIndex = ref<number | null>(null)
 const errorMessage = ref('')
 const successMessage = ref('')
@@ -384,6 +395,10 @@ const structuredCapabilityMessage = ref('')
 const showModelSettings = ref(false)
 const editingModelIndex = ref(-1)
 const templateSearch = ref('')
+const lastSavedSnapshot = ref('')
+const applyingDraft = ref(false)
+const pendingAutosave = ref<ReturnType<typeof window.setTimeout> | null>(null)
+const savingTask = ref<Promise<boolean> | null>(null)
 const capabilityOverrideOptions = [
   { label: '自动', value: 'auto' },
   { label: '强制开启', value: 'enabled' },
@@ -429,9 +444,54 @@ const editorHint = computed(() => {
 const editingModel = computed(() =>
   editingModelIndex.value >= 0 ? draft.models[editingModelIndex.value] ?? null : null,
 )
+const saveStatusLabel = computed(() => {
+  if (saveStatus.value === 'saving') {
+    return '正在自动保存'
+  }
+
+  if (saveStatus.value === 'dirty') {
+    return '有未保存更改'
+  }
+
+  if (saveStatus.value === 'error') {
+    return '自动保存失败'
+  }
+
+  return '已自动保存'
+})
+const saveActionLabel = computed(() => {
+  if (saveStatus.value === 'error') {
+    return '重试保存'
+  }
+
+  if (saveStatus.value === 'saved') {
+    return '已保存'
+  }
+
+  return '保存'
+})
+const saveStatusTagType = computed(() => {
+  if (saveStatus.value === 'saving') {
+    return 'info'
+  }
+
+  if (saveStatus.value === 'dirty') {
+    return 'warning'
+  }
+
+  if (saveStatus.value === 'error') {
+    return 'error'
+  }
+
+  return 'success'
+})
 
 onMounted(() => {
   void loadTemplates()
+})
+
+onBeforeUnmount(() => {
+  clearPendingAutosave()
 })
 
 watch(() => draft.stream, (value) => {
@@ -443,6 +503,18 @@ watch(
   () => {
     resetStructuredCapabilityState()
   },
+)
+
+watch(
+  draft,
+  () => {
+    if (applyingDraft.value || loading.value) {
+      return
+    }
+
+    markDraftChanged()
+  },
+  { deep: true },
 )
 
 async function loadTemplates() {
@@ -476,6 +548,7 @@ async function loadTemplates() {
 }
 
 function handleCreate() {
+  clearPendingAutosave()
   selectedTemplateId.value = null
   successMessage.value = ''
   errorMessage.value = ''
@@ -484,9 +557,19 @@ function handleCreate() {
     name: 'OpenAI Compatible',
     stream: readBooleanPreference(STREAM_PREFERENCE_KEY, true),
   })
+  lastSavedSnapshot.value = serializeCurrentDraft()
+  saveStatus.value = 'saved'
 }
 
 function handleSelect(templateId: string) {
+  void selectTemplate(templateId)
+}
+
+async function selectTemplate(templateId: string) {
+  if (!await flushPendingSave()) {
+    return
+  }
+
   const template = templates.value.find((item) => item.id === templateId)
   if (!template) {
     return
@@ -596,33 +679,64 @@ function openModelSettings(index: number) {
 }
 
 async function handleSave() {
+  clearPendingAutosave()
+  await saveDraftNow(true)
+}
+
+async function saveDraftNow(showErrors: boolean) {
+  if (savingTask.value) {
+    return savingTask.value
+  }
+
+  const snapshot = serializeCurrentDraft()
+  if (snapshot === lastSavedSnapshot.value) {
+    saveStatus.value = 'saved'
+    return true
+  }
+
+  if (!canSaveDraft()) {
+    saveStatus.value = 'dirty'
+    if (showErrors) {
+      errorMessage.value = '模板名、接口地址、API Key 和至少一个模型都填写后才能保存。'
+    }
+    return false
+  }
+
   saving.value = true
+  saveStatus.value = 'saving'
   errorMessage.value = ''
   successMessage.value = ''
 
-  try {
-    const payload: AiTemplatePayload = {
-      providerType: draft.providerType,
-      name: draft.name,
-      baseUrl: draft.baseUrl,
-      apiKey: draft.apiKey,
-      models: serializeDraftModels(draft.models),
-      defaultModel: draft.defaultModel,
-      stream: draft.stream,
+  savingTask.value = (async () => {
+    let saved = false
+
+    try {
+      const item = selectedTemplateId.value
+        ? await updateAiTemplate(selectedTemplateId.value, buildTemplatePayload())
+        : await createAiTemplate(buildTemplatePayload())
+
+      selectedTemplateId.value = item.id
+      upsertTemplate(item)
+      lastSavedSnapshot.value = snapshot
+      saveStatus.value = 'saved'
+      saved = true
+      return true
+    } catch (error) {
+      saveStatus.value = 'error'
+      errorMessage.value = getErrorMessage(error, '保存配置失败。')
+      return false
+    } finally {
+      saving.value = false
+      savingTask.value = null
+
+      if (saved && serializeCurrentDraft() !== lastSavedSnapshot.value) {
+        saveStatus.value = 'dirty'
+        scheduleAutosave()
+      }
     }
+  })()
 
-    const item = selectedTemplateId.value
-      ? await updateAiTemplate(selectedTemplateId.value, payload)
-      : await createAiTemplate(payload)
-
-    selectedTemplateId.value = item.id
-    successMessage.value = '配置已保存。'
-    await loadTemplates()
-  } catch (error) {
-    errorMessage.value = getErrorMessage(error, '保存配置失败。')
-  } finally {
-    saving.value = false
-  }
+  return savingTask.value
 }
 
 async function handleDelete() {
@@ -651,15 +765,7 @@ async function handleTest() {
   successMessage.value = ''
 
   try {
-    const result = await testAiTemplate({
-      providerType: draft.providerType,
-      name: draft.name,
-      baseUrl: draft.baseUrl,
-      apiKey: draft.apiKey,
-      models: serializeDraftModels(draft.models),
-      defaultModel: draft.defaultModel,
-      stream: draft.stream,
-    })
+    const result = await testAiTemplate(buildTemplatePayload())
 
     successMessage.value = result.preview ? `${result.message} ${result.preview}` : result.message
   } catch (error) {
@@ -681,16 +787,12 @@ async function handleStructuredTest(index: number) {
 
   try {
     const result = await testAiTemplateStructured({
-      providerType: draft.providerType,
-      name: draft.name,
-      baseUrl: draft.baseUrl,
-      apiKey: draft.apiKey,
+      ...buildTemplatePayload(),
       models: serializeDraftModels(draft.models).map((model, modelIndex) => ({
         ...model,
         supportsStructuredOutputs: modelIndex === index ? true : model.supportsStructuredOutputs,
       })),
       defaultModel: targetModel.id,
-      stream: draft.stream,
     })
 
     targetModel.supportsStructuredOutputs = true
@@ -715,9 +817,12 @@ function applyTemplateToDraft(template: AiTemplate) {
     defaultModel: template.defaultModel,
     stream: template.stream,
   })
+  lastSavedSnapshot.value = serializeTemplate(template)
+  saveStatus.value = 'saved'
 }
 
 function applyDraft(nextDraft: ReturnType<typeof createEmptyAiTemplateDraft>) {
+  applyingDraft.value = true
   draft.providerType = nextDraft.providerType
   draft.name = nextDraft.name
   draft.baseUrl = nextDraft.baseUrl
@@ -728,6 +833,9 @@ function applyDraft(nextDraft: ReturnType<typeof createEmptyAiTemplateDraft>) {
   showModelSettings.value = false
   editingModelIndex.value = -1
   resetStructuredCapabilityState()
+  void nextTick(() => {
+    applyingDraft.value = false
+  })
 }
 
 function resetStructuredCapabilityState() {
@@ -796,6 +904,98 @@ function serializeDraftModels(models: AiTemplate['models']): AiTemplatePayload['
     manualContextWindowTokens: model.manualContextWindowTokens,
     manualMaxOutputTokens: model.manualMaxOutputTokens,
   }))
+}
+
+function buildTemplatePayload(): AiTemplatePayload {
+  return {
+    providerType: draft.providerType,
+    name: draft.name,
+    baseUrl: draft.baseUrl,
+    apiKey: draft.apiKey,
+    models: serializeDraftModels(draft.models),
+    defaultModel: draft.defaultModel,
+    stream: draft.stream,
+  }
+}
+
+function serializeCurrentDraft() {
+  return JSON.stringify(buildTemplatePayload())
+}
+
+function serializeTemplate(template: AiTemplate) {
+  return JSON.stringify({
+    providerType: template.providerType,
+    name: template.name,
+    baseUrl: template.baseUrl,
+    apiKey: template.apiKey,
+    models: serializeDraftModels(template.models),
+    defaultModel: template.defaultModel,
+    stream: template.stream,
+  })
+}
+
+function markDraftChanged() {
+  if (serializeCurrentDraft() === lastSavedSnapshot.value) {
+    saveStatus.value = 'saved'
+    clearPendingAutosave()
+    return
+  }
+
+  saveStatus.value = 'dirty'
+  scheduleAutosave()
+}
+
+function scheduleAutosave() {
+  clearPendingAutosave()
+  pendingAutosave.value = window.setTimeout(() => {
+    pendingAutosave.value = null
+    void saveDraftNow(false)
+  }, 100)
+}
+
+function clearPendingAutosave() {
+  if (!pendingAutosave.value) {
+    return
+  }
+
+  window.clearTimeout(pendingAutosave.value)
+  pendingAutosave.value = null
+}
+
+async function flushPendingSave() {
+  clearPendingAutosave()
+
+  if (serializeCurrentDraft() === lastSavedSnapshot.value) {
+    saveStatus.value = 'saved'
+    return true
+  }
+
+  const saved = await saveDraftNow(false)
+  if (!saved) {
+    message.warning('当前模板还没保存成功，先补全或修正配置后再切换。')
+  }
+
+  return saved
+}
+
+function canSaveDraft() {
+  return Boolean(
+    draft.name.trim()
+    && draft.baseUrl.trim()
+    && draft.apiKey.trim()
+    && serializeDraftModels(draft.models).some((model) => model.id.trim()),
+  )
+}
+
+function upsertTemplate(template: AiTemplate) {
+  const index = templates.value.findIndex((item) => item.id === template.id)
+
+  if (index >= 0) {
+    templates.value[index] = template
+    return
+  }
+
+  templates.value.push(template)
 }
 
 function normalizeDraftModel(model: AiTemplate['models'][number]): AiTemplate['models'][number] {
