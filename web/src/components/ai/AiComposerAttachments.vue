@@ -126,12 +126,12 @@ function getStatusLabel(item: AIAttachmentItem) {
 }
 
 .ai-attachment-trigger:hover:not(:disabled) {
-  color: #1f1f1f;
+  color: #7a7a7a;
 }
 
 .ai-attachment-trigger:hover:not(:disabled) .ai-attachment-trigger-tooltip {
-  opacity: 1;
-  transform: translate(-50%, 0);
+  opacity: 0;
+  transform: translate(-50%, 4px);
 }
 
 .ai-attachment-trigger-icon {

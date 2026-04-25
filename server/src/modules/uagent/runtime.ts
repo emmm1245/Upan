@@ -485,14 +485,7 @@ function readEventMessage(event: UAgentRunEventRecord) {
 }
 
 function sanitizeAssistantMessageForHistory(message: UIMessage) {
-  if (message.role !== 'assistant') {
-    return message
-  }
-
-  return {
-    ...message,
-    parts: message.parts.filter((part) => part.type !== 'reasoning'),
-  } satisfies UIMessage
+  return message
 }
 
 function readUserPrompt(message: UIMessage) {

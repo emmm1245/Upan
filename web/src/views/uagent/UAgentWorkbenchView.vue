@@ -36,9 +36,10 @@
     <main class="uagent-body">
       <aside class="session-panel">
         <div class="session-head">
-          <h2>会话</h2>
           <n-button text type="primary" :disabled="Boolean(store.runtimeError)" @click="handleCreateSession">
-            新建会话
+            <template #icon>
+              <AddOutline />
+            </template>
           </n-button>
         </div>
 
@@ -312,6 +313,7 @@
 import { readUIMessageStream, type UIMessage, type UIMessageChunk } from 'ai'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NAlert, NButton, NDrawer, NDrawerContent, NForm, NFormItem, NInput, NSelect, NSpin, NSwitch, NTag, type SelectOption, useDialog, useMessage } from 'naive-ui'
+import { AddOutline } from '@vicons/ionicons5'
 import { useRouter } from 'vue-router'
 
 import type { UAgentScheduleTaskRecord, UAgentSessionRecord } from '../../app/api/uagent'
@@ -1242,7 +1244,6 @@ function setCurrentChatLiveStatus(sessionId: string, status: 'streaming' | 'read
 .session-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
 }
 

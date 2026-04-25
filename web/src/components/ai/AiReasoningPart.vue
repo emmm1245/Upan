@@ -45,7 +45,7 @@ const emit = defineEmits<{
 }>()
 
 const normalizedContent = computed(() => props.content.trim())
-const isThinking = computed(() => props.streaming || props.partState === 'streaming')
+const isThinking = computed(() => props.partState === 'streaming' || (props.streaming && props.partState !== 'done'))
 const expanded = ref(props.defaultExpanded)
 const startedAt = ref<number | null>(null)
 const elapsedMs = ref(0)

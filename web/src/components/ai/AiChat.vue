@@ -337,10 +337,9 @@ function isStreamingAssistantMessage(message: UIMessage) {
     return false
   }
 
-  const assistantMessages = chat.messages.filter((item) => item.role === 'assistant')
-  const lastAssistantMessage = assistantMessages[assistantMessages.length - 1]
+  const lastMessage = chat.messages[chat.messages.length - 1]
 
-  return lastAssistantMessage?.id === message.id
+  return lastMessage?.role === 'assistant' && lastMessage.id === message.id
 }
 
 function readDraftValue() {

@@ -107,7 +107,12 @@ function normalizeMessagePartForModel(
     return normalizeFilePart(part, report)
   }
 
-  if (part.type === 'reasoning' || part.type === 'step-start') {
+  if (part.type === 'reasoning') {
+    report.droppedPartCount += 1
+    return null
+  }
+
+  if (part.type === 'step-start') {
     return part
   }
 
