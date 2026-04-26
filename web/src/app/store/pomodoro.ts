@@ -129,8 +129,6 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
 
   function reset() {
     resetSessionState()
-    records.value.streakCount = 0
-    writeRecords(records.value)
   }
 
   function refresh() {
@@ -159,6 +157,27 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
       title: '休息结束',
       body: '回到下一轮专注。',
     }
+  }
+
+  function skipCurrentPhase() {
+    if (status.value === 'idle') {
+      return
+    }
+
+    if (phase.value === 'focus') {
+      if (currentCycle.value >= settings.value.cycles) {
+        resetSessionState()
+        return
+      }
+
+      phase.value = 'rest'
+      resetPhaseClock()
+      return
+    }
+
+    phase.value = 'focus'
+    currentCycle.value += 1
+    resetPhaseClock()
   }
 
   function completeFocusPhase(): PomodoroAlert {
@@ -223,6 +242,7 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
     resume,
     reset,
     completeCurrentPhase,
+    skipCurrentPhase,
     refresh,
     resetTodayRecords,
   }

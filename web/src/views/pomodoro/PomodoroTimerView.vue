@@ -51,7 +51,7 @@
         >
           继续
         </n-button>
-        <n-button secondary size="large" :disabled="pomodoroStore.status === 'idle'" @click="pomodoroStore.completeCurrentPhase">
+        <n-button secondary size="large" :disabled="pomodoroStore.status === 'idle'" @click="pomodoroStore.skipCurrentPhase">
           跳过当前阶段
         </n-button>
         <n-button quaternary size="large" @click="pomodoroStore.reset">
