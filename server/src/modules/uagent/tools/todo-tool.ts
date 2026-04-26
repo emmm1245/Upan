@@ -3,6 +3,7 @@ import { tool } from 'ai'
 import { z } from 'zod'
 
 import type { UAgentTodoRecord } from '../repository'
+import type { UAgentToolDefinition } from './types'
 
 const todoItemSchema = z.object({
   content: z.string().trim().min(1).max(120),
@@ -77,3 +78,14 @@ export function createTodoTool(input: {
     },
   })
 }
+
+export const todoToolDefinition = {
+  name: 'todo_tool',
+  displayName: '任务清单',
+  description: '维护当前会话的轻量任务清单与步骤状态。',
+  policies: [
+    '只有当任务较长、存在多个明确阶段、或用户需要可见进度时，才使用 todo_tool；单个直接任务、纯解释类请求或收尾阶段通常不需要它。',
+    'todo_tool 里的任务状态要随着执行推进及时更新；同一时刻最多只有一个 in_progress。',
+  ],
+  createTool: (context) => createTodoTool(context),
+} satisfies UAgentToolDefinition

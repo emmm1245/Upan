@@ -3,6 +3,8 @@ import { tool } from 'ai'
 import { tavily } from '@tavily/core'
 import { z } from 'zod'
 
+import type { UAgentToolDefinition } from './types'
+
 const inputSchema = z.object({
   query: z.string().trim().min(2).max(200),
   maxResults: z.number().int().min(1).max(8).optional(),
@@ -46,3 +48,17 @@ export function createWebSearchTool(input: {
     },
   })
 }
+
+export const webSearchToolDefinition = {
+  name: 'web_search_tool',
+  displayName: '联网搜索',
+  description: '搜索公开网页与最新资料。',
+  policies: [
+    '你具备联网搜索能力。',
+    '当问题依赖最新资料、外部事实或公开网页信息时，使用 web_search_tool 获取依据。',
+    '使用联网结果回答时，应基于检索到的内容组织答案，不要把搜索过程本身当作结果。',
+  ],
+  createTool: (context) => createWebSearchTool({
+    tavilyApiKey: context.tavilyApiKey,
+  }),
+} satisfies UAgentToolDefinition

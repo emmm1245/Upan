@@ -3,6 +3,8 @@ import { tool } from 'ai'
 import { tavily } from '@tavily/core'
 import { z } from 'zod'
 
+import type { UAgentToolDefinition } from './types'
+
 const inputSchema = z.object({
   url: z.string().url(),
 })
@@ -43,3 +45,15 @@ export function createWebFetchTool(input: {
     },
   })
 }
+
+export const webFetchToolDefinition = {
+  name: 'web_fetch_tool',
+  displayName: '网页正文',
+  description: '读取指定网页的正文内容。',
+  policies: [
+    '当用户给出具体链接，或搜索结果不足以支撑结论时，使用 web_fetch_tool 读取正文。',
+  ],
+  createTool: (context) => createWebFetchTool({
+    tavilyApiKey: context.tavilyApiKey,
+  }),
+} satisfies UAgentToolDefinition

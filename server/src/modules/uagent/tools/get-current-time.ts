@@ -2,6 +2,8 @@
 import { tool } from 'ai'
 import { z } from 'zod'
 
+import type { UAgentToolDefinition } from './types'
+
 export function createGetCurrentTimeTool() {
   return tool({
     description: [
@@ -33,3 +35,10 @@ export function createGetCurrentTimeTool() {
     },
   })
 }
+
+export const getCurrentTimeToolDefinition = {
+  name: 'get_current_time',
+  displayName: '当前时间',
+  description: '获取当前北京时间，仅在需要精确校准时间时使用。',
+  createTool: () => createGetCurrentTimeTool(),
+} satisfies UAgentToolDefinition

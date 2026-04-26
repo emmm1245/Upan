@@ -7,6 +7,7 @@ import {
   listEnglishWordDateGroups,
   listWordsByDates,
 } from '../../english/repository'
+import type { UAgentToolDefinition } from './types'
 
 const getEnglishWordsInputSchema = z
   .object({
@@ -62,3 +63,15 @@ export function createGetEnglishWordsTool() {
     },
   })
 }
+
+export const getEnglishWordsToolDefinition = {
+  name: 'get_english_words',
+  displayName: '生词查询',
+  description: '查询最近有记录的英语生词，或查询总生词数统计。',
+  policies: [
+    '当用户询问今日、昨日、近几天或总生词数时，优先调用 get_english_words 再回答。',
+    'get_english_words 的 recent-record-days 返回的是最近有记录的日期，不是自然连续日期。',
+    '如果查询结果对应的真实日期与用户口中的今天、昨天或近几天不完全一致，需要在回答中简要告知实际命中的日期。',
+  ],
+  createTool: () => createGetEnglishWordsTool(),
+} satisfies UAgentToolDefinition
