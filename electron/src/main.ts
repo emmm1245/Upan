@@ -1,10 +1,13 @@
 // 这个文件用于启动 Electron 主进程并托管本地 server 与主窗口。
 import path from 'node:path'
 import fs from 'node:fs'
-import { app, BrowserWindow, ipcMain, shell, Menu } from 'electron'
+import { app, BrowserWindow, ipcMain, shell, Menu, Notification } from 'electron'
 import { createRendererStateStore } from './renderer-state'
 
 app.setName('Upan')
+if (process.platform === 'win32') {
+  app.setAppUserModelId(app.isPackaged ? 'com.upan.app' : process.execPath)
+}
 app.setAppLogsPath()
 process.env.NODE_ENV = app.isPackaged ? 'production' : 'development'
 const isDevelopment = process.env.NODE_ENV === 'development'
@@ -202,5 +205,34 @@ function registerDesktopIpc() {
       : {
           ok: true,
         }
+  })
+
+  ipcMain.handle('upan:show-notification', async (_event, payload: unknown) => {
+    const title = typeof payload === 'object' && payload !== null && typeof (payload as { title?: unknown }).title === 'string'
+      ? (payload as { title: string }).title.trim()
+      : ''
+    const body = typeof payload === 'object' && payload !== null && typeof (payload as { body?: unknown }).body === 'string'
+      ? (payload as { body: string }).body.trim()
+      : ''
+    const silent = typeof payload === 'object' && payload !== null && typeof (payload as { silent?: unknown }).silent === 'boolean'
+      ? (payload as { silent: boolean }).silent
+      : false
+
+    if (!title) {
+      return {
+        ok: false,
+        message: '通知标题不能为空。',
+      }
+    }
+
+    if (!Notification.isSupported()) {
+      return {
+        ok: false,
+        message: '当前系统环境不支持 Electron 通知。',
+      }
+    }
+
+    new Notification({ title, body, silent }).show()
+    return { ok: true }
   })
 }

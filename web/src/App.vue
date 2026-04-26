@@ -9,6 +9,7 @@
           <app-layout v-else key="standard-layout" />
         </transition>
         <BookshelfReaderDock />
+        <PomodoroRuntime />
       </n-message-provider>
     </n-dialog-provider>
   </n-config-provider>
@@ -28,6 +29,7 @@ import {
 
 import { useBookshelfReaderDockStore } from './app/store/bookshelf-reader-dock'
 import BookshelfReaderDock from './components/bookshelf/BookshelfReaderDock.vue'
+import PomodoroRuntime from './components/pomodoro/PomodoroRuntime.vue'
 import { useUiStore } from './app/store/ui'
 import AppLayout from './layout/AppLayout.vue'
 

@@ -14,6 +14,11 @@ contextBridge.exposeInMainWorld('upanDesktop', {
     ok: boolean
     message?: string
   }>,
+  showNotification: (payload: { title: string, body?: string, silent?: boolean }) =>
+    ipcRenderer.invoke('upan:show-notification', payload) as Promise<{
+      ok: boolean
+      message?: string
+    }>,
   storageGet: (key: string) => ipcRenderer.sendSync('upan:storage-get-sync', key) as string | null,
   storageSet: (key: string, value: string) => {
     ipcRenderer.sendSync('upan:storage-set-sync', { key, value })

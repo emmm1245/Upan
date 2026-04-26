@@ -71,6 +71,15 @@ export const studyModules: StudyModule[] = [
     ],
   },
   {
+    key: 'pomodoro',
+    label: '番茄钟',
+    path: '/pomodoro',
+    tabs: [
+      { key: 'timer', label: '专注计时', description: '设置学习和休息节奏，开始一轮安静可靠的专注。' },
+      { key: 'records', label: '记录设置', description: '查看今日完成和当前节奏，管理轻量本地记录。' },
+    ],
+  },
+  {
     key: 'uagent',
     label: 'UAgent',
     path: '/uagent',

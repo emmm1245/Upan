@@ -12,6 +12,10 @@ type DesktopBridge = {
     ok: boolean
     message?: string
   }>
+  showNotification: (payload: { title: string, body?: string, silent?: boolean }) => Promise<{
+    ok: boolean
+    message?: string
+  }>
 }
 
 export function getDesktopBridge(): DesktopBridge {

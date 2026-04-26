@@ -19,6 +19,10 @@ declare global {
         ok: boolean
         message?: string
       }>
+      showNotification: (payload: { title: string, body?: string, silent?: boolean }) => Promise<{
+        ok: boolean
+        message?: string
+      }>
       storageGet: (key: string) => string | null
       storageSet: (key: string, value: string) => void
       storageRemove: (key: string) => void
