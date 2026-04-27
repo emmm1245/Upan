@@ -21,7 +21,7 @@ export function resolveAiFeatureConfig(featureKey: string): ResolvedAiFeatureCon
   const binding = getAiFeatureBindingByKey(featureKey)
 
   if (!binding) {
-    throw new Error('当前 AI 功能还没有绑定模板和模型，请先去 AI 管理页完成绑定。')
+    throw new Error('当前 AI 功能还没有绑定模板和模型，请先去设置页完成 AI 功能绑定。')
   }
 
   const template = getAiTemplateById(binding.templateId)

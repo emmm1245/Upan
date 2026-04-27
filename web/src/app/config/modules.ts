@@ -87,12 +87,12 @@ export const studyModules: StudyModule[] = [
     immersive: true,
   },
   {
-    key: 'ai',
-    label: 'AI管理',
-    path: '/ai',
+    key: 'setting',
+    label: '设置',
+    path: '/settings',
     tabs: [
-      { key: 'templates', label: '模板管理', description: '管理 AI 模板的地址、密钥、模型和流式配置。' },
-      { key: 'features', label: '功能绑定', description: '为项目里的 AI 功能选择模板和具体模型。' },
+      { key: 'templates', label: 'AI模板', description: '管理 AI 模板的地址、密钥、模型和流式配置。' },
+      { key: 'features', label: 'AI功能绑定', description: '为项目里的 AI 功能选择模板和具体模型。' },
       { key: 'mcp', label: 'MCP配置', description: '管理 UAgent 默认挂载的 MCP 服务配置。' },
       { key: 'api-bindings', label: '其他API绑定', description: '集中管理第三方 API 密钥。' },
     ],

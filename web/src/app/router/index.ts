@@ -2,7 +2,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
 import { defaultModulePath, findModuleByPath, getDefaultTabKey } from '../config/modules'
-import AiView from '../../views/ai/AiView.vue'
 import BookshelfView from '../../views/bookshelf/BookshelfView.vue'
 import Cs408View from '../../views/cs408/Cs408View.vue'
 import EnglishView from '../../views/english/EnglishView.vue'
@@ -10,6 +9,7 @@ import MathView from '../../views/math/MathView.vue'
 import PomodoroView from '../../views/pomodoro/PomodoroView.vue'
 import PoliticsView from '../../views/politics/PoliticsView.vue'
 import UAgentWorkbenchView from '../../views/uagent/UAgentWorkbenchView.vue'
+import SettingsView from '../../views/setting/SettingsView.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -37,7 +37,7 @@ const router = createRouter({
     { path: '/politics', component: PoliticsView },
     { path: '/cs408', component: Cs408View },
     { path: '/uagent', component: UAgentWorkbenchView },
-    { path: '/ai', component: AiView },
+    { path: '/settings', component: SettingsView },
   ],
 })
 

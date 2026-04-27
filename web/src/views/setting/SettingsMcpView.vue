@@ -187,7 +187,7 @@ const sampleConfigText = [
     example: {
       url: 'https://mcp.example.com/mcp',
       headers: {
-        'x-api-key': 'YOUR_EXAMPLE_API_KEY',
+        'example-key': 'YOUR_EXAMPLE_API_KEY',
       },
     },
   }, null, 2),

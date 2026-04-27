@@ -169,7 +169,7 @@ async function loadRuntime() {
     runtime.value = await fetchMathSolverRuntime()
   } catch (error) {
     runtime.value = null
-    runtimeError.value = getErrorMessage(error, '数学解题助手还没有绑定模板和模型，请先去 AI 管理页配置。')
+    runtimeError.value = getErrorMessage(error, '数学解题助手还没有绑定模板和模型，请先去设置页配置 AI 功能绑定。')
   }
 }
 
