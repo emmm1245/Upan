@@ -66,6 +66,7 @@ async function createMainWindow() {
   }
 
   const rendererUrl = await resolveRendererEntryUrl()
+  registerExternalLinkHandling(mainWindow, rendererUrl)
   await mainWindow.loadURL(rendererUrl)
 }
 
@@ -156,6 +157,53 @@ function loadServerModule(workspaceRoot: string) {
       enableDocs?: boolean
       logger?: boolean
     }) => Promise<LocalServerHandle>
+  }
+}
+
+function registerExternalLinkHandling(window: BrowserWindow, rendererUrl: string) {
+  const rendererOrigin = new URL(rendererUrl).origin
+
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    void openExternalUrl(url, rendererOrigin)
+    return { action: 'deny' }
+  })
+
+  window.webContents.on('will-navigate', (event, url) => {
+    if (isInternalUrl(url, rendererOrigin)) {
+      return
+    }
+
+    event.preventDefault()
+    void openExternalUrl(url, rendererOrigin)
+  })
+}
+
+function isInternalUrl(url: string, rendererOrigin: string) {
+  try {
+    return new URL(url).origin === rendererOrigin
+  } catch {
+    return false
+  }
+}
+
+async function openExternalUrl(url: string, rendererOrigin: string) {
+  if (isInternalUrl(url, rendererOrigin)) {
+    return
+  }
+
+  if (!isExternalLinkProtocol(url)) {
+    return
+  }
+
+  await shell.openExternal(url)
+}
+
+function isExternalLinkProtocol(url: string) {
+  try {
+    const protocol = new URL(url).protocol
+    return protocol === 'http:' || protocol === 'https:' || protocol === 'mailto:'
+  } catch {
+    return false
   }
 }
 
