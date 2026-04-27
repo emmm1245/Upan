@@ -1,6 +1,6 @@
 // 这个文件用于封装英语模块的前端接口请求。
 import { apiClient } from './client'
-import { getSseErrorMessage, readSseEvents } from './sse'
+import { openJsonSseStream, readSseEvents } from './sse'
 
 export type DictionaryWord = {
   word: string
@@ -141,18 +141,7 @@ export async function generateEnglishReviewExampleStream(
     signal?: AbortSignal
   } = {},
 ) {
-  const response = await fetch(`${apiClient.defaults.baseURL}/english/review/example/stream`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(input),
-    signal: options.signal,
-  })
-
-  if (!response.ok) {
-    throw new Error(await getSseErrorMessage(response, '生成例句失败。'))
-  }
+  const response = await openJsonSseStream('/english/review/example/stream', input, '生成例句失败。', options.signal)
 
   let finalText = ''
 
@@ -202,18 +191,7 @@ export async function streamDictionaryWordByAi(
     signal?: AbortSignal
   } = {},
 ) {
-  const response = await fetch(`${apiClient.defaults.baseURL}/english/dictionary/stream`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(input),
-    signal: options.signal,
-  })
-
-  if (!response.ok) {
-    throw new Error(await getSseErrorMessage(response, 'AI 查词失败。'))
-  }
+  const response = await openJsonSseStream('/english/dictionary/stream', input, 'AI 查词失败。', options.signal)
 
   let finalResult: DictionaryLookupResult | null = null
 

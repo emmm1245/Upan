@@ -1,6 +1,6 @@
 // 这个文件用于封装英语文章生成和收藏相关接口请求。
 import { apiClient } from './client'
-import { getSseErrorMessage, readSseEvents } from './sse'
+import { openJsonSseStream, readSseEvents } from './sse'
 
 export type EnglishArticleLength = 'short' | 'medium' | 'long'
 
@@ -65,18 +65,7 @@ export async function generateEnglishArticleStream(
     signal?: AbortSignal
   } = {},
 ) {
-  const response = await fetch(`${apiClient.defaults.baseURL}/english/articles/generate/stream`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(input),
-    signal: options.signal,
-  })
-
-  if (!response.ok) {
-    throw new Error(await getSseErrorMessage(response, '生成文章失败。'))
-  }
+  const response = await openJsonSseStream('/english/articles/generate/stream', input, '生成文章失败。', options.signal)
 
   let finalArticle: GeneratedEnglishArticle | null = null
 

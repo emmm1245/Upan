@@ -12,12 +12,13 @@ import SettingsAiApiBindingsView from './SettingsApiBindingsView.vue'
 import SettingsAiFeaturesView from './SettingsAiFeaturesView.vue'
 import SettingsAiMcpView from './SettingsMcpView.vue'
 import SettingsAiTemplatesView from './SettingsAiTemplatesView.vue'
+import SettingsGlobalView from './SettingsGlobalView.vue'
 
 const route = useRoute()
-const aiModule = studyModules.find((module) => module.key === 'settings')!
+const settingModule = studyModules.find((module) => module.key === 'setting')!
 
 const currentView = computed(() => {
-  const tabKey = typeof route.query.tab === 'string' ? route.query.tab : aiModule.tabs[0]?.key
+  const tabKey = typeof route.query.tab === 'string' ? route.query.tab : settingModule.tabs[0]?.key
 
   if (tabKey === 'features') {
     return SettingsAiFeaturesView
@@ -29,6 +30,10 @@ const currentView = computed(() => {
 
   if (tabKey === 'mcp') {
     return SettingsAiMcpView
+  }
+
+  if (tabKey === 'global') {
+    return SettingsGlobalView
   }
 
   return SettingsAiTemplatesView

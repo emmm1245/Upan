@@ -6,7 +6,7 @@ import { createRendererStateStore } from './renderer-state'
 
 app.setName('Upan')
 if (process.platform === 'win32') {
-  app.setAppUserModelId(app.isPackaged ? 'com.upan.app' : process.execPath)
+  app.setAppUserModelId('com.upan.app')
 }
 app.setAppLogsPath()
 process.env.NODE_ENV = app.isPackaged ? 'production' : 'development'
@@ -29,12 +29,14 @@ type LocalServerHandle = {
 
 async function createMainWindow() {
   const preloadPath = path.join(__dirname, 'preload.js')
+  const iconPath = resolveAppIconPath()
 
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 960,
     minWidth: 1100,
     minHeight: 760,
+    icon: iconPath,
     show: false,
     webPreferences: {
       preload: preloadPath,
@@ -158,6 +160,14 @@ function loadServerModule(workspaceRoot: string) {
       logger?: boolean
     }) => Promise<LocalServerHandle>
   }
+}
+
+function resolveAppIconPath() {
+  if (app.isPackaged) {
+    return path.join(process.resourcesPath, 'icon.png')
+  }
+
+  return path.resolve(__dirname, '..', 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png')
 }
 
 function registerExternalLinkHandling(window: BrowserWindow, rendererUrl: string) {

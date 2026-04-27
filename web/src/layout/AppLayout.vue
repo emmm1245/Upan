@@ -16,7 +16,7 @@
     </aside>
 
     <div class="main-layout">
-      <header class="app-header">
+      <header class="app-header" :class="{ 'app-header-no-tabs': currentTabs.length === 0 }">
         <div class="header-top">
           <div class="header-meta">
             <n-text class="header-title">{{ currentModule?.label ?? 'Upan' }}</n-text>
@@ -40,6 +40,7 @@
         </div>
 
         <n-tabs
+          v-if="currentTabs.length > 0"
           type="line"
           animated
           :value="currentTabKey"
@@ -88,6 +89,7 @@ import {
   type StudyModule,
 } from '../app/config/modules'
 import { usePomodoroStore } from '../app/store/pomodoro'
+import { useGlobalSettingsStore } from '../app/store/global-settings'
 import { useUiStore } from '../app/store/ui'
 import AppDayNightThemeSwitchLocal from '../components/AppDayNightThemeSwitchLocal.vue'
 
@@ -95,6 +97,7 @@ const route = useRoute()
 const router = useRouter()
 const uiStore = useUiStore()
 const pomodoroStore = usePomodoroStore()
+const globalSettingsStore = useGlobalSettingsStore()
 const message = useMessage()
 
 const routeTabKey = computed(() => (typeof route.query.tab === 'string' ? route.query.tab : null))
@@ -119,7 +122,7 @@ const currentTabKey = computed(() => {
   return matchedTab?.key ?? getDefaultTabKey(currentModule.value)
 })
 
-const menuOptions = computed<MenuOption[]>(() => studyModules.map((module) => ({
+const menuOptions = computed<MenuOption[]>(() => globalSettingsStore.visibleModules.map((module) => ({
   key: module.key,
   label: getModuleMenuLabel(module),
 })))
@@ -252,6 +255,10 @@ function formatMenuDuration(milliseconds: number) {
   border-bottom: 1px solid var(--upan-panel-border);
   background: color-mix(in srgb, var(--upan-page-bg) 92%, transparent);
   backdrop-filter: blur(8px);
+}
+
+.app-header-no-tabs {
+  padding-bottom: 14px;
 }
 
 .header-top {

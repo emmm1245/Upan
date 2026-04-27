@@ -1,7 +1,31 @@
 // 这个文件用于统一处理前端业务接口的底层 SSE 读流和事件解析，不承载聊天协议或 @ai-sdk/vue 语义。
+import { apiClient } from './client'
+
 export type ParsedSseEvent = {
   name: string
   data: unknown
+}
+
+export async function openJsonSseStream(
+  path: string,
+  input: unknown,
+  fallbackMessage: string,
+  signal?: AbortSignal,
+) {
+  const response = await fetch(`${apiClient.defaults.baseURL}${path}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(input),
+    signal,
+  })
+
+  if (!response.ok) {
+    throw new Error(await getSseErrorMessage(response, fallbackMessage))
+  }
+
+  return response
 }
 
 export async function getSseErrorMessage(response: Response, fallbackMessage: string) {

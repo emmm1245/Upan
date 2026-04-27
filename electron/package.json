@@ -27,6 +27,7 @@
     "appId": "com.upan.app",
     "productName": "Upan",
     "directories": {
+      "buildResources": "build",
       "output": "release"
     },
     "files": [
@@ -34,8 +35,14 @@
       "app-bundle/**/*",
       "package.json"
     ],
-    "extraResources": [],
+    "extraResources": [
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      }
+    ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         "zip"
       ]

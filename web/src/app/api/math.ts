@@ -3,7 +3,7 @@ import type { UIMessage } from 'ai'
 
 import { getServerOrigin } from '../config/runtime'
 import { apiClient } from './client'
-import { getSseErrorMessage, readSseEvents } from './sse'
+import { openJsonSseStream, readSseEvents } from './sse'
 
 export type MathTagRecord = {
   id: string
@@ -317,18 +317,7 @@ export async function generateMathProblemByAiStream(
     signal?: AbortSignal
   } = {},
 ) {
-  const response = await fetch(`${apiClient.defaults.baseURL}/math/practice/ai-generate/stream`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(input),
-    signal: options.signal,
-  })
-
-  if (!response.ok) {
-    throw new Error(await getSseErrorMessage(response, 'AI 出题失败。'))
-  }
+  const response = await openJsonSseStream('/math/practice/ai-generate/stream', input, 'AI 出题失败。', options.signal)
 
   let finalItem: MathAiPracticeRecord | null = null
 
@@ -390,18 +379,7 @@ export async function generateMathPointSensitivityStream(
     signal?: AbortSignal
   } = {},
 ) {
-  const response = await fetch(`${apiClient.defaults.baseURL}/math/sensitivity/generate/stream`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(input),
-    signal: options.signal,
-  })
-
-  if (!response.ok) {
-    throw new Error(await getSseErrorMessage(response, '知识点敏感度测试生成失败。'))
-  }
+  const response = await openJsonSseStream('/math/sensitivity/generate/stream', input, '知识点敏感度测试生成失败。', options.signal)
 
   let finalSummary: MathPointSensitivitySummary | null = null
 

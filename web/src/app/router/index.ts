@@ -10,6 +10,7 @@ import PomodoroView from '../../views/pomodoro/PomodoroView.vue'
 import PoliticsView from '../../views/politics/PoliticsView.vue'
 import UAgentWorkbenchView from '../../views/uagent/UAgentWorkbenchView.vue'
 import SettingsView from '../../views/setting/SettingsView.vue'
+import AboutView from '../../views/about/AboutView.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -38,6 +39,7 @@ const router = createRouter({
     { path: '/cs408', component: Cs408View },
     { path: '/uagent', component: UAgentWorkbenchView },
     { path: '/settings', component: SettingsView },
+    { path: '/about', component: AboutView },
   ],
 })
 

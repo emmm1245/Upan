@@ -95,7 +95,14 @@ export const studyModules: StudyModule[] = [
       { key: 'features', label: 'AI功能绑定', description: '为项目里的 AI 功能选择模板和具体模型。' },
       { key: 'mcp', label: 'MCP配置', description: '管理 UAgent 默认挂载的 MCP 服务配置。' },
       { key: 'api-bindings', label: '其他API绑定', description: '集中管理第三方 API 密钥。' },
+      { key: 'global', label: '全局设置', description: '调整应用级显示偏好。' },
     ],
+  },
+  {
+    key: 'about',
+    label: '关于',
+    path: '/about',
+    tabs: [],
   },
 ]
 
