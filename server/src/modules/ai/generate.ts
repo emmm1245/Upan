@@ -5,12 +5,14 @@ import { z } from 'zod'
 
 import { createAiChatModel, resolveAiFeatureConfig, resolveTemplateModelCapability } from './provider'
 import type { AiProviderType } from './provider-presets'
+import type { AiReasoningPreferenceInput } from './reasoning-controls'
 import type { AiTemplateModelInput } from './validation'
 
 type AiPromptOptions = {
   system?: string
   prompt: string
   maxOutputTokens?: number
+  reasoningPreference?: AiReasoningPreferenceInput | null
 }
 
 type AiConversationOptions = {
@@ -77,7 +79,9 @@ export async function generateAiText(featureKey: string, options: AiPromptOption
 
   try {
     const result = await generateText({
-      model: createAiChatModel(template, binding.model),
+      model: createAiChatModel(template, binding.model, {
+        ...(options.reasoningPreference === undefined ? {} : { reasoningPreference: options.reasoningPreference }),
+      }),
       prompt: options.prompt,
       temperature: binding.temperature,
       timeout: binding.timeoutMs,
@@ -125,7 +129,9 @@ export function streamAiText(featureKey: string, options: AiPromptOptions): AiTe
   }
 
   const result = streamText({
-    model: createAiChatModel(template, binding.model),
+    model: createAiChatModel(template, binding.model, {
+      ...(options.reasoningPreference === undefined ? {} : { reasoningPreference: options.reasoningPreference }),
+    }),
     prompt: options.prompt,
     temperature: binding.temperature,
     timeout: {

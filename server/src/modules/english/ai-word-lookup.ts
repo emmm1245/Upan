@@ -10,6 +10,10 @@ const ENGLISH_WORD_LOOKUP_SYSTEM_PROMPT = [
   '严格按固定协议返回，不要解释，禁用md语法。',
 ].join(' ')
 const ENGLISH_WORD_LOOKUP_MAX_OUTPUT_TOKENS = 100
+const ENGLISH_WORD_LOOKUP_REASONING_PREFERENCE = {
+  enabled: false,
+  effort: 'minimal',
+} as const
 
 export const INVALID_WORD_MESSAGE = '不是有效英文单词或常见固定短语。'
 
@@ -36,6 +40,7 @@ export async function lookupEnglishWordByAi(word: string): Promise<EnglishWordLo
     system: ENGLISH_WORD_LOOKUP_SYSTEM_PROMPT,
     prompt: buildEnglishWordLookupPrompt(word),
     maxOutputTokens: ENGLISH_WORD_LOOKUP_MAX_OUTPUT_TOKENS,
+    reasoningPreference: ENGLISH_WORD_LOOKUP_REASONING_PREFERENCE,
   })
 
   return parseEnglishWordLookupText(word, result.text)
@@ -84,6 +89,7 @@ export async function streamEnglishWordLookupByAi(
     system: ENGLISH_WORD_LOOKUP_SYSTEM_PROMPT,
     prompt: buildEnglishWordLookupPrompt(word),
     maxOutputTokens: ENGLISH_WORD_LOOKUP_MAX_OUTPUT_TOKENS,
+    reasoningPreference: ENGLISH_WORD_LOOKUP_REASONING_PREFERENCE,
   })
 
   let buffer = ''

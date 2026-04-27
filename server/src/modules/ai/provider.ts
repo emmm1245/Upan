@@ -148,6 +148,28 @@ function buildProviderOptions(
     }
   }
 
+  if (template.providerType === 'modelscope' && reasoningPreference.effort) {
+    return {
+      [resolveAiProviderKey(template)]: {
+        enable_thinking: reasoningPreference.effort !== 'minimal',
+      },
+    }
+  }
+
+  if (template.providerType === 'openai-compatible' && reasoningPreference.effort) {
+    const thinkingEnabled = reasoningPreference.effort !== 'minimal'
+
+    return {
+      [resolveAiProviderKey(template)]: {
+        reasoningEffort: thinkingEnabled ? reasoningPreference.effort : 'low',
+        enable_thinking: thinkingEnabled,
+        thinking: {
+          type: thinkingEnabled ? 'enabled' : 'disabled',
+        },
+      },
+    }
+  }
+
   return undefined
 }
 
