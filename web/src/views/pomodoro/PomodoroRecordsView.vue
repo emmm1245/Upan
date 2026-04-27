@@ -18,6 +18,10 @@
           <strong>{{ pomodoroStore.records.streakCount }}</strong>
         </div>
         <div class="summary-item summary-item--wide">
+          <span>累计专注</span>
+          <strong>{{ pomodoroStore.records.totalFocusMinutes }} 分钟</strong>
+        </div>
+        <div class="summary-item summary-item--wide">
           <span>最近一次专注</span>
           <strong>{{ lastCompletedText }}</strong>
         </div>
@@ -27,7 +31,6 @@
     <section class="record-panel">
       <div class="section-heading">
         <h3>当前节奏</h3>
-        <span>设置会自动保存在本机</span>
       </div>
 
       <div class="rhythm-list">

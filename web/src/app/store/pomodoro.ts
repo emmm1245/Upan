@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 
-import { readStorageValue, writeStorageValue } from '../utils/storage'
+import { readStorageValue, removeStorageValue, writeStorageValue } from '../utils/storage'
 
 type PomodoroPhase = 'focus' | 'rest'
 type PomodoroStatus = 'idle' | 'running' | 'paused'
@@ -13,13 +13,24 @@ type PomodoroSettings = {
   cycles: number
   soundEnabled: boolean
   notificationEnabled: boolean
+  autoStartNextPhase: boolean
 }
 
 type PomodoroRecords = {
   date: string
   completedFocusCount: number
   streakCount: number
+  totalFocusMinutes: number
   lastCompletedAt: string
+}
+
+type PomodoroSession = {
+  status: PomodoroStatus
+  phase: PomodoroPhase
+  currentCycle: number
+  phaseStartedAt: number
+  pausedAt: number
+  pausedDuration: number
 }
 
 export type PomodoroAlert = {
@@ -29,6 +40,7 @@ export type PomodoroAlert = {
 
 const SETTINGS_STORAGE_KEY = 'upan:pomodoro-settings'
 const RECORDS_STORAGE_KEY = 'upan:pomodoro-records'
+const SESSION_STORAGE_KEY = 'upan:pomodoro-session'
 
 const defaultSettings: PomodoroSettings = {
   focusMinutes: 25,
@@ -36,17 +48,19 @@ const defaultSettings: PomodoroSettings = {
   cycles: 4,
   soundEnabled: true,
   notificationEnabled: true,
+  autoStartNextPhase: true,
 }
 
 export const usePomodoroStore = defineStore('pomodoro', () => {
+  const savedSession = readSession()
   const settings = ref<PomodoroSettings>(readSettings())
   const records = ref<PomodoroRecords>(normalizeRecords(readRecords()))
-  const status = ref<PomodoroStatus>('idle')
-  const phase = ref<PomodoroPhase>('focus')
-  const currentCycle = ref(1)
-  const phaseStartedAt = ref(0)
-  const pausedAt = ref(0)
-  const pausedDuration = ref(0)
+  const status = ref<PomodoroStatus>(savedSession.status)
+  const phase = ref<PomodoroPhase>(savedSession.phase)
+  const currentCycle = ref(savedSession.currentCycle)
+  const phaseStartedAt = ref(savedSession.phaseStartedAt)
+  const pausedAt = ref(savedSession.pausedAt)
+  const pausedDuration = ref(savedSession.pausedDuration)
   const now = ref(Date.now())
 
   const phaseDurationMs = computed(() => getPhaseDurationMs(phase.value, settings.value))
@@ -95,14 +109,7 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
   }
 
   function start() {
-    const timestamp = Date.now()
-    status.value = 'running'
-    phase.value = 'focus'
-    currentCycle.value = 1
-    phaseStartedAt.value = timestamp
-    pausedAt.value = 0
-    pausedDuration.value = 0
-    now.value = timestamp
+    enterPhase('focus', 1)
   }
 
   function pause() {
@@ -113,6 +120,7 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
     pausedAt.value = Date.now()
     now.value = pausedAt.value
     status.value = 'paused'
+    persistSession()
   }
 
   function resume() {
@@ -125,6 +133,7 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
     pausedAt.value = 0
     now.value = timestamp
     status.value = 'running'
+    persistSession()
   }
 
   function reset() {
@@ -132,7 +141,13 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
   }
 
   function refresh() {
-    records.value = normalizeRecords(records.value)
+    const normalizedRecords = normalizeRecords(records.value)
+
+    if (normalizedRecords.date !== records.value.date) {
+      writeRecords(normalizedRecords)
+    }
+
+    records.value = normalizedRecords
     now.value = Date.now()
   }
 
@@ -150,9 +165,7 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
       return completeFocusPhase()
     }
 
-    phase.value = 'focus'
-    currentCycle.value += 1
-    resetPhaseClock()
+    enterNextPhase('focus', currentCycle.value + 1)
     return {
       title: '休息结束',
       body: '回到下一轮专注。',
@@ -170,14 +183,11 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
         return
       }
 
-      phase.value = 'rest'
-      resetPhaseClock()
+      enterPhase('rest', currentCycle.value)
       return
     }
 
-    phase.value = 'focus'
-    currentCycle.value += 1
-    resetPhaseClock()
+    enterPhase('focus', currentCycle.value + 1)
   }
 
   function completeFocusPhase(): PomodoroAlert {
@@ -186,6 +196,7 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
       ...records.value,
       completedFocusCount: records.value.completedFocusCount + 1,
       streakCount: records.value.streakCount + 1,
+      totalFocusMinutes: records.value.totalFocusMinutes + settings.value.focusMinutes,
       lastCompletedAt: timestamp,
     })
     writeRecords(records.value)
@@ -199,21 +210,44 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
       return alert
     }
 
-    phase.value = 'rest'
-    resetPhaseClock()
+    enterNextPhase('rest', currentCycle.value)
     return {
       title: '专注结束',
       body: '离开屏幕，活动一下眼睛。',
     }
   }
 
-  function resetPhaseClock() {
+  function enterNextPhase(nextPhase: PomodoroPhase, nextCycle: number) {
+    if (settings.value.autoStartNextPhase) {
+      enterPhase(nextPhase, nextCycle)
+      return
+    }
+
+    enterPausedPhase(nextPhase, nextCycle)
+  }
+
+  function enterPhase(nextPhase: PomodoroPhase, nextCycle: number) {
     const timestamp = Date.now()
-    status.value = 'running'
     phaseStartedAt.value = timestamp
     pausedAt.value = 0
     pausedDuration.value = 0
     now.value = timestamp
+    phase.value = nextPhase
+    currentCycle.value = nextCycle
+    status.value = 'running'
+    persistSession()
+  }
+
+  function enterPausedPhase(nextPhase: PomodoroPhase, nextCycle: number) {
+    const timestamp = Date.now()
+    phaseStartedAt.value = timestamp
+    pausedAt.value = timestamp
+    pausedDuration.value = 0
+    now.value = timestamp
+    phase.value = nextPhase
+    currentCycle.value = nextCycle
+    status.value = 'paused'
+    persistSession()
   }
 
   function resetSessionState() {
@@ -224,6 +258,23 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
     pausedAt.value = 0
     pausedDuration.value = 0
     now.value = Date.now()
+    removeStorageValue(SESSION_STORAGE_KEY)
+  }
+
+  function persistSession() {
+    if (status.value === 'idle') {
+      removeStorageValue(SESSION_STORAGE_KEY)
+      return
+    }
+
+    writeStorageValue(SESSION_STORAGE_KEY, JSON.stringify({
+      status: status.value,
+      phase: phase.value,
+      currentCycle: currentCycle.value,
+      phaseStartedAt: phaseStartedAt.value,
+      pausedAt: pausedAt.value,
+      pausedDuration: pausedDuration.value,
+    }))
   }
 
   return {
@@ -282,6 +333,9 @@ function readSettings(): PomodoroSettings {
       notificationEnabled: typeof parsed.notificationEnabled === 'boolean'
         ? parsed.notificationEnabled
         : defaultSettings.notificationEnabled,
+      autoStartNextPhase: typeof parsed.autoStartNextPhase === 'boolean'
+        ? parsed.autoStartNextPhase
+        : defaultSettings.autoStartNextPhase,
     }
   } catch {
     return { ...defaultSettings }
@@ -301,6 +355,7 @@ function readRecords(): PomodoroRecords {
       date: typeof parsed.date === 'string' ? parsed.date : getTodayKey(),
       completedFocusCount: typeof parsed.completedFocusCount === 'number' ? parsed.completedFocusCount : 0,
       streakCount: typeof parsed.streakCount === 'number' ? parsed.streakCount : 0,
+      totalFocusMinutes: typeof parsed.totalFocusMinutes === 'number' ? parsed.totalFocusMinutes : 0,
       lastCompletedAt: typeof parsed.lastCompletedAt === 'string' ? parsed.lastCompletedAt : '',
     }
   } catch {
@@ -321,6 +376,7 @@ function normalizeRecords(records: PomodoroRecords) {
     date: getTodayKey(),
     completedFocusCount: 0,
     streakCount: 0,
+    totalFocusMinutes: 0,
     lastCompletedAt: records.lastCompletedAt,
   }
 }
@@ -330,7 +386,47 @@ function createEmptyRecords(): PomodoroRecords {
     date: getTodayKey(),
     completedFocusCount: 0,
     streakCount: 0,
+    totalFocusMinutes: 0,
     lastCompletedAt: '',
+  }
+}
+
+function readSession(): PomodoroSession {
+  try {
+    const rawValue = readStorageValue(SESSION_STORAGE_KEY)
+    const parsed = rawValue ? JSON.parse(rawValue) as Partial<PomodoroSession> : {}
+    const status = parsed.status === 'running' || parsed.status === 'paused' ? parsed.status : 'idle'
+    const phase = parsed.phase === 'rest' ? 'rest' : 'focus'
+
+    if (status === 'idle' || typeof parsed.phaseStartedAt !== 'number' || parsed.phaseStartedAt <= 0) {
+      return createIdleSession()
+    }
+
+    if (status === 'paused' && (typeof parsed.pausedAt !== 'number' || parsed.pausedAt <= 0)) {
+      return createIdleSession()
+    }
+
+    return {
+      status,
+      phase,
+      currentCycle: clampCycle(parsed.currentCycle ?? 1),
+      phaseStartedAt: typeof parsed.phaseStartedAt === 'number' ? parsed.phaseStartedAt : 0,
+      pausedAt: typeof parsed.pausedAt === 'number' ? parsed.pausedAt : 0,
+      pausedDuration: typeof parsed.pausedDuration === 'number' ? parsed.pausedDuration : 0,
+    }
+  } catch {
+    return createIdleSession()
+  }
+}
+
+function createIdleSession(): PomodoroSession {
+  return {
+    status: 'idle',
+    phase: 'focus',
+    currentCycle: 1,
+    phaseStartedAt: 0,
+    pausedAt: 0,
+    pausedDuration: 0,
   }
 }
 

@@ -3,8 +3,6 @@ type AudioContextConstructor = typeof AudioContext
 
 let audioContext: AudioContext | null = null
 
-export type PomodoroSoundType = 'soft' | 'clear' | 'gentle'
-
 export async function unlockPomodoroSound() {
   const context = getAudioContext()
 
@@ -19,7 +17,7 @@ export async function unlockPomodoroSound() {
   return context.state === 'running'
 }
 
-export async function playPomodoroSound(type: PomodoroSoundType = 'clear') {
+export async function playPomodoroSound() {
   const context = getAudioContext()
 
   if (!context) {
@@ -30,16 +28,10 @@ export async function playPomodoroSound(type: PomodoroSoundType = 'clear') {
     await context.resume()
   }
 
-  if (type === 'soft') {
-    playTone(context, { frequency: 587, startAt: 0.02, duration: 0.85, wave: 'sine', volume: 0.09 })
-  } else if (type === 'gentle') {
-    playTone(context, { frequency: 523, startAt: 0.02, duration: 0.55, wave: 'triangle', volume: 0.08 })
-    playTone(context, { frequency: 659, startAt: 0.68, duration: 0.7, wave: 'triangle', volume: 0.08 })
-  } else {
-    playTone(context, { frequency: 523, startAt: 0.02, duration: 0.42, wave: 'triangle', volume: 0.1 })
-    playTone(context, { frequency: 659, startAt: 0.5, duration: 0.42, wave: 'triangle', volume: 0.09 })
-    playTone(context, { frequency: 784, startAt: 0.98, duration: 0.78, wave: 'triangle', volume: 0.08 })
-  }
+  playTone(context, { frequency: 523, startAt: 0.02, duration: 0.4, wave: 'triangle', volume: 0.5 })
+  playTone(context, { frequency: 659, startAt: 0.48, duration: 0.4, wave: 'triangle', volume: 0.48 })
+  playTone(context, { frequency: 784, startAt: 0.94, duration: 0.4, wave: 'triangle', volume: 0.48 })
+  playTone(context, { frequency: 880, startAt: 1.4, duration: 0.72, wave: 'triangle', volume: 0.45 })
 
   return true
 }

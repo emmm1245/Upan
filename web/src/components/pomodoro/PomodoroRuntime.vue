@@ -4,7 +4,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, watch } from 'vue'
+import { onBeforeUnmount, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 
 import { getDesktopBridge } from '../../app/config/desktop'
@@ -14,56 +14,37 @@ import { playPomodoroSound } from '../../app/utils/pomodoro-sound'
 const pomodoroStore = usePomodoroStore()
 const message = useMessage()
 let timerId: number | undefined
-let phaseTimeoutId: number | undefined
+let completingPhase = false
 
 onMounted(() => {
-  pomodoroStore.refresh()
+  tick()
   timerId = window.setInterval(() => {
-    pomodoroStore.refresh()
+    tick()
   }, 1000)
-  schedulePhaseEnd()
 })
 
 onBeforeUnmount(() => {
   if (timerId) {
     window.clearInterval(timerId)
   }
-  clearPhaseTimeout()
 })
 
-watch(
-  () => [
-    pomodoroStore.status,
-    pomodoroStore.phase,
-    pomodoroStore.currentCycle,
-  ] as const,
-  () => {
-    schedulePhaseEnd()
-  },
-  { flush: 'sync' },
-)
+function tick() {
+  pomodoroStore.refresh()
 
-function schedulePhaseEnd() {
-  clearPhaseTimeout()
+  if (pomodoroStore.status === 'running' && pomodoroStore.remainingMs <= 0 && !completingPhase) {
+    completingPhase = true
+    let alert: PomodoroAlert | null = null
 
-  if (pomodoroStore.status !== 'running') {
-    return
-  }
-
-  const delay = Math.max(0, pomodoroStore.remainingMs)
-  phaseTimeoutId = window.setTimeout(() => {
-    const alert = pomodoroStore.completeCurrentPhase()
+    try {
+      alert = pomodoroStore.completeCurrentPhase()
+    } finally {
+      completingPhase = false
+    }
 
     if (alert) {
       void handleAlert(alert)
     }
-  }, delay)
-}
-
-function clearPhaseTimeout() {
-  if (phaseTimeoutId !== undefined) {
-    window.clearTimeout(phaseTimeoutId)
-    phaseTimeoutId = undefined
   }
 }
 

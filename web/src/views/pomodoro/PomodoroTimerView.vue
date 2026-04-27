@@ -120,6 +120,13 @@
             @update:value="handleNotificationToggle"
           />
         </label>
+        <label class="switch-row">
+          <span class="switch-label">自动进入下一阶段</span>
+          <n-switch
+            :value="pomodoroStore.settings.autoStartNextPhase"
+            @update:value="(value) => pomodoroStore.updateSettings({ autoStartNextPhase: value })"
+          />
+        </label>
       </section>
 
       <section class="panel-block">
@@ -136,6 +143,10 @@
           <div class="metric-item">
             <span>连续轮数</span>
             <strong>{{ pomodoroStore.records.streakCount }}</strong>
+          </div>
+          <div class="metric-item metric-item--wide">
+            <span>累计专注</span>
+            <strong>{{ pomodoroStore.records.totalFocusMinutes }} 分钟</strong>
           </div>
         </div>
       </section>
@@ -427,5 +438,9 @@ function formatDuration(milliseconds: number) {
 .metric-item strong {
   font-size: 24px;
   line-height: 1;
+}
+
+.metric-item--wide {
+  grid-column: 1 / -1;
 }
 </style>

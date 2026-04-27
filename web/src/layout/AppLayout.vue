@@ -85,13 +85,16 @@ import {
   findTabByKey,
   getDefaultTabKey,
   studyModules,
+  type StudyModule,
 } from '../app/config/modules'
+import { usePomodoroStore } from '../app/store/pomodoro'
 import { useUiStore } from '../app/store/ui'
 import AppDayNightThemeSwitchLocal from '../components/AppDayNightThemeSwitchLocal.vue'
 
 const route = useRoute()
 const router = useRouter()
 const uiStore = useUiStore()
+const pomodoroStore = usePomodoroStore()
 const message = useMessage()
 
 const routeTabKey = computed(() => (typeof route.query.tab === 'string' ? route.query.tab : null))
@@ -116,10 +119,10 @@ const currentTabKey = computed(() => {
   return matchedTab?.key ?? getDefaultTabKey(currentModule.value)
 })
 
-const menuOptions: MenuOption[] = studyModules.map((module) => ({
+const menuOptions = computed<MenuOption[]>(() => studyModules.map((module) => ({
   key: module.key,
-  label: module.label,
-}))
+  label: getModuleMenuLabel(module),
+})))
 
 function handleModuleChange(moduleKey: string) {
   const targetModule = studyModules.find((module) => module.key === moduleKey)
@@ -171,6 +174,30 @@ async function handleOpenLogsDirectory() {
   } finally {
     uiStore.setPendingDesktopAction('')
   }
+}
+
+function getModuleMenuLabel(module: StudyModule) {
+  if (module.key !== 'pomodoro' || pomodoroStore.status === 'idle') {
+    return module.label
+  }
+
+  return `${module.label} · ${pomodoroMenuStatus.value}`
+}
+
+const pomodoroMenuStatus = computed(() => {
+  if (pomodoroStore.status === 'paused') {
+    return '暂停'
+  }
+
+  return formatMenuDuration(pomodoroStore.remainingMs)
+})
+
+function formatMenuDuration(milliseconds: number) {
+  const totalSeconds = Math.max(0, Math.ceil(milliseconds / 1000))
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
 }
 </script>
 
