@@ -54,6 +54,12 @@
   --upan-ai-send-bg-hover: #f4efe7;
   --upan-ai-send-color: #6c6c6c;
   --upan-ai-send-color-hover: #1f1f1f;
+  --upan-ai-tool-text: #5d5a52;
+  --upan-ai-tool-text-active: #23211b;
+  --upan-ai-tool-border: rgba(35, 33, 27, 0.12);
+  --upan-ai-tool-border-active: rgba(35, 33, 27, 0.16);
+  --upan-ai-tool-bg: rgba(35, 33, 27, 0.04);
+  --upan-ai-tool-bg-active: rgba(35, 33, 27, 0.07);
   --upan-selection-bg: #111111;
   --upan-selection-text: #ffffff;
   color: #111111;
@@ -158,6 +164,12 @@ html[data-theme='dark'] {
   --upan-ai-send-bg-hover: #303030;
   --upan-ai-send-color: #bbb5a9;
   --upan-ai-send-color-hover: #f3efe6;
+  --upan-ai-tool-text: #c8c1b6;
+  --upan-ai-tool-text-active: #f3efe6;
+  --upan-ai-tool-border: rgba(243, 239, 230, 0.14);
+  --upan-ai-tool-border-active: rgba(243, 239, 230, 0.2);
+  --upan-ai-tool-bg: rgba(243, 239, 230, 0.05);
+  --upan-ai-tool-bg-active: rgba(243, 239, 230, 0.08);
   --upan-selection-bg: #ffffff;
   --upan-selection-text: #111111;
   color: #f3efe6;

@@ -35,6 +35,7 @@ import { AiChat, AiModelSelector, AiSessionMenu, type AISessionOption } from '..
 - `upload-file`
 - `draft-storage-key`
 - `disabled` / `disabled-reason`
+- `auto-collapse-intermediate-parts`
 - `persisted`
 
 ## 公开边界

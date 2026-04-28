@@ -26,6 +26,7 @@
             :streaming="isStreamingAssistantMessage(message)"
             :assistant-empty-text="assistantEmptyText"
             :tool-display-names="toolDisplayNames"
+            :auto-collapse-intermediate-parts="autoCollapseIntermediateParts"
           />
         </AiMessageShell>
       </AiThread>
@@ -117,6 +118,7 @@ const props = withDefaults(defineProps<{
   userTitle?: string
   assistantEmptyText?: string
   toolDisplayNames?: Record<string, string>
+  autoCollapseIntermediateParts?: boolean
   acceptedFileTypes?: string
   attachmentTriggerTooltip?: string
 }>(), {
@@ -133,6 +135,7 @@ const props = withDefaults(defineProps<{
   userTitle: '',
   assistantEmptyText: '正在组织回答~',
   toolDisplayNames: () => ({}),
+  autoCollapseIntermediateParts: false,
   acceptedFileTypes: 'image/*',
   attachmentTriggerTooltip: '添加图片',
 })

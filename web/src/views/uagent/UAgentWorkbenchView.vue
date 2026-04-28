@@ -105,6 +105,7 @@
                 assistant-empty-text="UAgent正在工作~"
                 assistant-title=""
                 user-title=""
+                auto-collapse-intermediate-parts
                 accepted-file-types="image/*,.pdf,.txt,.md,.csv,.json"
                 attachment-trigger-tooltip="添加图片或文件"
                 :tool-display-names="toolDisplayNames"

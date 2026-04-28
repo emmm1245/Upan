@@ -2,28 +2,39 @@
 <template>
   <div v-if="message.role === 'assistant'" class="assistant-body">
     <template v-if="message.parts.length > 0">
-      <template v-for="(part, index) in message.parts" :key="`${message.id}-part-${index}`">
-        <div v-if="part.type === 'step-start'" class="assistant-step-start" />
+      <div v-if="shouldShowIntermediateToggle" class="assistant-intermediate">
+        <button
+          type="button"
+          class="assistant-intermediate-toggle"
+          :aria-expanded="isIntermediateExpanded"
+          @click="isIntermediateExpanded = !isIntermediateExpanded"
+        >
+          {{ isIntermediateExpanded ? '收起上 ' : '上 ' }}{{ intermediateVisiblePartCount }} 条消息
+        </button>
+      </div>
+
+      <template v-for="item in visibleAssistantPartItems" :key="`${message.id}-part-${item.index}`">
+        <div v-if="item.part.type === 'step-start'" class="assistant-step-start" />
 
         <AiReasoningPart
-          v-else-if="part.type === 'reasoning' && part.text.trim()"
-          :content="part.text"
-          :part-state="part.state"
+          v-else-if="item.part.type === 'reasoning' && item.part.text.trim()"
+          :content="item.part.text"
+          :part-state="item.part.state"
           :streaming="streaming"
-          :storage-key="`upan.ai.reasoning.${chatId}.${message.id}.${index}`"
+          :storage-key="`upan.ai.reasoning.${chatId}.${message.id}.${item.index}`"
         />
 
-        <div v-else-if="part.type === 'text'" class="assistant-text-block">
+        <div v-else-if="item.part.type === 'text'" class="assistant-text-block">
           <AiTextPart
-            :content="part.text"
-            :streaming="shouldStreamTextPart(index)"
+            :content="item.part.text"
+            :streaming="shouldStreamTextPart(item.index)"
             :empty-text="assistantEmptyText"
           />
         </div>
 
-        <div v-else-if="isRenderableToolPart(part)" class="assistant-tool-block">
-          <p class="assistant-tool-text" :class="{ 'assistant-tool-text-active': shouldHighlightToolPart(index) }">
-            {{ getToolPartSummary(part) }}
+        <div v-else-if="isRenderableToolPart(item.part)" class="assistant-tool-block">
+          <p class="assistant-tool-text" :class="{ 'assistant-tool-text-active': shouldHighlightToolPart(item.index) }">
+            {{ getToolPartSummary(item.part) }}
           </p>
         </div>
       </template>
@@ -89,16 +100,23 @@ import AiReasoningPart from './AiReasoningPart.vue'
 import AiTextPart from './AiTextPart.vue'
 import { readToolStatusSummary } from './tool-display'
 
+type AssistantPartItem = {
+  part: UIMessage['parts'][number]
+  index: number
+}
+
 const props = withDefaults(defineProps<{
   chatId: string
   message: UIMessage
   streaming?: boolean
   assistantEmptyText?: string
   toolDisplayNames?: Record<string, string>
+  autoCollapseIntermediateParts?: boolean
 }>(), {
   streaming: false,
   assistantEmptyText: '正在组织回答~',
   toolDisplayNames: () => ({}),
+  autoCollapseIntermediateParts: false,
 })
 
 const userText = computed(() =>
@@ -111,6 +129,7 @@ const userText = computed(() =>
 const userTextRef = ref<HTMLElement | null>(null)
 const isUserTextExpanded = ref(false)
 const shouldClampUserText = ref(false)
+const isIntermediateExpanded = ref(false)
 let resizeObserver: ResizeObserver | null = null
 
 const userImages = computed(() =>
@@ -121,8 +140,60 @@ const userFiles = computed(() =>
   props.message.parts.filter((part): part is FileUIPart => part.type === 'file' && !part.mediaType.startsWith('image/')),
 )
 
+const assistantPartItems = computed<AssistantPartItem[]>(() =>
+  props.message.parts.map((part, index) => ({ part, index })),
+)
+
+const finalTextPartIndex = computed(() => {
+  for (let index = props.message.parts.length - 1; index >= 0; index -= 1) {
+    const part = props.message.parts[index]
+
+    if (part?.type === 'text' && part.text.trim()) {
+      return index
+    }
+  }
+
+  return -1
+})
+
+const shouldCollapseIntermediateParts = computed(() =>
+  props.autoCollapseIntermediateParts
+  && props.message.role === 'assistant'
+  && !props.streaming
+  && finalTextPartIndex.value > 0
+  && intermediateVisiblePartCount.value > 0,
+)
+
+const visibleAssistantPartItems = computed(() => {
+  if (!shouldCollapseIntermediateParts.value || isIntermediateExpanded.value) {
+    return assistantPartItems.value
+  }
+
+  return assistantPartItems.value.filter((item) => item.index >= finalTextPartIndex.value)
+})
+
+const intermediateVisiblePartCount = computed(() =>
+  assistantPartItems.value
+    .filter((item) => item.index < finalTextPartIndex.value && isVisibleIntermediatePart(item.part))
+    .length,
+)
+
+const shouldShowIntermediateToggle = computed(() => shouldCollapseIntermediateParts.value)
+
 function isRenderableToolPart(part: UIMessage['parts'][number]) {
   return part.type === 'dynamic-tool' || part.type.startsWith('tool-')
+}
+
+function isVisibleIntermediatePart(part: UIMessage['parts'][number]) {
+  if (part.type === 'text') {
+    return Boolean(part.text.trim())
+  }
+
+  if (part.type === 'reasoning') {
+    return Boolean(part.text.trim())
+  }
+
+  return isRenderableToolPart(part)
 }
 
 function getToolPartSummary(part: UIMessage['parts'][number]) {
@@ -246,6 +317,13 @@ watch(userText, () => {
   })
 })
 
+watch(
+  () => `${props.message.id}:${props.streaming}:${props.message.parts.length}:${finalTextPartIndex.value}`,
+  () => {
+    isIntermediateExpanded.value = false
+  },
+)
+
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
 })
@@ -258,6 +336,31 @@ onBeforeUnmount(() => {
 
 .assistant-text-block + .assistant-text-block {
   margin-top: 12px;
+}
+
+.assistant-intermediate {
+  padding: 2px 0 10px;
+}
+
+.assistant-intermediate-toggle {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--upan-ai-tool-border);
+  border-radius: 999px;
+  background: var(--upan-ai-tool-bg);
+  color: var(--upan-ai-tool-text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.assistant-intermediate-toggle:hover {
+  color: var(--upan-ai-tool-text-active);
+  border-color: var(--upan-ai-tool-border-active);
+  background: var(--upan-ai-tool-bg-active);
 }
 
 .assistant-step-start {
@@ -273,19 +376,19 @@ onBeforeUnmount(() => {
   align-items: center;
   margin: 0;
   padding: 4px 10px;
-  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  border: 1px solid var(--upan-ai-tool-border);
   border-radius: 999px;
-  background: color-mix(in srgb, currentColor 4%, transparent);
+  background: var(--upan-ai-tool-bg);
   font-size: 13px;
   line-height: 1.5;
-  color: color-mix(in srgb, currentColor 76%, transparent);
+  color: var(--upan-ai-tool-text);
   letter-spacing: 0.01em;
 }
 
 .assistant-tool-text-active {
-  color: var(--upan-strong-text);
-  border-color: color-mix(in srgb, currentColor 16%, transparent);
-  background: color-mix(in srgb, currentColor 7%, transparent);
+  color: var(--upan-ai-tool-text-active);
+  border-color: var(--upan-ai-tool-border-active);
+  background: var(--upan-ai-tool-bg-active);
 }
 
 .user-text-wrap {
