@@ -9,12 +9,33 @@
   "scripts": {
     "build": "tsc",
     "prepare:bundle": "node ./scripts/prepare-package.mjs",
-    "dist": "pnpm run rebuild:native && pnpm run prepare:bundle && electron-builder --win zip",
+    "dist": "pnpm run rebuild:native && pnpm run prepare:bundle && electron-builder --win",
     "rebuild:native": "node ../node_modules/@electron/rebuild/lib/cli.js -f -w better-sqlite3 -m .",
     "start": "pnpm run rebuild:native && pnpm run prepare:bundle && electron ."
   },
   "dependencies": {
-    "better-sqlite3": "^12.8.0"
+    "@ai-sdk/mcp": "^1.0.36",
+    "@ai-sdk/provider": "^3.0.8",
+    "@ai-sdk/provider-utils": "^4.0.23",
+    "@fastify/merge-json-schemas": "^0.2.1",
+    "@standard-schema/spec": "^1.1.0",
+    "ajv": "^8.18.0",
+    "ajv-formats": "^3.0.1",
+    "better-sqlite3": "^12.8.0",
+    "bindings": "^1.5.0",
+    "dequal": "^2.0.3",
+    "eventsource-parser": "^3.0.6",
+    "fast-deep-equal": "^3.1.3",
+    "fast-json-stringify": "^6.3.0",
+    "fast-uri": "^3.1.0",
+    "file-uri-to-path": "^1.0.0",
+    "json-schema": "^0.4.0",
+    "json-schema-ref-resolver": "^3.0.0",
+    "json-schema-traverse": "^1.0.0",
+    "pkce-challenge": "^5.0.0",
+    "require-from-string": "^2.0.2",
+    "rfdc": "^1.4.1",
+    "zod": "^4.3.6"
   },
   "devDependencies": {
     "@electron/rebuild": "^4.0.3",
@@ -35,6 +56,9 @@
       "app-bundle/**/*",
       "package.json"
     ],
+    "asarUnpack": [
+      "app-bundle/server/node_modules/better-sqlite3/build/Release/*.node"
+    ],
     "extraResources": [
       {
         "from": "build/icon.png",
@@ -44,8 +68,21 @@
     "win": {
       "icon": "build/icon.ico",
       "target": [
+        "nsis",
         "zip"
       ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "include": "build/installer.nsh",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Upan",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
     }
   }
 }

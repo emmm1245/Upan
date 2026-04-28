@@ -15,6 +15,7 @@ const isDevelopment = process.env.NODE_ENV === 'development'
 let mainWindow: BrowserWindow | null = null
 let localServer: LocalServerHandle | null = null
 let rendererStateStore: ReturnType<typeof createRendererStateStore> | null = null
+let startupLogPath: string | null = null
 
 type LocalServerHandle = {
   app: {
@@ -28,8 +29,11 @@ type LocalServerHandle = {
 }
 
 async function createMainWindow() {
+  writeStartupLog('createMainWindow:start')
   const preloadPath = path.join(__dirname, 'preload.js')
   const iconPath = resolveAppIconPath()
+  writeStartupLog(`createMainWindow:preload=${preloadPath}`)
+  writeStartupLog(`createMainWindow:icon=${iconPath}`)
 
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -48,11 +52,27 @@ async function createMainWindow() {
   Menu.setApplicationMenu(null)
 
   mainWindow.once('ready-to-show', () => {
+    writeStartupLog('createMainWindow:ready-to-show')
     mainWindow?.show()
     mainWindow?.maximize()
   })
 
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+    writeStartupLog(`createMainWindow:did-fail-load code=${errorCode} description=${errorDescription} url=${validatedURL}`)
+    mainWindow?.show()
+  })
+
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    writeStartupLog(`createMainWindow:render-process-gone reason=${details.reason} exitCode=${details.exitCode}`)
+  })
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    writeStartupLog('createMainWindow:did-finish-load')
+    mainWindow?.show()
+  })
+
   mainWindow.on('closed', () => {
+    writeStartupLog('createMainWindow:closed')
     mainWindow = null
   })
 
@@ -68,16 +88,26 @@ async function createMainWindow() {
   }
 
   const rendererUrl = await resolveRendererEntryUrl()
+  writeStartupLog(`createMainWindow:loadURL=${rendererUrl}`)
   registerExternalLinkHandling(mainWindow, rendererUrl)
   await mainWindow.loadURL(rendererUrl)
 }
 
 async function bootstrap() {
   await app.whenReady()
+  initializeStartupLog()
+  writeStartupLog(`bootstrap:ready packaged=${app.isPackaged}`)
+  writeStartupLog(`bootstrap:appPath=${app.getAppPath()}`)
+  writeStartupLog(`bootstrap:resourcesPath=${process.resourcesPath}`)
+  writeStartupLog(`bootstrap:userData=${app.getPath('userData')}`)
   rendererStateStore = createRendererStateStore(app.getPath('userData'))
+  writeStartupLog('bootstrap:renderer-state-ready')
   localServer = await startEmbeddedServer()
+  writeStartupLog(`bootstrap:server-started host=${localServer.host} port=${localServer.port}`)
   registerDesktopIpc()
+  writeStartupLog('bootstrap:ipc-registered')
   await createMainWindow()
+  writeStartupLog('bootstrap:window-created')
 
   app.on('activate', async () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -87,21 +117,25 @@ async function bootstrap() {
 }
 
 app.on('window-all-closed', () => {
+  writeStartupLog('app:window-all-closed')
   if (process.platform !== 'darwin') {
     void app.quit()
   }
 })
 
 app.on('before-quit', async () => {
+  writeStartupLog('app:before-quit')
   await stopEmbeddedServer()
 })
 
 void bootstrap().catch((error) => {
+  writeStartupLog(`bootstrap:error ${formatError(error)}`)
   console.error('Electron bootstrap failed:', error)
   void app.quit()
 })
 
 async function startEmbeddedServer() {
+  writeStartupLog('startEmbeddedServer:start')
   const workspaceRoot = path.resolve(__dirname, '..', '..')
   const packagedBundleRoot = path.join(app.getAppPath(), 'app-bundle')
   const developmentBundleRoot = path.join(workspaceRoot, 'electron', 'app-bundle')
@@ -111,6 +145,11 @@ async function startEmbeddedServer() {
     ? path.join(bundleRoot, 'web')
     : path.join(workspaceRoot, 'web', 'dist')
   const dataDir = path.join(app.getPath('userData'), 'data')
+  writeStartupLog(`startEmbeddedServer:workspaceRoot=${workspaceRoot}`)
+  writeStartupLog(`startEmbeddedServer:bundleRoot=${bundleRoot}`)
+  writeStartupLog(`startEmbeddedServer:serverRoot=${serverRoot}`)
+  writeStartupLog(`startEmbeddedServer:rendererDir=${rendererDir}`)
+  writeStartupLog(`startEmbeddedServer:dataDir=${dataDir}`)
   const { startServer } = loadServerModule(workspaceRoot)
 
   return startServer({
@@ -148,6 +187,7 @@ function loadServerModule(workspaceRoot: string) {
     ? path.join(bundleRoot, 'server', 'server.js')
     : path.join(bundleRoot, 'server', 'server.js')
 
+  writeStartupLog(`loadServerModule:path=${serverEntryPath}`)
   return require(serverEntryPath) as {
     startServer: (options: {
       host: string
@@ -160,6 +200,32 @@ function loadServerModule(workspaceRoot: string) {
       logger?: boolean
     }) => Promise<LocalServerHandle>
   }
+}
+
+function initializeStartupLog() {
+  startupLogPath = path.join(app.getPath('userData'), 'logs', 'startup.log')
+  fs.mkdirSync(path.dirname(startupLogPath), { recursive: true })
+  fs.appendFileSync(startupLogPath, `\n=== ${new Date().toISOString()} ===\n`, 'utf8')
+}
+
+function writeStartupLog(message: string) {
+  if (!startupLogPath) {
+    return
+  }
+
+  try {
+    fs.appendFileSync(startupLogPath, `[${new Date().toISOString()}] ${message}\n`, 'utf8')
+  } catch (error) {
+    console.error('Failed to write startup log:', error)
+  }
+}
+
+function formatError(error: unknown) {
+  if (error instanceof Error) {
+    return `${error.message}\n${error.stack ?? ''}`
+  }
+
+  return String(error)
 }
 
 function resolveAppIconPath() {
