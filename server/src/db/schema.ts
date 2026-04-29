@@ -132,6 +132,18 @@ export function createCoreTables(db: Database.Database) {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS bookshelf_book_reading_sessions (
+      book_id TEXT NOT NULL,
+      slot TEXT NOT NULL,
+      current_page INTEGER NOT NULL DEFAULT 1,
+      cover_offset INTEGER NOT NULL DEFAULT 0,
+      prefer_corrected_page_jump INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (book_id, slot),
+      FOREIGN KEY (book_id) REFERENCES bookshelf_books(id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS bookshelf_notebooks (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL UNIQUE,

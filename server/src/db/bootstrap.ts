@@ -353,6 +353,43 @@ export function ensureBookshelfBookColumns(db: Database.Database) {
   `)
 }
 
+export function ensureBookshelfBookReadingSessionsTable(db: Database.Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS bookshelf_book_reading_sessions (
+      book_id TEXT NOT NULL,
+      slot TEXT NOT NULL,
+      current_page INTEGER NOT NULL DEFAULT 1,
+      cover_offset INTEGER NOT NULL DEFAULT 0,
+      prefer_corrected_page_jump INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (book_id, slot),
+      FOREIGN KEY (book_id) REFERENCES bookshelf_books(id) ON DELETE CASCADE
+    )
+  `)
+
+  db.exec(`
+    INSERT OR IGNORE INTO bookshelf_book_reading_sessions (
+      book_id,
+      slot,
+      current_page,
+      cover_offset,
+      prefer_corrected_page_jump,
+      created_at,
+      updated_at
+    )
+    SELECT
+      id,
+      'main',
+      current_page,
+      cover_offset,
+      prefer_corrected_page_jump,
+      created_at,
+      updated_at
+    FROM bookshelf_books
+  `)
+}
+
 export function ensureBookshelfNotebookColumns(db: Database.Database) {
   const columns = db.prepare('PRAGMA table_info(bookshelf_notebooks)').all() as Array<{ name: string }>
   const columnNames = new Set(columns.map((column) => column.name))

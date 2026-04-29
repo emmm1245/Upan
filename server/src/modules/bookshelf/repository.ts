@@ -30,6 +30,8 @@ export type BookshelfBookAssetRecord = {
   thumbnailPath: string
 }
 
+export type BookshelfReadingSlot = 'main' | 'copy'
+
 type BookshelfBookRow = {
   id: string
   name: string
@@ -40,6 +42,16 @@ type BookshelfBookRow = {
   current_page: number
   cover_offset: number
   answer_page: number | null
+  prefer_corrected_page_jump: number
+  created_at: string
+  updated_at: string
+}
+
+type BookshelfBookReadingSessionRow = {
+  book_id: string
+  slot: BookshelfReadingSlot
+  current_page: number
+  cover_offset: number
   prefer_corrected_page_jump: number
   created_at: string
   updated_at: string
@@ -98,6 +110,7 @@ export function createBookshelfBook(
     updated_at: createdAt,
   })
 
+  ensureMainReadingSession(id, createdAt)
   return getBookshelfBookById(id)
 }
 
@@ -125,34 +138,17 @@ export function listBookshelfBooks() {
     )
     .all() as BookshelfBookRow[]
 
-  return rows.map(mapBookshelfBookRow)
+  return rows.map((row) => mapBookshelfBookRow(row))
 }
 
-export function getBookshelfBookById(id: string) {
-  const db = getDatabase()
-  const row = db
-    .prepare(
-      `
-        SELECT
-          id,
-          name,
-          file_name,
-          file_path,
-          thumbnail_path,
-          page_count,
-          current_page,
-          cover_offset,
-          answer_page,
-          prefer_corrected_page_jump,
-          created_at,
-          updated_at
-        FROM bookshelf_books
-        WHERE id = ?
-      `,
-    )
-    .get(id) as BookshelfBookRow | undefined
+export function getBookshelfBookById(id: string, slot: BookshelfReadingSlot = 'main') {
+  const row = getBookshelfBookRowById(id)
 
-  return row ? mapBookshelfBookRow(row) : null
+  if (!row) {
+    return null
+  }
+
+  return mapBookshelfBookRow(row, ensureReadingSession(row, slot))
 }
 
 export function renameBookshelfBook(id: string, input: BookshelfBookRenameInput, updatedAt: string) {
@@ -177,43 +173,68 @@ export function updateBookshelfBookReading(
   id: string,
   input: BookshelfBookReadingUpdateInput,
   updatedAt: string,
+  slot: BookshelfReadingSlot = 'main',
 ) {
   const db = getDatabase()
-  const current = getBookshelfBookById(id)
+  const currentRow = getBookshelfBookRowById(id)
 
-  if (!current) {
+  if (!currentRow) {
     return null
   }
 
+  const current = mapBookshelfBookRow(currentRow, ensureReadingSession(currentRow, slot))
   const nextCurrentPage = clampPage(input.currentPage ?? current.currentPage, current.pageCount)
   const nextCoverOffset = input.coverOffset ?? current.coverOffset
-  const nextAnswerPage = input.answerPage === undefined
-    ? current.answerPage
-    : input.answerPage == null
-      ? null
-      : clampPage(input.answerPage, current.pageCount)
+  const nextPreferCorrectedPageJump = input.preferCorrectedPageJump ?? current.preferCorrectedPageJump
 
   db.prepare(
     `
-      UPDATE bookshelf_books
+      UPDATE bookshelf_book_reading_sessions
       SET
         current_page = @current_page,
         cover_offset = @cover_offset,
-        answer_page = @answer_page,
         prefer_corrected_page_jump = @prefer_corrected_page_jump,
         updated_at = @updated_at
-      WHERE id = @id
+      WHERE book_id = @book_id AND slot = @slot
     `,
   ).run({
-    id,
+    book_id: id,
+    slot,
     current_page: nextCurrentPage,
     cover_offset: nextCoverOffset,
-    answer_page: nextAnswerPage,
-    prefer_corrected_page_jump: Number(input.preferCorrectedPageJump ?? current.preferCorrectedPageJump),
+    prefer_corrected_page_jump: Number(nextPreferCorrectedPageJump),
     updated_at: updatedAt,
   })
 
-  return getBookshelfBookById(id)
+  if (slot === 'main') {
+    const nextAnswerPage = input.answerPage === undefined
+      ? current.answerPage
+      : input.answerPage == null
+        ? null
+        : clampPage(input.answerPage, current.pageCount)
+
+    db.prepare(
+      `
+        UPDATE bookshelf_books
+        SET
+          current_page = @current_page,
+          cover_offset = @cover_offset,
+          answer_page = @answer_page,
+          prefer_corrected_page_jump = @prefer_corrected_page_jump,
+          updated_at = @updated_at
+        WHERE id = @id
+      `,
+    ).run({
+      id,
+      current_page: nextCurrentPage,
+      cover_offset: nextCoverOffset,
+      answer_page: nextAnswerPage,
+      prefer_corrected_page_jump: Number(nextPreferCorrectedPageJump),
+      updated_at: updatedAt,
+    })
+  }
+
+  return getBookshelfBookById(id, slot)
 }
 
 export function deleteBookshelfBook(id: string) {
@@ -246,18 +267,157 @@ export function getBookshelfBookAssetsById(id: string): BookshelfBookAssetRecord
   }
 }
 
-function mapBookshelfBookRow(row: BookshelfBookRow): BookshelfBookRecord {
+function getBookshelfBookRowById(id: string) {
+  const db = getDatabase()
+
+  return db
+    .prepare(
+      `
+        SELECT
+          id,
+          name,
+          file_name,
+          file_path,
+          thumbnail_path,
+          page_count,
+          current_page,
+          cover_offset,
+          answer_page,
+          prefer_corrected_page_jump,
+          created_at,
+          updated_at
+        FROM bookshelf_books
+        WHERE id = ?
+      `,
+    )
+    .get(id) as BookshelfBookRow | undefined
+}
+
+function ensureMainReadingSession(bookId: string, now: string) {
+  const db = getDatabase()
+
+  db.prepare(
+    `
+      INSERT OR IGNORE INTO bookshelf_book_reading_sessions (
+        book_id,
+        slot,
+        current_page,
+        cover_offset,
+        prefer_corrected_page_jump,
+        created_at,
+        updated_at
+      )
+      VALUES (@book_id, 'main', 1, 0, 0, @created_at, @updated_at)
+    `,
+  ).run({
+    book_id: bookId,
+    created_at: now,
+    updated_at: now,
+  })
+}
+
+function ensureReadingSession(row: BookshelfBookRow, slot: BookshelfReadingSlot): BookshelfBookReadingSessionRow {
+  const existing = getReadingSession(row.id, slot)
+
+  if (existing) {
+    return existing
+  }
+
+  const source = slot === 'copy'
+    ? ensureReadingSession(row, 'main')
+    : {
+        current_page: row.current_page,
+        cover_offset: row.cover_offset,
+        prefer_corrected_page_jump: row.prefer_corrected_page_jump,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+      }
+  const db = getDatabase()
+
+  db.prepare(
+    `
+      INSERT OR IGNORE INTO bookshelf_book_reading_sessions (
+        book_id,
+        slot,
+        current_page,
+        cover_offset,
+        prefer_corrected_page_jump,
+        created_at,
+        updated_at
+      )
+      VALUES (
+        @book_id,
+        @slot,
+        @current_page,
+        @cover_offset,
+        @prefer_corrected_page_jump,
+        @created_at,
+        @updated_at
+      )
+    `,
+  ).run({
+    book_id: row.id,
+    slot,
+    current_page: source.current_page,
+    cover_offset: source.cover_offset,
+    prefer_corrected_page_jump: source.prefer_corrected_page_jump,
+    created_at: source.created_at,
+    updated_at: source.updated_at,
+  })
+
+  const created = getReadingSession(row.id, slot)
+
+  if (!created) {
+    throw new Error('阅读状态初始化失败。')
+  }
+
+  return created
+}
+
+function getReadingSession(bookId: string, slot: BookshelfReadingSlot) {
+  const db = getDatabase()
+
+  return db
+    .prepare(
+      `
+        SELECT
+          book_id,
+          slot,
+          current_page,
+          cover_offset,
+          prefer_corrected_page_jump,
+          created_at,
+          updated_at
+        FROM bookshelf_book_reading_sessions
+        WHERE book_id = @book_id AND slot = @slot
+      `,
+    )
+    .get({
+      book_id: bookId,
+      slot,
+    }) as BookshelfBookReadingSessionRow | undefined
+}
+
+function mapBookshelfBookRow(
+  row: BookshelfBookRow,
+  readingSession?: BookshelfBookReadingSessionRow,
+): BookshelfBookRecord {
   const runtimePaths = getRuntimePaths()
+  const reading = readingSession ?? {
+    current_page: row.current_page,
+    cover_offset: row.cover_offset,
+    prefer_corrected_page_jump: row.prefer_corrected_page_jump,
+  }
 
   return {
     id: row.id,
     name: row.name,
     fileName: row.file_name,
     pageCount: row.page_count,
-    currentPage: clampPage(row.current_page, row.page_count),
-    coverOffset: Math.max(0, row.cover_offset),
+    currentPage: clampPage(reading.current_page, row.page_count),
+    coverOffset: Math.max(0, reading.cover_offset),
     answerPage: row.answer_page,
-    preferCorrectedPageJump: Boolean(row.prefer_corrected_page_jump),
+    preferCorrectedPageJump: Boolean(reading.prefer_corrected_page_jump),
     pdfUrl: mapAssetPathToUrl(row.file_path, runtimePaths.bookshelfFilesDir, '/assets/bookshelf/files'),
     thumbnailUrl: mapAssetPathToUrl(row.thumbnail_path, runtimePaths.bookshelfThumbnailsDir, '/assets/bookshelf/thumbnails'),
     createdAt: row.created_at,

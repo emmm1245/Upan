@@ -37,7 +37,7 @@ function handleResume() {
   }
 
   dockStore.resumeReader()
-  void router.push(`/bookshelf/books/${dockStore.session.bookId}?tab=overview`)
+  void router.push(dockStore.session.readerFullPath)
 }
 </script>
 

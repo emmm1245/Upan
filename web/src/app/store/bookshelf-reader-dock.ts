@@ -17,6 +17,7 @@ const READER_DOCK_SESSION_STORAGE_KEY = 'upan.bookshelf.reader-dock-session'
 type BookshelfReaderDockSession = {
   bookId: string
   bookName: string
+  readerFullPath: string
   sourceFullPath: string
   docked: boolean
 }
@@ -46,10 +47,12 @@ export const useBookshelfReaderDockStore = defineStore('bookshelfReaderDock', ()
   function syncBookSession(payload: {
     bookId: string
     bookName: string
+    readerFullPath: string
   }) {
     session.value = {
       bookId: payload.bookId,
       bookName: payload.bookName,
+      readerFullPath: payload.readerFullPath,
       sourceFullPath: session.value?.sourceFullPath ?? '',
       docked: false,
     }
@@ -159,11 +162,19 @@ function isValidSession(value: unknown): value is BookshelfReaderDockSession {
 
   const session = value as Partial<BookshelfReaderDockSession>
 
-  return (
-    typeof session.bookId === 'string'
-    && session.bookId.trim().length > 0
-    && typeof session.bookName === 'string'
-    && typeof session.sourceFullPath === 'string'
-    && typeof session.docked === 'boolean'
-  )
+  if (
+    typeof session.bookId !== 'string'
+    || session.bookId.trim().length === 0
+    || typeof session.bookName !== 'string'
+    || typeof session.sourceFullPath !== 'string'
+    || typeof session.docked !== 'boolean'
+  ) {
+    return false
+  }
+
+  if (typeof session.readerFullPath !== 'string') {
+    session.readerFullPath = `/bookshelf/books/${session.bookId}?tab=overview`
+  }
+
+  return true
 }

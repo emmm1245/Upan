@@ -13,7 +13,7 @@
           <n-button secondary @click="goBack">返回</n-button>
 
           <div class="toolbar-copy">
-            <h2 class="book-name">{{ book.name }}</h2>
+            <h2 class="book-name">{{ isCopyReader ? `${book.name} · 双开` : book.name }}</h2>
             <p class="book-meta">真实页码 {{ currentPage }} / {{ book.pageCount }}</p>
           </div>
         </div>
@@ -46,8 +46,11 @@
 
           <n-button secondary @click="showOutline = true">目录</n-button>
           <n-button secondary @click="showSettings = true">设置</n-button>
-          <n-button secondary :disabled="!book.answerPage" @click="jumpToAnswerPage">
-            答案页
+          <n-button v-if="isCopyReader" secondary @click="returnToMainReader">
+            返回原书
+          </n-button>
+          <n-button v-else secondary @click="openCopyReader">
+            双开
           </n-button>
         </div>
       </div>
@@ -134,21 +137,6 @@
             @update:value="handlePreferCorrectedChange"
           />
         </div>
-
-        <div class="setting-block">
-          <div class="setting-title">答案页</div>
-          <n-input-number
-            :value="book.answerPage"
-            :min="1"
-            :max="book.pageCount"
-            clearable
-            @update:value="handleAnswerPageChange"
-          />
-          <div class="setting-actions">
-            <n-button :disabled="!book.answerPage" @click="jumpToAnswerPage">跳到答案页</n-button>
-            <n-button tertiary :disabled="book.answerPage == null" @click="clearAnswerPage">清除</n-button>
-          </div>
-        </div>
       </aside>
     </template>
 
@@ -185,6 +173,7 @@ import {
   fetchBookshelfBook,
   updateBookshelfBookReading,
   type BookshelfBookRecord,
+  type BookshelfReadingSlot,
 } from '../../app/api/bookshelf'
 import { useBookshelfReaderDockStore } from '../../app/store/bookshelf-reader-dock'
 import BookshelfPageLoader from '../../components/bookshelf/BookshelfPageLoader.vue'
@@ -213,6 +202,8 @@ const viewerRef = ref<HTMLDivElement | null>(null)
 const saveTimer = ref<number | null>(null)
 const isManualScale = ref(false)
 const isDragging = ref(false)
+const isCopyReader = computed(() => route.query.copy === '1')
+const readingSlot = computed<BookshelfReadingSlot>(() => (isCopyReader.value ? 'copy' : 'main'))
 
 let pdfDocument: PDFDocumentProxy | null = null
 let pdfLoadingTask: PDFDocumentLoadingTask | null = null
@@ -251,6 +242,10 @@ watch(() => route.params.bookId, () => {
   void loadReader()
 })
 
+watch(() => route.query.copy, () => {
+  void loadReader()
+})
+
 onBeforeUnmount(() => {
   window.removeEventListener('mousemove', handleWindowMouseMove)
   window.removeEventListener('mouseup', handleWindowMouseUp)
@@ -284,7 +279,7 @@ async function loadReader() {
     const loadStartedAt = performance.now()
     destroyViewer()
 
-    const nextBook = await fetchBookshelfBook(bookId)
+    const nextBook = await fetchBookshelfBook(bookId, readingSlot.value)
     ensureActiveReaderLoad(loadSequence)
 
     loadingTask = createPdfDocumentTask(nextBook.pdfUrl)
@@ -298,6 +293,7 @@ async function loadReader() {
     dockStore.syncBookSession({
       bookId: nextBook.id,
       bookName: nextBook.name,
+      readerFullPath: route.fullPath,
     })
     currentPage.value = nextBook.currentPage
     currentScale.value = 1
@@ -468,6 +464,26 @@ function goBack() {
   void router.push(dockStore.sourceFullPath || '/bookshelf?tab=overview')
 }
 
+function openCopyReader() {
+  void router.push({
+    path: route.path,
+    query: {
+      ...route.query,
+      copy: '1',
+    },
+  })
+}
+
+function returnToMainReader() {
+  const nextQuery = { ...route.query }
+  delete nextQuery.copy
+
+  void router.push({
+    path: route.path,
+    query: nextQuery,
+  })
+}
+
 function goToPreviousPage() {
   pdfViewer?.previousPage()
 }
@@ -621,38 +637,9 @@ function handlePreferCorrectedChange(value: boolean) {
   scheduleReadingSave({ preferCorrectedPageJump: value })
 }
 
-function handleAnswerPageChange(value: number | null) {
-  if (!book.value) {
-    return
-  }
-
-  const normalizedValue = value == null || !Number.isFinite(value)
-    ? null
-    : Math.min(Math.max(Math.trunc(value), 1), book.value.pageCount)
-
-  book.value = {
-    ...book.value,
-    answerPage: normalizedValue,
-  }
-  scheduleReadingSave({ answerPage: normalizedValue })
-}
-
-function clearAnswerPage() {
-  handleAnswerPageChange(null)
-}
-
-function jumpToAnswerPage() {
-  if (!book.value?.answerPage || !pdfViewer) {
-    return
-  }
-
-  pdfViewer.currentPageNumber = book.value.answerPage
-}
-
 function scheduleReadingSave(patch: {
   currentPage?: number
   coverOffset?: number
-  answerPage?: number | null
   preferCorrectedPageJump?: boolean
 }) {
   if (!book.value) {
@@ -662,15 +649,14 @@ function scheduleReadingSave(patch: {
   const payload = {
     currentPage: patch.currentPage ?? book.value.currentPage,
     coverOffset: patch.coverOffset ?? book.value.coverOffset,
-    answerPage: patch.answerPage === undefined ? book.value.answerPage : patch.answerPage,
     preferCorrectedPageJump: patch.preferCorrectedPageJump ?? book.value.preferCorrectedPageJump,
   }
+  const targetSlot = readingSlot.value
 
   book.value = {
     ...book.value,
     currentPage: payload.currentPage,
     coverOffset: payload.coverOffset,
-    answerPage: payload.answerPage,
     preferCorrectedPageJump: payload.preferCorrectedPageJump,
   }
 
@@ -684,7 +670,7 @@ function scheduleReadingSave(patch: {
     }
 
     try {
-      book.value = await updateBookshelfBookReading(book.value.id, payload)
+      book.value = await updateBookshelfBookReading(book.value.id, payload, targetSlot)
     } catch (error) {
       message.error(getErrorMessage(error, '保存阅读状态失败。'))
     }

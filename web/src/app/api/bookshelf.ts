@@ -17,6 +17,8 @@ export type BookshelfBookRecord = {
   updatedAt: string
 }
 
+export type BookshelfReadingSlot = 'main' | 'copy'
+
 export type BookshelfNotebookRecord = {
   id: string
   name: string
@@ -45,8 +47,10 @@ export async function fetchBookshelfBooks() {
   return response.data.items.map(normalizeBookRecord)
 }
 
-export async function fetchBookshelfBook(bookId: string) {
-  const response = await apiClient.get<{ item: BookshelfBookRecord }>(`/bookshelf/books/${bookId}`)
+export async function fetchBookshelfBook(bookId: string, slot: BookshelfReadingSlot = 'main') {
+  const response = await apiClient.get<{ item: BookshelfBookRecord }>(`/bookshelf/books/${bookId}`, {
+    params: { slot },
+  })
 
   return normalizeBookRecord(response.data.item)
 }
@@ -83,8 +87,10 @@ export async function updateBookshelfBookReading(bookId: string, input: {
   coverOffset?: number
   answerPage?: number | null
   preferCorrectedPageJump?: boolean
-}) {
-  const response = await apiClient.patch<{ item: BookshelfBookRecord }>(`/bookshelf/books/${bookId}/reading`, input)
+}, slot: BookshelfReadingSlot = 'main') {
+  const response = await apiClient.patch<{ item: BookshelfBookRecord }>(`/bookshelf/books/${bookId}/reading`, input, {
+    params: { slot },
+  })
 
   return normalizeBookRecord(response.data.item)
 }

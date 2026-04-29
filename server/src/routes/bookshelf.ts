@@ -33,6 +33,7 @@ import {
   listBookshelfBooks,
   renameBookshelfBook,
   updateBookshelfBookReading,
+  type BookshelfReadingSlot,
 } from '../modules/bookshelf/repository'
 import {
   normalizeBookshelfFolderCreateInput,
@@ -144,6 +145,13 @@ const bookshelfNoteContentSchema = {
     content: { type: 'string' },
   },
   required: ['item', 'content'],
+} as const
+
+const bookshelfReadingSlotQuerySchema = {
+  type: 'object',
+  properties: {
+    slot: { type: 'string', enum: ['main', 'copy'] },
+  },
 } as const
 
 export const bookshelfRoutes: FastifyPluginAsync = async (app) => {
@@ -919,6 +927,7 @@ export const bookshelfRoutes: FastifyPluginAsync = async (app) => {
         },
         required: ['id'],
       },
+      querystring: bookshelfReadingSlotQuerySchema,
       response: {
         200: {
           type: 'object',
@@ -932,7 +941,7 @@ export const bookshelfRoutes: FastifyPluginAsync = async (app) => {
     },
   }, async (request, reply) => {
     const id = String((request.params as { id?: string }).id ?? '')
-    const item = id ? getBookshelfBookById(id) : null
+    const item = id ? getBookshelfBookById(id, readReadingSlot(request.query)) : null
 
     if (!item) {
       reply.code(404)
@@ -1010,6 +1019,7 @@ export const bookshelfRoutes: FastifyPluginAsync = async (app) => {
         },
         required: ['id'],
       },
+      querystring: bookshelfReadingSlotQuerySchema,
       body: {
         type: 'object',
         properties: {
@@ -1047,6 +1057,7 @@ export const bookshelfRoutes: FastifyPluginAsync = async (app) => {
         id,
         normalizeBookshelfBookReadingUpdateInput(request.body),
         new Date().toISOString(),
+        readReadingSlot(request.query),
       )
 
       if (!item) {
@@ -1108,6 +1119,14 @@ function validatePdfFile(file: MultipartFile) {
   if (!fileName.endsWith('.pdf') && mimeType !== 'application/pdf') {
     throw new Error('只支持导入 PDF 文件。')
   }
+}
+
+function readReadingSlot(query: unknown): BookshelfReadingSlot {
+  if (typeof query !== 'object' || query === null) {
+    return 'main'
+  }
+
+  return (query as { slot?: unknown }).slot === 'copy' ? 'copy' : 'main'
 }
 
 function validateThumbnailFile(file: MultipartFile) {
