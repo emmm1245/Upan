@@ -192,7 +192,7 @@
                       <n-tooltip v-if="model.supportsReasoning" trigger="hover">
                         <template #trigger>
                           <span class="capability-dot capability-dot-active">
-                            <n-icon><SparklesOutline /></n-icon>
+                            <span class="ai-model-reasoning-icon" v-html="reasoningIcon"></span>
                           </span>
                         </template>
                         推理
@@ -390,13 +390,13 @@ import {
   EllipsisHorizontal,
   EyeOutline,
   SettingsOutline,
-  SparklesOutline,
 } from '@vicons/ionicons5'
 import {
   Json,
   Pin,
   Tools,
 } from '@vicons/carbon'
+import reasoningIcon from '../../assets/BrainCircuit20Regular.svg?raw'
 
 import {
   createAiTemplate,
@@ -1471,6 +1471,21 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
 
 .json-icon {
   font-size: 18px;
+}
+
+.ai-model-reasoning-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: inherit;
+}
+
+.ai-model-reasoning-icon :deep(svg) {
+  width: 18px;
+  height: 18px;
+  color: inherit;
 }
 
 .state-pill,
