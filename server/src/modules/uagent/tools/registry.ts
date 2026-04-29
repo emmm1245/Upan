@@ -3,6 +3,10 @@ import type { ToolSet } from 'ai'
 
 import { getCurrentTimeToolDefinition } from './get-current-time'
 import { getEnglishWordsToolDefinition } from './get-english-words'
+import {
+  listReadableBookshelfNotesToolDefinition,
+  readBookshelfNoteLinesToolDefinition,
+} from './bookshelf-notes-tool'
 import { webFetchToolDefinition } from './web-fetch-tool'
 import { todoToolDefinition } from './todo-tool'
 import { webSearchToolDefinition } from './web-search-tool'
@@ -12,6 +16,8 @@ function getUAgentToolDefinitions(context: UAgentToolContext): UAgentToolDefinit
   return [
     todoToolDefinition,
     getEnglishWordsToolDefinition,
+    listReadableBookshelfNotesToolDefinition,
+    readBookshelfNoteLinesToolDefinition,
     getCurrentTimeToolDefinition,
     ...(context.tavilyApiKey ? [webSearchToolDefinition, webFetchToolDefinition] : []),
   ]

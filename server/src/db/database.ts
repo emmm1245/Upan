@@ -10,6 +10,7 @@ import {
   ensureAiMcpServersTable,
   ensureAiTemplateColumns,
   ensureBookshelfBookColumns,
+  ensureBookshelfNotebookColumns,
   ensureEnglishAiDictionaryTable,
   ensureGraduateDictionary,
   ensureMathDefaultTags,
@@ -46,6 +47,7 @@ function createDatabase() {
   ensureMathSolverColumns(db)
   ensureUAgentColumns(db)
   ensureBookshelfBookColumns(db)
+  ensureBookshelfNotebookColumns(db)
   applyDatabaseMigrations(db, runtimePaths)
 
   return db

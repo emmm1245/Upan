@@ -20,6 +20,10 @@ export type BookshelfNoteContentUpdateInput = {
   content: string
 }
 
+export type BookshelfNotebookUAgentAccessInput = {
+  enabled: boolean
+}
+
 export type BookshelfNoteNodeMoveInput = {
   parentId: string | null
 }
@@ -109,6 +113,16 @@ export function normalizeBookshelfNoteContentUpdateInput(input: unknown): Booksh
 
   return {
     content: input.content,
+  }
+}
+
+export function normalizeBookshelfNotebookUAgentAccessInput(input: unknown): BookshelfNotebookUAgentAccessInput {
+  if (!isRecord(input) || typeof input.enabled !== 'boolean') {
+    throw new Error('UAgent 读取授权状态无效。')
+  }
+
+  return {
+    enabled: input.enabled,
   }
 }
 

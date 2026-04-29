@@ -57,6 +57,15 @@
           <p class="notebook-meta">{{ notebook.noteCount }} 篇笔记</p>
           <p class="notebook-path">{{ notebook.rootPath }}</p>
         </div>
+
+        <div class="notebook-access" @click.stop>
+          <span>允许 UAgent 读取</span>
+          <n-switch
+            size="small"
+            :value="notebook.uagentReadable"
+            @update:value="(value) => handleUAgentAccessChange(notebook.id, value)"
+          />
+        </div>
       </article>
     </div>
 
@@ -92,6 +101,7 @@ import {
   NDropdown,
   NEmpty,
   NSpin,
+  NSwitch,
   useDialog,
   useMessage,
   type DropdownOption,
@@ -102,6 +112,7 @@ import {
   deleteBookshelfNotebook,
   fetchBookshelfNotebooks,
   renameBookshelfNotebook,
+  updateBookshelfNotebookUAgentAccess,
   type BookshelfNotebookRecord,
 } from '../../app/api/bookshelf'
 import AppSingleFieldModal from '../../components/AppSingleFieldModal.vue'
@@ -240,6 +251,16 @@ async function handleDeleteNotebook(notebookId: string) {
     message.success('笔记本已删除。')
   } catch (error) {
     message.error(getErrorMessage(error, '删除笔记本失败。'))
+  }
+}
+
+async function handleUAgentAccessChange(notebookId: string, enabled: boolean) {
+  try {
+    const item = await updateBookshelfNotebookUAgentAccess(notebookId, { enabled })
+    notebooks.value = notebooks.value.map((notebook) => (notebook.id === item.id ? item : notebook))
+    message.success(enabled ? '已允许 UAgent 读取该笔记本。' : '已关闭 UAgent 读取。')
+  } catch (error) {
+    message.error(getErrorMessage(error, '更新 UAgent 读取授权失败。'))
   }
 }
 
@@ -397,6 +418,18 @@ html[data-theme='dark'] .notebook-badge {
   font-size: 13px;
   line-height: 1.5;
   word-break: break-all;
+}
+
+.notebook-access {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--upan-panel-border);
+  color: var(--upan-muted-text);
+  font-size: 13px;
 }
 
 </style>

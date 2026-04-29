@@ -21,6 +21,7 @@ export type BookshelfNotebookRecord = {
   id: string
   name: string
   rootPath: string
+  uagentReadable: boolean
   noteCount: number
   createdAt: string
   updatedAt: string
@@ -152,6 +153,11 @@ export async function fetchBookshelfNoteContent(nodeId: string) {
 
 export async function updateBookshelfNoteContent(nodeId: string, input: { content: string }) {
   const response = await apiClient.put<{ item: BookshelfNoteNodeRecord }>(`/bookshelf/notes/${nodeId}/content`, input)
+  return response.data.item
+}
+
+export async function updateBookshelfNotebookUAgentAccess(notebookId: string, input: { enabled: boolean }) {
+  const response = await apiClient.patch<{ item: BookshelfNotebookRecord }>(`/bookshelf/notebooks/${notebookId}/uagent-access`, input)
   return response.data.item
 }
 

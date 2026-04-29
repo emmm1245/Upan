@@ -353,6 +353,15 @@ export function ensureBookshelfBookColumns(db: Database.Database) {
   `)
 }
 
+export function ensureBookshelfNotebookColumns(db: Database.Database) {
+  const columns = db.prepare('PRAGMA table_info(bookshelf_notebooks)').all() as Array<{ name: string }>
+  const columnNames = new Set(columns.map((column) => column.name))
+
+  if (!columnNames.has('uagent_read_enabled')) {
+    db.exec('ALTER TABLE bookshelf_notebooks ADD COLUMN uagent_read_enabled INTEGER NOT NULL DEFAULT 0')
+  }
+}
+
 export function ensureMathSolverColumns(db: Database.Database) {
   const sessionColumns = db.prepare('PRAGMA table_info(math_solver_sessions)').all() as Array<{ name: string }>
   const sessionColumnNames = new Set(sessionColumns.map((column) => column.name))

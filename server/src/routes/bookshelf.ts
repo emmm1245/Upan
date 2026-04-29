@@ -23,6 +23,7 @@ import {
   renameBookshelfNode,
   renameBookshelfNotebook,
   updateBookshelfNoteContent,
+  updateBookshelfNotebookUAgentAccess,
 } from '../modules/bookshelf/notebook-repository'
 import {
   createBookshelfBook,
@@ -39,6 +40,7 @@ import {
   normalizeBookshelfNodeRenameInput,
   normalizeBookshelfNoteContentUpdateInput,
   normalizeBookshelfNoteCreateInput,
+  normalizeBookshelfNotebookUAgentAccessInput,
   normalizeBookshelfNotebookCreateInput,
   normalizeBookshelfNotebookRenameInput,
 } from '../modules/bookshelf/notebook-validation'
@@ -96,11 +98,12 @@ const bookshelfNotebookSchema = {
     id: { type: 'string' },
     name: { type: 'string' },
     rootPath: { type: 'string' },
+    uagentReadable: { type: 'boolean' },
     noteCount: { type: 'number' },
     createdAt: { type: 'string' },
     updatedAt: { type: 'string' },
   },
-  required: ['id', 'name', 'rootPath', 'noteCount', 'createdAt', 'updatedAt'],
+  required: ['id', 'name', 'rootPath', 'uagentReadable', 'noteCount', 'createdAt', 'updatedAt'],
 } as const
 
 const bookshelfNoteNodeSchema = {
@@ -734,6 +737,62 @@ export const bookshelfRoutes: FastifyPluginAsync = async (app) => {
       reply.code(400)
       return {
         message: error instanceof Error ? error.message : '保存笔记失败。',
+      }
+    }
+  })
+
+  app.patch('/notebooks/:notebookId/uagent-access', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '更新笔记本的 UAgent 读取授权',
+      params: {
+        type: 'object',
+        properties: {
+          notebookId: { type: 'string' },
+        },
+        required: ['notebookId'],
+      },
+      body: {
+        type: 'object',
+        properties: {
+          enabled: { type: 'boolean' },
+        },
+        required: ['enabled'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: bookshelfNotebookSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const notebookId = String((request.params as { notebookId?: string }).notebookId ?? '')
+    const notebook = notebookId ? getBookshelfNotebookById(notebookId) : null
+
+    if (!notebook) {
+      reply.code(404)
+      return { message: '笔记本不存在。' }
+    }
+
+    try {
+      const input = normalizeBookshelfNotebookUAgentAccessInput(request.body)
+      const item = updateBookshelfNotebookUAgentAccess(notebookId, input.enabled, new Date().toISOString())
+
+      if (!item) {
+        throw new Error('更新 UAgent 读取授权失败。')
+      }
+
+      return { item }
+    } catch (error) {
+      reply.code(400)
+      return {
+        message: error instanceof Error ? error.message : '更新 UAgent 读取授权失败。',
       }
     }
   })

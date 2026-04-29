@@ -10,6 +10,7 @@ export type BookshelfNotebookRecord = {
   id: string
   name: string
   rootPath: string
+  uagentReadable: boolean
   noteCount: number
   createdAt: string
   updatedAt: string
@@ -27,10 +28,23 @@ export type BookshelfNoteNodeRecord = {
   children: BookshelfNoteNodeRecord[]
 }
 
+export type UAgentReadableBookshelfNoteRecord = {
+  index: number
+  noteId: string
+  notebookId: string
+  notebookName: string
+  relativePath: string
+  updatedAt: string
+  totalLines: number
+}
+
+type UAgentReadableBookshelfNoteDraft = Omit<UAgentReadableBookshelfNoteRecord, 'index'>
+
 type BookshelfNotebookRow = {
   id: string
   name: string
   root_path: string
+  uagent_read_enabled: number
   created_at: string
   updated_at: string
   note_count?: number
@@ -44,6 +58,15 @@ type BookshelfNoteNodeRow = {
   name: string
   relative_path: string
   created_at: string
+  updated_at: string
+}
+
+type UAgentReadableBookshelfNoteRow = {
+  note_id: string
+  notebook_id: string
+  notebook_name: string
+  root_path: string
+  relative_path: string
   updated_at: string
 }
 
@@ -63,6 +86,7 @@ export function listBookshelfNotebooks() {
         notebooks.id,
         notebooks.name,
         notebooks.root_path,
+        notebooks.uagent_read_enabled,
         notebooks.created_at,
         notebooks.updated_at,
         COUNT(CASE WHEN nodes.type = 'note' THEN 1 END) AS note_count
@@ -85,6 +109,7 @@ export function getBookshelfNotebookById(id: string) {
         notebooks.id,
         notebooks.name,
         notebooks.root_path,
+        notebooks.uagent_read_enabled,
         notebooks.created_at,
         notebooks.updated_at,
         COUNT(CASE WHEN nodes.type = 'note' THEN 1 END) AS note_count
@@ -120,6 +145,7 @@ export function createBookshelfNotebook(id: string, name: string, createdAt: str
         id,
         name,
         root_path,
+        uagent_read_enabled,
         created_at,
         updated_at
       )
@@ -127,6 +153,7 @@ export function createBookshelfNotebook(id: string, name: string, createdAt: str
         @id,
         @name,
         @root_path,
+        @uagent_read_enabled,
         @created_at,
         @updated_at
       )
@@ -135,6 +162,7 @@ export function createBookshelfNotebook(id: string, name: string, createdAt: str
     id,
     name,
     root_path: rootPath,
+    uagent_read_enabled: 0,
     created_at: createdAt,
     updated_at: createdAt,
   })
@@ -421,6 +449,120 @@ export function updateBookshelfNoteContent(nodeId: string, content: string, upda
 
   touchNotebookUpdatedAt(node.notebookId, updatedAt)
   return getBookshelfNoteNodeById(nodeId)
+}
+
+export function updateBookshelfNotebookUAgentAccess(notebookId: string, enabled: boolean, updatedAt: string) {
+  const notebook = getBookshelfNotebookById(notebookId)
+
+  if (!notebook) {
+    return null
+  }
+
+  const db = getDatabase()
+  db.prepare(
+    `
+      UPDATE bookshelf_notebooks
+      SET uagent_read_enabled = @uagent_read_enabled,
+          updated_at = @updated_at
+      WHERE id = @id
+    `,
+  ).run({
+    id: notebookId,
+    uagent_read_enabled: enabled ? 1 : 0,
+    updated_at: updatedAt,
+  })
+
+  return getBookshelfNotebookById(notebookId)
+}
+
+export function listUAgentReadableBookshelfNotes(): UAgentReadableBookshelfNoteRecord[] {
+  const db = getDatabase()
+  const rows = db.prepare(
+    `
+      SELECT
+        nodes.id AS note_id,
+        nodes.notebook_id,
+        notebooks.name AS notebook_name,
+        notebooks.root_path,
+        nodes.relative_path,
+        nodes.updated_at
+      FROM bookshelf_note_nodes AS nodes
+      INNER JOIN bookshelf_notebooks AS notebooks
+        ON notebooks.id = nodes.notebook_id
+      WHERE nodes.type = 'note'
+        AND notebooks.uagent_read_enabled = 1
+      ORDER BY nodes.updated_at DESC, notebooks.name ASC, nodes.relative_path ASC
+    `,
+  ).all() as UAgentReadableBookshelfNoteRow[]
+
+  return rows
+    .map((row) => {
+      const absolutePath = path.join(getRuntimePaths().bookshelfNotebooksDir, row.root_path, row.relative_path)
+
+      if (!fs.existsSync(absolutePath)) {
+        return null
+      }
+
+      return {
+        noteId: row.note_id,
+        notebookId: row.notebook_id,
+        notebookName: row.notebook_name,
+        relativePath: row.relative_path,
+        updatedAt: row.updated_at,
+        totalLines: countTextLines(fs.readFileSync(absolutePath, 'utf-8')),
+      } satisfies UAgentReadableBookshelfNoteDraft
+    })
+    .filter((item): item is UAgentReadableBookshelfNoteDraft => item !== null)
+    .map((item, index) => ({
+      ...item,
+      index: index + 1,
+    }))
+}
+
+export function readUAgentReadableBookshelfNoteLines(noteIndex: number, startLine: number, lineCount: number) {
+  const note = listUAgentReadableBookshelfNotes().find((item) => item.index === noteIndex)
+
+  if (!note) {
+    return null
+  }
+
+  const node = getBookshelfNoteNodeById(note.noteId)
+
+  if (!node || node.type !== 'note') {
+    return null
+  }
+
+  const notebook = requireNotebook(node.notebookId)
+
+  if (!notebook.uagentReadable) {
+    return null
+  }
+  const absolutePath = path.join(getRuntimePaths().bookshelfNotebooksDir, notebook.rootPath, node.relativePath)
+
+  if (!fs.existsSync(absolutePath)) {
+    syncBookshelfNotebookTree(node.notebookId)
+    return null
+  }
+
+  const lines = splitTextLines(fs.readFileSync(absolutePath, 'utf-8'))
+  const safeStartLine = Math.max(1, Math.floor(startLine))
+  const safeLineCount = Math.min(120, Math.max(1, Math.floor(lineCount)))
+  const startIndex = safeStartLine - 1
+  const selectedLines = lines.slice(startIndex, startIndex + safeLineCount)
+  const nextStartLine = safeStartLine + selectedLines.length
+  const hasMore = nextStartLine <= lines.length
+
+  return {
+    noteIndex: note.index,
+    notebookName: notebook.name,
+    relativePath: node.relativePath,
+    startLine: safeStartLine,
+    returnedLineCount: selectedLines.length,
+    totalLines: lines.length,
+    hasMore,
+    nextStartLine: hasMore ? nextStartLine : null,
+    content: selectedLines.join('\n'),
+  }
 }
 
 export function syncBookshelfNotebookTree(notebookId: string) {
@@ -757,11 +899,20 @@ function isDescendantPath(targetRelativePath: string, sourceRelativePath: string
   return targetRelativePath === sourceRelativePath || targetRelativePath.startsWith(`${sourceRelativePath}/`)
 }
 
+function splitTextLines(content: string) {
+  return content ? content.split(/\r?\n/) : []
+}
+
+function countTextLines(content: string) {
+  return splitTextLines(content).length
+}
+
 function mapNotebookRow(row: BookshelfNotebookRow): BookshelfNotebookRecord {
   return {
     id: row.id,
     name: row.name,
     rootPath: row.root_path,
+    uagentReadable: row.uagent_read_enabled === 1,
     noteCount: Number(row.note_count ?? 0),
     createdAt: row.created_at,
     updatedAt: row.updated_at,

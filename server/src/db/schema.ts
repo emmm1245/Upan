@@ -136,6 +136,7 @@ export function createCoreTables(db: Database.Database) {
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL UNIQUE,
       root_path TEXT NOT NULL UNIQUE,
+      uagent_read_enabled INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
