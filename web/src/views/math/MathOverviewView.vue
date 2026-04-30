@@ -10,40 +10,19 @@
       <n-spin size="small" />
     </div>
 
-    <div v-else class="entry-grid">
-      <article v-for="entry in entries" :key="entry.title" class="entry-card">
-        <div class="entry-copy">
-          <h3 class="entry-title">{{ entry.title }}</h3>
-          <p class="entry-description">{{ entry.description }}</p>
-        </div>
-
-        <div class="entry-meta">
-          <div class="meta-row">
-            <span class="meta-label">总数</span>
-            <strong class="meta-value">{{ entry.count }}</strong>
-          </div>
-          <div class="meta-row">
-            <span class="meta-label">最近更新</span>
-            <span class="meta-value meta-value--muted">{{ entry.updatedAt }}</span>
-          </div>
-        </div>
-
-        <n-button type="primary" secondary @click="handleEnter(entry.path)">
-          进入{{ entry.title }}
-        </n-button>
-      </article>
-    </div>
+    <module-overview-entries v-else :entries="entries" @enter="handleEnter" />
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { NAlert, NButton, NSpin } from 'naive-ui'
+import { NAlert, NSpin } from 'naive-ui'
 import { useRouter } from 'vue-router'
 
 import { fetchMathOverviewStats, type MathOverviewStats } from '../../app/api/math'
 import { formatDateTime } from '../../app/utils/date'
 import { getErrorMessage } from '../../app/utils/error'
+import ModuleOverviewEntries from '../../components/ModuleOverviewEntries.vue'
 
 const router = useRouter()
 const loading = ref(false)
@@ -119,84 +98,4 @@ function handleEnter(path: string) {
   min-height: 180px;
 }
 
-.entry-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
-}
-
-.entry-card {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  padding: 24px;
-  border: 1px solid var(--upan-panel-border);
-  border-radius: 20px;
-  background: var(--upan-panel-bg);
-  box-shadow: var(--upan-panel-shadow);
-}
-
-.entry-title {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 600;
-}
-
-.entry-description {
-  margin: 12px 0 0;
-  color: var(--upan-muted-text);
-  line-height: 1.7;
-}
-
-.entry-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 2px;
-}
-
-.meta-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid color-mix(in srgb, var(--upan-divider) 72%, transparent);
-}
-
-.meta-row:last-child {
-  padding-bottom: 0;
-  border-bottom: none;
-}
-
-.meta-label {
-  font-size: 12px;
-  color: var(--upan-soft-text);
-  white-space: nowrap;
-}
-
-.meta-value {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--upan-strong-text);
-  text-align: right;
-}
-
-.meta-value--muted {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--upan-muted-text);
-}
-
-@media (max-width: 960px) {
-  .entry-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 720px) {
-  .entry-grid {
-    grid-template-columns: 1fr;
-  }
-}
 </style>
