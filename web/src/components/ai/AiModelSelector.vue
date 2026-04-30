@@ -66,10 +66,7 @@ const currentMetaText = computed(() => {
     return `${props.unresolvedLabel} · ${props.unresolvedMeta}`
   }
 
-  return [
-    buildMeta(currentOption.value),
-    currentOption.value.supportsVision ? '支持图片' : '纯文本',
-  ].filter(Boolean).join(' · ')
+  return buildMeta(currentOption.value)
 })
 
 function handleUpdate(nextValue: string | null) {

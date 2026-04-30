@@ -9,7 +9,6 @@ export type AiTemplateModelRecord = AiTemplateModelInput
   & {
     supportsVision: boolean
     supportsReasoning: boolean
-    supportsToolCalling: boolean
     supportsEmbedding: boolean
     supportsRerank: boolean
     contextWindowTokens: number
@@ -363,9 +362,7 @@ function normalizeStoredModels(value: unknown, legacyStructuredFlag: boolean): A
     models.push({
       id,
       supportsStructuredOutputs: Boolean((item as { supportsStructuredOutputs?: unknown }).supportsStructuredOutputs),
-      visionOverride: normalizeOverrideValue((item as { visionOverride?: unknown }).visionOverride),
       reasoningOverride: normalizeOverrideValue((item as { reasoningOverride?: unknown }).reasoningOverride),
-      toolCallingOverride: normalizeOverrideValue((item as { toolCallingOverride?: unknown }).toolCallingOverride),
       ...(typeof (item as { manualContextWindowTokens?: unknown }).manualContextWindowTokens === 'number'
         ? { manualContextWindowTokens: Number((item as { manualContextWindowTokens?: unknown }).manualContextWindowTokens) }
         : {}),

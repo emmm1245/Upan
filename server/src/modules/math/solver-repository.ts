@@ -8,7 +8,6 @@ export type MathSolverSessionRecord = {
   featureKey: string
   templateId: string
   model: string
-  supportsVision: boolean
   lastMessageAt: string
   createdAt: string
   updatedAt: string
@@ -110,7 +109,6 @@ export function createMathSolverSession(input: {
   featureKey: string
   templateId: string
   model: string
-  supportsVision: boolean
   createdAt: string
 }) {
   const db = getDatabase()
@@ -148,7 +146,7 @@ export function createMathSolverSession(input: {
     feature_key: input.featureKey,
     template_id: input.templateId,
     model: input.model,
-    supports_vision: input.supportsVision ? 1 : 0,
+    supports_vision: 0,
     last_message_at: input.createdAt,
     created_at: input.createdAt,
     updated_at: input.createdAt,
@@ -161,7 +159,6 @@ export function updateMathSolverSession(id: string, input: {
   title?: string
   templateId: string
   model: string
-  supportsVision: boolean
   lastMessageAt: string
   updatedAt: string
 }) {
@@ -169,7 +166,6 @@ export function updateMathSolverSession(id: string, input: {
   const updates = [
     'template_id = @template_id',
     'model = @model',
-    'supports_vision = @supports_vision',
     'last_message_at = @last_message_at',
     'updated_at = @updated_at',
   ]
@@ -189,7 +185,6 @@ export function updateMathSolverSession(id: string, input: {
     title: input.title,
     template_id: input.templateId,
     model: input.model,
-    supports_vision: input.supportsVision ? 1 : 0,
     last_message_at: input.lastMessageAt,
     updated_at: input.updatedAt,
   })
@@ -385,7 +380,6 @@ function mapMathSolverSessionRow(row: MathSolverSessionRow, messageCount: number
     featureKey: row.feature_key,
     templateId: row.template_id,
     model: row.model,
-    supportsVision: Boolean(row.supports_vision),
     lastMessageAt: row.last_message_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

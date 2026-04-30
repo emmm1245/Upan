@@ -6,7 +6,6 @@ export type ResolvedAiModelCapabilities = {
   supportsStructuredOutputs: boolean
   supportsVision: boolean
   supportsReasoning: boolean
-  supportsToolCalling: boolean
   supportsEmbedding: boolean
   supportsRerank: boolean
   contextWindowTokens: number
@@ -86,58 +85,6 @@ const VISION_EXCLUDED_MODELS = [
   'o1-preview',
 ] as const
 
-const FUNCTION_CALLING_ALLOWED_MODELS = [
-  'gpt-4o',
-  'gpt-4o-mini',
-  'gpt-4',
-  'gpt-4\\.5',
-  'gpt-oss(?:-[\\w-]+)?',
-  'gpt-5',
-  'o[34]',
-  'o1(?:-[\\w-]+)?',
-  'claude',
-  'qwen',
-  'qwen3',
-  'hunyuan',
-  'gemini(?:-[\\w.]+)?',
-  'glm-4(?:-[\\w-]+)?',
-  'glm-4\\.5(?:-[\\w-]+)?',
-  'glm-4\\.7(?:-[\\w-]+)?',
-  'glm-5(?:-[\\w-]+)?',
-  'learnlm(?:-[\\w-]+)?',
-  'deepseek',
-  'gemma-?4(?:[-.\\w]+)?',
-  'grok-3(?:-[\\w-]+)?',
-  'grok-4(?:-[\\w-]+)?',
-  'doubao-seed-1[.-][68]',
-  'doubao-seed-2[.-]0(?:-[\\w-]+)?',
-  'doubao-seed-code(?:-[\\w-]+)?',
-  'kimi-k2',
-  'ling-\\w+(?:-[\\w-]+)?',
-  'ring-\\w+(?:-[\\w-]+)?',
-  'minimax-m2',
-  'minimax-m2(?:\\.\\d+)?(?:-[\\w-]+)?',
-  'mimo-v2-flash',
-  'mimo-v2-pro',
-  'mimo-v2-omni',
-  'glm-5v-turbo',
-] as const
-
-const FUNCTION_CALLING_EXCLUDED_MODELS = [
-  'aqa(?:-[\\w-]+)?',
-  'imagen(?:-[\\w-]+)?',
-  'o1-mini',
-  'o1-preview',
-  'AIDC-AI/Marco-o1',
-  'gemini-1\\.',
-  'qwen-mt(?:-[\\w-]+)?',
-  'gpt-5-chat(?:-[\\w-]+)?',
-  'glm-4\\.5v',
-  'gemini-.*-image',
-  'deepseek-v3\\.2-speciale',
-  'gemini-2\\.0-flash-preview-image-generation',
-] as const
-
 const REASONING_REGEX =
   /^(?!.*-non-reasoning\b)(o\d+(?:-[\w-]+)?|.*\b(?:reasoning|reasoner|thinking|think)\b.*|.*-[rR]\d+.*|.*\bqwq(?:-[\w-]+)?\b.*|.*\bgrok-(?:3-mini|4|4-fast)(?:-[\w-]+)?\b.*)$/i
 
@@ -148,15 +95,12 @@ const RERANK_REGEX =
   /(?:rerank|re-rank|re-ranker|re-retrieval|retriever)/i
 
 const VISION_REGEX = createAllowExcludeRegex(VISION_ALLOWED_MODELS, VISION_EXCLUDED_MODELS)
-const FUNCTION_CALLING_REGEX = createAllowExcludeRegex(FUNCTION_CALLING_ALLOWED_MODELS, FUNCTION_CALLING_EXCLUDED_MODELS)
 
 export function resolveAiModelCapabilities(model: {
   id: string
   provider?: string
   supportsStructuredOutputs?: boolean
-  visionOverride?: 'auto' | 'enabled' | 'disabled'
   reasoningOverride?: 'auto' | 'enabled' | 'disabled'
-  toolCallingOverride?: 'auto' | 'enabled' | 'disabled'
   manualSupportsEmbedding?: boolean
   manualSupportsRerank?: boolean
   manualContextWindowTokens?: number
@@ -165,7 +109,7 @@ export function resolveAiModelCapabilities(model: {
   const modelId = getLowerBaseModelName(model.id)
   const supportsEmbedding = readExplicitBoolean(model.manualSupportsEmbedding) ?? EMBEDDING_REGEX.test(modelId)
   const supportsRerank = readExplicitBoolean(model.manualSupportsRerank) ?? RERANK_REGEX.test(modelId)
-  const supportsVision = readOverrideBoolean(model.visionOverride) ?? (
+  const supportsVision = (
     !supportsEmbedding
     && !supportsRerank
     && VISION_REGEX.test(modelId)
@@ -175,18 +119,11 @@ export function resolveAiModelCapabilities(model: {
     && !supportsRerank
     && supportsReasoningByModel(modelId)
   )
-  const supportsToolCalling = readOverrideBoolean(model.toolCallingOverride) ?? (
-    !supportsEmbedding
-    && !supportsRerank
-    && !isImageOnlyModel(modelId)
-    && supportsFunctionCallingByProvider(modelId, model.provider)
-  )
 
   return {
     supportsStructuredOutputs: Boolean(model.supportsStructuredOutputs),
     supportsVision,
     supportsReasoning,
-    supportsToolCalling,
     supportsEmbedding,
     supportsRerank,
     contextWindowTokens: normalizePositiveInteger(model.manualContextWindowTokens) ?? inferContextWindowTokens(modelId),
@@ -195,9 +132,7 @@ export function resolveAiModelCapabilities(model: {
 }
 
 export function applyResolvedCapabilitiesToModel<TModel extends AiTemplateModelInput>(model: TModel) {
-  const visionOverride = readOverride((model as { visionOverride?: unknown }).visionOverride)
   const reasoningOverride = readOverride((model as { reasoningOverride?: unknown }).reasoningOverride)
-  const toolCallingOverride = readOverride((model as { toolCallingOverride?: unknown }).toolCallingOverride)
   const manualSupportsEmbedding = readExplicitBoolean((model as { manualSupportsEmbedding?: unknown }).manualSupportsEmbedding) ?? null
   const manualSupportsRerank = readExplicitBoolean((model as { manualSupportsRerank?: unknown }).manualSupportsRerank) ?? null
   const manualContextWindowTokens = normalizePositiveInteger((model as { manualContextWindowTokens?: unknown }).manualContextWindowTokens) ?? null
@@ -205,27 +140,13 @@ export function applyResolvedCapabilitiesToModel<TModel extends AiTemplateModelI
 
   return {
     ...model,
-    visionOverride,
     reasoningOverride,
-    toolCallingOverride,
     manualSupportsEmbedding,
     manualSupportsRerank,
     manualContextWindowTokens,
     manualMaxOutputTokens,
     ...resolveAiModelCapabilities(model),
   }
-}
-
-function supportsFunctionCallingByProvider(modelId: string, provider: string | undefined) {
-  if (isDeepSeekHybridInferenceModel(modelId) && (provider === 'dashscope' || provider === 'doubao')) {
-    return false
-  }
-
-  return FUNCTION_CALLING_REGEX.test(modelId)
-}
-
-function isDeepSeekHybridInferenceModel(modelId: string) {
-  return /deepseek-(?:v3|v3\.1|r1)/i.test(modelId)
 }
 
 function supportsReasoningByModel(modelId: string) {
@@ -292,10 +213,6 @@ function isHunyuanReasoningFamily(modelId: string) {
 
 function isMimoReasoningFamily(modelId: string) {
   return /\bmimo-v2\b/i.test(modelId)
-}
-
-function isImageOnlyModel(modelId: string) {
-  return /(?:dall-e|imagen|flux|midjourney|stable-diffusion|sdxl)/i.test(modelId)
 }
 
 function createAllowExcludeRegex(allowed: readonly string[], excluded: readonly string[]) {

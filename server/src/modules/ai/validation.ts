@@ -19,9 +19,7 @@ export type AiApiBindingInput = {
 export type AiTemplateModelInput = {
   id: string
   supportsStructuredOutputs: boolean
-  visionOverride?: 'auto' | 'enabled' | 'disabled'
   reasoningOverride?: 'auto' | 'enabled' | 'disabled'
-  toolCallingOverride?: 'auto' | 'enabled' | 'disabled'
   manualSupportsEmbedding?: boolean
   manualSupportsRerank?: boolean
   manualContextWindowTokens?: number
@@ -124,9 +122,7 @@ function normalizeModels(value: unknown) {
     uniqueModels.set(id, {
       id,
       supportsStructuredOutputs: Boolean(item.supportsStructuredOutputs),
-      ...readOptionalOverride(item.visionOverride, 'visionOverride'),
       ...readOptionalOverride(item.reasoningOverride, 'reasoningOverride'),
-      ...readOptionalOverride(item.toolCallingOverride, 'toolCallingOverride'),
       ...readOptionalBoolean(
         Object.prototype.hasOwnProperty.call(item, 'manualSupportsEmbedding')
           ? item.manualSupportsEmbedding

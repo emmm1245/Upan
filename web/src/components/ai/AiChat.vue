@@ -108,7 +108,6 @@ const props = withDefaults(defineProps<{
   transport: DefaultChatTransport<UIMessage>
   disabled?: boolean
   disabledReason?: string
-  supportsVision?: boolean
   uploadImage?: AIImageUploader
   uploadFile?: AIFileUploader
   draftStorageKey?: string
@@ -125,7 +124,6 @@ const props = withDefaults(defineProps<{
   chatInstance: undefined,
   disabled: false,
   disabledReason: '',
-  supportsVision: false,
   uploadImage: undefined,
   uploadFile: undefined,
   draftStorageKey: '',
@@ -179,7 +177,7 @@ const chat = props.chatInstance ?? new VueChat({
   },
 })
 
-const canUseFileInput = computed(() => Boolean(props.uploadFile || (props.supportsVision && props.uploadImage)))
+const canUseFileInput = computed(() => Boolean(props.uploadFile || props.uploadImage))
 const disabled = computed(() => Boolean(props.disabled) || uploadingFiles.value)
 const canSubmit = computed(() => {
   const uploadedFileCount = pendingFiles.value.filter((item) => item.uploadedUrl && !item.errorMessage).length

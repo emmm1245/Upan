@@ -15,7 +15,6 @@ export type AIModelOption = {
   label: string
   provider?: string
   description?: string
-  supportsVision?: boolean
   disabled?: boolean
   disabledReason?: string
 }

@@ -181,14 +181,6 @@
                         </template>
                         支持 Schema JSON
                       </n-tooltip>
-                      <n-tooltip v-if="model.supportsToolCalling" trigger="hover">
-                        <template #trigger>
-                          <span class="capability-dot capability-dot-active">
-                            <n-icon><Tools /></n-icon>
-                          </span>
-                        </template>
-                        工具调用
-                      </n-tooltip>
                       <n-tooltip v-if="model.supportsReasoning" trigger="hover">
                         <template #trigger>
                           <span class="capability-dot capability-dot-active">
@@ -306,7 +298,6 @@
 
           <div class="model-settings-meta">
             <span class="state-pill" :class="{ 'state-pill-active': editingModel.supportsStructuredOutputs }">Schema</span>
-            <span v-if="editingModel.supportsToolCalling" class="state-pill state-pill-active">工具</span>
             <span v-if="editingModel.supportsReasoning" class="state-pill state-pill-active">推理</span>
             <span v-if="editingModel.supportsVision" class="state-pill state-pill-active">视觉</span>
           </div>
@@ -323,9 +314,6 @@
               <n-button size="small" secondary :disabled="!editingModel.id || editingModel.id === draft.defaultModel" @click="handleSetDefaultModel(editingModelIndex)">
                 设为默认
               </n-button>
-              <n-button size="small" secondary :disabled="!editingModel.id" @click="handleToggleVisionSupport(editingModelIndex)">
-                {{ editingModel.supportsVision ? '关闭视觉' : '开启视觉' }}
-              </n-button>
               <n-button size="small" secondary :loading="structuredTestingIndex === editingModelIndex" :disabled="!editingModel.id" @click="handleStructuredTest(editingModelIndex)">
                 检测 Schema
               </n-button>
@@ -334,30 +322,12 @@
 
           <div class="model-override-grid">
             <div class="override-item">
-              <span class="override-label">视觉识别</span>
-              <n-select
-                :value="editingModel.visionOverride"
-                :options="capabilityOverrideOptions"
-                size="small"
-                @update:value="handleCapabilityOverrideChange(editingModelIndex, 'visionOverride', $event)"
-              />
-            </div>
-            <div class="override-item">
               <span class="override-label">推理识别</span>
               <n-select
                 :value="editingModel.reasoningOverride"
                 :options="capabilityOverrideOptions"
                 size="small"
                 @update:value="handleCapabilityOverrideChange(editingModelIndex, 'reasoningOverride', $event)"
-              />
-            </div>
-            <div class="override-item">
-              <span class="override-label">工具调用</span>
-              <n-select
-                :value="editingModel.toolCallingOverride"
-                :options="capabilityOverrideOptions"
-                size="small"
-                @update:value="handleCapabilityOverrideChange(editingModelIndex, 'toolCallingOverride', $event)"
               />
             </div>
           </div>
@@ -394,7 +364,6 @@ import {
 import {
   Json,
   Pin,
-  Tools,
 } from '@vicons/carbon'
 import reasoningIcon from '../../assets/BrainCircuit20Regular.svg?raw'
 
@@ -622,16 +591,13 @@ function handleAddModel() {
   draft.models.push({
     id: '',
     supportsStructuredOutputs: false,
-    visionOverride: 'auto',
     reasoningOverride: 'auto',
-    toolCallingOverride: 'auto',
     manualSupportsEmbedding: null,
     manualSupportsRerank: null,
     manualContextWindowTokens: null,
     manualMaxOutputTokens: null,
     supportsVision: false,
     supportsReasoning: false,
-    supportsToolCalling: false,
     supportsEmbedding: false,
     supportsRerank: false,
     contextWindowTokens: 128000,
@@ -687,19 +653,9 @@ function handleSetDefaultModel(index: number) {
   draft.defaultModel = modelId
 }
 
-function handleToggleVisionSupport(index: number) {
-  const targetModel = draft.models[index]
-  if (!targetModel?.id) {
-    return
-  }
-
-  targetModel.visionOverride = targetModel.supportsVision ? 'disabled' : 'enabled'
-  targetModel.supportsVision = !targetModel.supportsVision
-}
-
 function handleCapabilityOverrideChange(
   index: number,
-  key: 'visionOverride' | 'reasoningOverride' | 'toolCallingOverride',
+  key: 'reasoningOverride',
   value: string,
 ) {
   const targetModel = draft.models[index]
@@ -723,11 +679,6 @@ function buildModelActionOptions(index: number): DropdownOption[] {
       label: '设为默认',
       key: `${index}:default`,
       disabled: !model?.id || model.id === draft.defaultModel,
-    },
-    {
-      label: model?.supportsVision ? '关闭视觉' : '开启视觉',
-      key: `${index}:vision`,
-      disabled: !model?.id,
     },
     {
       label: '检测 Schema',
@@ -756,11 +707,6 @@ function handleModelAction(key: string | number) {
 
   if (action === 'default') {
     handleSetDefaultModel(index)
-    return
-  }
-
-  if (action === 'vision') {
-    handleToggleVisionSupport(index)
     return
   }
 
@@ -992,9 +938,7 @@ function serializeDraftModels(models: AiTemplate['models']): AiTemplatePayload['
   return models.map((model) => ({
     id: model.id,
     supportsStructuredOutputs: model.supportsStructuredOutputs,
-    visionOverride: model.visionOverride,
     reasoningOverride: model.reasoningOverride,
-    toolCallingOverride: model.toolCallingOverride,
     manualSupportsEmbedding: model.manualSupportsEmbedding,
     manualSupportsRerank: model.manualSupportsRerank,
     manualContextWindowTokens: model.manualContextWindowTokens,
@@ -1097,9 +1041,7 @@ function upsertTemplate(template: AiTemplate) {
 function normalizeDraftModel(model: AiTemplate['models'][number]): AiTemplate['models'][number] {
   return {
     ...model,
-    visionOverride: normalizeCapabilityOverride(model.visionOverride),
     reasoningOverride: normalizeCapabilityOverride(model.reasoningOverride),
-    toolCallingOverride: normalizeCapabilityOverride(model.toolCallingOverride),
   }
 }
 

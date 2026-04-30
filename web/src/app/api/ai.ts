@@ -7,16 +7,13 @@ export type AiProviderType = 'deepseek' | 'volcengine' | 'siliconflow' | 'models
 export type AiTemplateModel = {
   id: string
   supportsStructuredOutputs: boolean
-  visionOverride: AiCapabilityOverride
   reasoningOverride: AiCapabilityOverride
-  toolCallingOverride: AiCapabilityOverride
   manualSupportsEmbedding: boolean | null
   manualSupportsRerank: boolean | null
   manualContextWindowTokens: number | null
   manualMaxOutputTokens: number | null
   supportsVision: boolean
   supportsReasoning: boolean
-  supportsToolCalling: boolean
   supportsEmbedding: boolean
   supportsRerank: boolean
   contextWindowTokens: number
@@ -91,9 +88,7 @@ export type AiFeatureItem = {
 export type AiTemplateModelDraft = {
   id: string
   supportsStructuredOutputs: boolean
-  visionOverride: AiCapabilityOverride
   reasoningOverride: AiCapabilityOverride
-  toolCallingOverride: AiCapabilityOverride
   manualSupportsEmbedding: boolean | null
   manualSupportsRerank: boolean | null
   manualContextWindowTokens: number | null
@@ -245,16 +240,13 @@ export function createEmptyAiTemplateDraft(): AiTemplateDraft {
     models: [{
       id: '',
       supportsStructuredOutputs: false,
-      visionOverride: 'auto',
       reasoningOverride: 'auto',
-      toolCallingOverride: 'auto',
       manualSupportsEmbedding: null,
       manualSupportsRerank: null,
       manualContextWindowTokens: null,
       manualMaxOutputTokens: null,
       supportsVision: false,
       supportsReasoning: false,
-      supportsToolCalling: false,
       supportsEmbedding: false,
       supportsRerank: false,
       contextWindowTokens: 128000,

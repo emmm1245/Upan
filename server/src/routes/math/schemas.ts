@@ -80,13 +80,12 @@ export const mathSolverSessionSchema = {
     featureKey: { type: 'string' },
     templateId: { type: 'string' },
     model: { type: 'string' },
-    supportsVision: { type: 'boolean' },
     lastMessageAt: { type: 'string' },
     createdAt: { type: 'string' },
     updatedAt: { type: 'string' },
     messageCount: { type: 'number' },
   },
-  required: ['id', 'title', 'status', 'featureKey', 'templateId', 'model', 'supportsVision', 'lastMessageAt', 'createdAt', 'updatedAt', 'messageCount'],
+  required: ['id', 'title', 'status', 'featureKey', 'templateId', 'model', 'lastMessageAt', 'createdAt', 'updatedAt', 'messageCount'],
 } as const
 
 export const mathSolverMessagePartSchema = {
@@ -121,7 +120,6 @@ export const mathSolverRuntimeSchema = {
     templateId: { type: 'string' },
     templateName: { type: 'string' },
     model: { type: 'string' },
-    supportsVision: { type: 'boolean' },
   },
-  required: ['featureKey', 'templateId', 'templateName', 'model', 'supportsVision'],
+  required: ['featureKey', 'templateId', 'templateName', 'model'],
 } as const

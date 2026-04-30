@@ -103,7 +103,6 @@ type SolverRuntimeConfig = {
   featureKey: string
   templateId: string
   model: string
-  supportsVision: boolean
 }
 
 export type MathSolverSessionDetail = {
@@ -130,14 +129,12 @@ export function getMathSolverSessionDetail(sessionId: string): MathSolverSession
 
 export function getMathSolverRuntimeInfo() {
   const { binding, template } = resolveAiFeatureConfig(MATH_SOLVER_FEATURE_KEY)
-  const modelCapability = template.models.find((item) => item.id === binding.model)
 
   return {
     featureKey: MATH_SOLVER_FEATURE_KEY,
     templateId: template.id,
     templateName: template.name,
     model: binding.model,
-    supportsVision: Boolean(modelCapability?.supportsVision),
   }
 }
 
@@ -151,7 +148,6 @@ export function createMathSolverSessionRecord(input: MathSolverSessionCreateInpu
     featureKey: runtime.featureKey,
     templateId: runtime.templateId,
     model: runtime.model,
-    supportsVision: runtime.supportsVision,
     createdAt: now,
   })
 }
@@ -184,14 +180,13 @@ export async function prepareMathSolverChat(input: MathSolverChatInput) {
   const nextTitle = session.title && session.title !== DEFAULT_SESSION_TITLE
     ? undefined
     : buildSessionTitleFromMessage(input.message.parts)
-  const persistedUserMessage = persistIncomingUserMessage(session.id, input.message, runtime)
+  const persistedUserMessage = persistIncomingUserMessage(session.id, input.message)
   const now = new Date().toISOString()
 
   updateMathSolverSession(session.id, {
     ...(typeof nextTitle === 'string' ? { title: nextTitle } : {}),
     templateId: runtime.templateId,
     model: runtime.model,
-    supportsVision: runtime.supportsVision,
     lastMessageAt: now,
     updatedAt: now,
   })
@@ -222,7 +217,6 @@ export async function prepareMathSolverChat(input: MathSolverChatInput) {
       updateMathSolverSession(session.id, {
         templateId: runtime.templateId,
         model: runtime.model,
-        supportsVision: runtime.supportsVision,
         lastMessageAt: finishedAt,
         updatedAt: finishedAt,
       })
@@ -237,7 +231,6 @@ function readSessionRuntime(session: MathSolverSessionRecord): SolverRuntimeConf
     featureKey: current.featureKey,
     templateId: current.templateId,
     model: current.model,
-    supportsVision: current.supportsVision,
   }
 }
 
@@ -267,7 +260,6 @@ function listModelReadyUiMessages(sessionId: string): ModelMessage[] {
 function persistIncomingUserMessage(
   sessionId: string,
   message: MathSolverChatInput['message'],
-  runtime: SolverRuntimeConfig,
 ) {
   const createdAt = new Date().toISOString()
   const storedParts: Array<Record<string, unknown>> = []
@@ -295,10 +287,6 @@ function persistIncomingUserMessage(
         text: part.text,
       })
       return
-    }
-
-    if (!runtime.supportsVision) {
-      throw new Error('当前模型未开启图片输入能力，请切换到支持多模态的模型后再上传图片。')
     }
 
     if (!part.mediaType.startsWith('image/')) {

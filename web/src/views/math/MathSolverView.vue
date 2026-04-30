@@ -47,7 +47,6 @@
           :chat-id="currentDetail.session.id"
           :initial-messages="currentDetail.messages"
           :transport="chatTransport"
-          :supports-vision="currentDetail.session.supportsVision"
           :upload-image="uploadMathSolverImage"
           :draft-storage-key="`upan.math.solver.draft.${currentDetail.session.id}`"
           :disabled="Boolean(runtimeError)"
@@ -99,7 +98,7 @@ const solverTemplates = ref<Array<{
   id: string
   name: string
   defaultModel: string
-  models: Array<{ id: string; supportsStructuredOutputs: boolean; supportsVision: boolean }>
+  models: Array<{ id: string; supportsStructuredOutputs: boolean }>
 }>>([])
 const sessions = ref<MathSolverSessionRecord[]>([])
 const currentDetail = ref<MathSolverSessionDetailRecord | null>(null)
@@ -126,7 +125,6 @@ const modelOptions = computed(() => {
     label: model.id,
     provider: template?.name,
     description: model.supportsStructuredOutputs ? '支持 Schema JSON' : '普通 JSON',
-    supportsVision: model.supportsVision,
   }))
 })
 

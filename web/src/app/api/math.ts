@@ -101,7 +101,6 @@ export type MathSolverRuntimeRecord = {
   templateId: string
   templateName: string
   model: string
-  supportsVision: boolean
 }
 
 export type MathSolverSessionRecord = {
@@ -111,7 +110,6 @@ export type MathSolverSessionRecord = {
   featureKey: string
   templateId: string
   model: string
-  supportsVision: boolean
   lastMessageAt: string
   createdAt: string
   updatedAt: string
