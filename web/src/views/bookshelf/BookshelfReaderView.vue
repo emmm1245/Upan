@@ -44,6 +44,20 @@
             <n-button @click="fitToWidth">适应宽度</n-button>
           </div>
 
+          <div class="find-actions">
+            <n-input
+              v-model:value="findQuery"
+              clearable
+              size="small"
+              placeholder="搜索文字"
+              @keyup.enter="searchNext"
+              @clear="clearSearch"
+            />
+            <n-button @click="searchPrevious">上一处</n-button>
+            <n-button type="primary" @click="searchNext">下一处</n-button>
+            <n-text depth="3" class="find-status">{{ findStatusText }}</n-text>
+          </div>
+
           <n-button secondary @click="showOutline = true">目录</n-button>
           <n-button secondary @click="showSettings = true">设置</n-button>
           <n-button v-if="isCopyReader" secondary @click="returnToMainReader">
@@ -155,6 +169,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   NAlert,
   NButton,
+  NInput,
   NInputNumber,
   NSwitch,
   NText,
@@ -163,6 +178,7 @@ import {
 } from 'naive-ui'
 import {
   EventBus,
+  PDFFindController,
   PDFLinkService,
   PDFViewer,
 } from 'pdfjs-dist/legacy/web/pdf_viewer.mjs'
@@ -197,6 +213,10 @@ const showSettings = ref(false)
 const outlineItems = ref<PdfOutlineNode[]>([])
 const outlineMap = ref(new Map<string, number | null>())
 const outlineLoading = ref(false)
+const findQuery = ref('')
+const findMatchesCurrent = ref(0)
+const findMatchesTotal = ref(0)
+const findPending = ref(false)
 const viewerContainerRef = ref<HTMLDivElement | null>(null)
 const viewerRef = ref<HTMLDivElement | null>(null)
 const saveTimer = ref<number | null>(null)
@@ -209,6 +229,7 @@ let pdfDocument: PDFDocumentProxy | null = null
 let pdfLoadingTask: PDFDocumentLoadingTask | null = null
 let eventBus: EventBus | null = null
 let linkService: PDFLinkService | null = null
+let findController: PDFFindController | null = null
 let pdfViewer: PDFViewer | null = null
 let dragPointerStartX = 0
 let dragPointerStartY = 0
@@ -221,6 +242,7 @@ let initialRenderPromise: Promise<void> | null = null
 let jumpRenderTargetPage: number | null = null
 let jumpRenderStartedAt: number | null = null
 let readerLoadSequence = 0
+let activeFindQuery = ''
 
 const maxJumpPage = computed(() => {
   if (!book.value) {
@@ -240,6 +262,22 @@ onMounted(() => {
 
 watch(() => route.params.bookId, () => {
   void loadReader()
+})
+
+const findStatusText = computed(() => {
+  if (!findQuery.value.trim()) {
+    return ''
+  }
+
+  if (findPending.value) {
+    return '搜索中'
+  }
+
+  if (findMatchesTotal.value === 0) {
+    return '无结果'
+  }
+
+  return `${findMatchesCurrent.value} / ${findMatchesTotal.value}`
 })
 
 watch(() => route.query.copy, () => {
@@ -272,6 +310,11 @@ async function loadReader() {
   outlineMap.value = new Map()
   showOutline.value = false
   showSettings.value = false
+  findQuery.value = ''
+  findMatchesCurrent.value = 0
+  findMatchesTotal.value = 0
+  findPending.value = false
+  activeFindQuery = ''
 
   let loadingTask: PDFDocumentLoadingTask | null = null
 
@@ -344,12 +387,17 @@ async function initOfficialViewer(document: PDFDocumentProxy, currentBook: Books
   linkService = new PDFLinkService({
     eventBus,
   })
+  findController = new PDFFindController({
+    eventBus,
+    linkService,
+  })
   pdfViewer = new PDFViewer({
     container,
     viewer: viewerElement,
     eventBus,
     linkService,
-    textLayerMode: 0,
+    findController,
+    textLayerMode: 1,
     annotationMode: 0,
     removePageBorders: true,
     maxCanvasPixels: 1_600_000,
@@ -364,6 +412,7 @@ async function initOfficialViewer(document: PDFDocumentProxy, currentBook: Books
 
   linkService.setViewer(pdfViewer)
   linkService.setDocument(document)
+  findController.setDocument(document)
   pendingInitialPageNumber = clampPage(currentBook.currentPage, currentBook.pageCount)
   initialRenderTargetPage = pendingInitialPageNumber
   initialRenderPromise = new Promise<void>((resolve) => {
@@ -432,6 +481,20 @@ function bindViewerEvents() {
     if (typeof event.scale === 'number') {
       currentScale.value = event.scale
     }
+  })
+
+  eventBus.on('updatefindcontrolstate', (event: {
+    state?: number
+    matchesCount?: { current?: number; total?: number }
+  }) => {
+    findPending.value = event.state === 3
+    updateFindMatches(event.matchesCount)
+  })
+
+  eventBus.on('updatefindmatchescount', (event: {
+    matchesCount?: { current?: number; total?: number }
+  }) => {
+    updateFindMatches(event.matchesCount)
   })
 }
 
@@ -599,6 +662,54 @@ function handleJump() {
   pdfViewer.currentPageNumber = targetPage
 }
 
+function searchPrevious() {
+  dispatchFind(true)
+}
+
+function searchNext() {
+  dispatchFind(false)
+}
+
+function clearSearch() {
+  findMatchesCurrent.value = 0
+  findMatchesTotal.value = 0
+  findPending.value = false
+  dispatchFind(false)
+}
+
+function dispatchFind(findPrevious: boolean) {
+  if (!eventBus || !findController) {
+    return
+  }
+
+  const query = findQuery.value.trim()
+  eventBus.dispatch('find', {
+    source: findController,
+    type: activeFindQuery === query ? 'again' : '',
+    query,
+    phraseSearch: true,
+    caseSensitive: false,
+    entireWord: false,
+    highlightAll: Boolean(query),
+    findPrevious,
+    matchDiacritics: false,
+  })
+
+  if (!query) {
+    activeFindQuery = ''
+    findMatchesCurrent.value = 0
+    findMatchesTotal.value = 0
+    findPending.value = false
+  } else {
+    activeFindQuery = query
+  }
+}
+
+function updateFindMatches(matchesCount?: { current?: number; total?: number }) {
+  findMatchesCurrent.value = matchesCount?.current ?? 0
+  findMatchesTotal.value = matchesCount?.total ?? 0
+}
+
 async function handleOutlineSelected(keys: Array<string | number>) {
   const key = String(keys[0] ?? '')
   const pageNumber = outlineMap.value.get(key) ?? null
@@ -759,6 +870,11 @@ function destroyViewer() {
     linkService = null
   }
 
+  if (findController) {
+    findController.setDocument(null as never)
+    findController = null
+  }
+
   if (pdfDocument) {
     void pdfDocument.destroy()
     pdfDocument = null
@@ -811,10 +927,24 @@ function destroyViewer() {
 }
 
 .page-jump,
-.zoom-actions {
+.zoom-actions,
+.find-actions {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.find-actions {
+  min-width: 360px;
+}
+
+.find-actions :deep(.n-input) {
+  width: 150px;
+}
+
+.find-status {
+  min-width: 56px;
+  font-size: 12px;
 }
 
 .toolbar-text {
@@ -859,6 +989,17 @@ function destroyViewer() {
 
 :deep(.pdfViewer.removePageBorders .page) {
   margin: 0 auto 10px !important;
+}
+
+:deep(.textLayer span::selection) {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  background: rgba(41, 121, 255, 0.22);
+}
+
+:deep(.textLayer span::-moz-selection) {
+  color: transparent;
+  background: rgba(41, 121, 255, 0.22);
 }
 
 .overlay-mask {
