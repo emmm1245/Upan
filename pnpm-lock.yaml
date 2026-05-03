@@ -135,6 +135,9 @@ importers:
       better-sqlite3:
         specifier: ^12.8.0
         version: 12.8.0
+      extract-zip:
+        specifier: ^2.0.1
+        version: 2.0.1
       fastify:
         specifier: ^5.8.2
         version: 5.8.2
