@@ -59,6 +59,7 @@
           </div>
 
           <n-button secondary @click="showOutline = true">目录</n-button>
+          <n-button secondary @click="showAssistant = true">AI 助手</n-button>
           <n-button secondary @click="showSettings = true">设置</n-button>
           <n-button v-if="isCopyReader" secondary @click="returnToMainReader">
             返回原书
@@ -152,6 +153,13 @@
           />
         </div>
       </aside>
+
+      <BookshelfReaderAssistantModal
+        :key="book.id"
+        v-model:show="showAssistant"
+        :book-id="book.id"
+        :current-page="currentPage"
+      />
     </template>
 
     <BookshelfPageLoader
@@ -193,6 +201,7 @@ import {
 } from '../../app/api/bookshelf'
 import { useBookshelfReaderDockStore } from '../../app/store/bookshelf-reader-dock'
 import BookshelfPageLoader from '../../components/bookshelf/BookshelfPageLoader.vue'
+import BookshelfReaderAssistantModal from '../../components/bookshelf/BookshelfReaderAssistantModal.vue'
 import BookshelfWorkspaceShell from '../../components/bookshelf/BookshelfWorkspaceShell.vue'
 import { getErrorMessage } from '../../app/utils/error'
 import { createPdfDocumentTask, resolvePdfOutline, type PdfOutlineNode } from '../../app/utils/pdf'
@@ -209,6 +218,7 @@ const currentPage = ref(1)
 const currentScale = ref(1)
 const jumpInput = ref<number | null>(1)
 const showOutline = ref(false)
+const showAssistant = ref(false)
 const showSettings = ref(false)
 const outlineItems = ref<PdfOutlineNode[]>([])
 const outlineMap = ref(new Map<string, number | null>())
@@ -309,6 +319,7 @@ async function loadReader() {
   outlineItems.value = []
   outlineMap.value = new Map()
   showOutline.value = false
+  showAssistant.value = false
   showSettings.value = false
   findQuery.value = ''
   findMatchesCurrent.value = 0

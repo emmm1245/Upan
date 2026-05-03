@@ -6,8 +6,11 @@ import { pipeline } from 'node:stream/promises'
 
 import type { FastifyPluginAsync } from 'fastify'
 import type { MultipartFile } from '@fastify/multipart'
+import type { UIMessage } from 'ai'
 
 import { getRuntimePaths } from '../config/paths'
+import type { RuntimeMode } from '../config/runtime-mode'
+import type { AiReasoningEffort } from '../modules/ai/reasoning-controls'
 import {
   createBookshelfFolder,
   createBookshelfNote,
@@ -50,6 +53,14 @@ import {
   normalizeBookshelfBookReadingUpdateInput,
   normalizeBookshelfBookRenameInput,
 } from '../modules/bookshelf/validation'
+import {
+  prepareBookshelfReaderAssistantChat,
+  getBookshelfReaderAssistantRuntimeInfo,
+  recoverBookshelfMineruJobs,
+  refreshBookshelfMineruJob,
+  startOrRetryBookshelfMineruJob,
+} from '../modules/bookshelf/mineru-service'
+import { buildUiMessageStreamHeaders } from './math/helpers'
 
 const errorSchema = {
   type: 'object',
@@ -154,8 +165,81 @@ const bookshelfReadingSlotQuerySchema = {
   },
 } as const
 
-export const bookshelfRoutes: FastifyPluginAsync = async (app) => {
+const bookshelfMineruChunkSchema = {
+  type: 'object',
+  properties: {
+    chunkIndex: { type: 'number' },
+    pageStart: { type: 'number' },
+    pageEnd: { type: 'number' },
+    state: { type: 'string' },
+    errorMessage: { type: 'string' },
+    extractedPages: { type: 'number' },
+    totalPages: { type: 'number' },
+  },
+  required: ['chunkIndex', 'pageStart', 'pageEnd', 'state', 'errorMessage', 'extractedPages', 'totalPages'],
+} as const
+
+const bookshelfMineruJobSchema = {
+  type: 'object',
+  properties: {
+    bookId: { type: 'string' },
+    state: { type: 'string' },
+    totalPages: { type: 'number' },
+    completedPages: { type: 'number' },
+    totalChunks: { type: 'number' },
+    completedChunks: { type: 'number' },
+    errorMessage: { type: 'string' },
+    updatedAt: { type: 'string' },
+    finishedAt: { type: 'string' },
+    chunks: {
+      type: 'array',
+      items: bookshelfMineruChunkSchema,
+    },
+  },
+  required: [
+    'bookId',
+    'state',
+    'totalPages',
+    'completedPages',
+    'totalChunks',
+    'completedChunks',
+    'errorMessage',
+    'updatedAt',
+    'finishedAt',
+    'chunks',
+  ],
+} as const
+
+const bookshelfAssistantRuntimeSchema = {
+  type: 'object',
+  properties: {
+    featureKey: { type: 'string' },
+    templateId: { type: 'string' },
+    templateName: { type: 'string' },
+    model: { type: 'string' },
+    providerType: { type: 'string' },
+    reasoningControl: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: ['none', 'toggle', 'effort'] },
+        defaultEnabled: { type: 'boolean' },
+        defaultEffort: { type: 'string', enum: ['minimal', 'low', 'medium', 'high'] },
+        efforts: {
+          type: 'array',
+          items: { type: 'string', enum: ['minimal', 'low', 'medium', 'high'] },
+        },
+      },
+      required: ['mode'],
+    },
+  },
+  required: ['featureKey', 'templateId', 'templateName', 'model', 'providerType', 'reasoningControl'],
+} as const
+
+export const bookshelfRoutes: FastifyPluginAsync<{ runtimeMode?: RuntimeMode }> = async (app, options) => {
   const runtimePaths = getRuntimePaths()
+  const runtimeMode = options.runtimeMode ?? 'legacy-web'
+
+  recoverBookshelfMineruJobs()
 
   app.get('/books', {
     schema: {
@@ -830,6 +914,7 @@ export const bookshelfRoutes: FastifyPluginAsync = async (app) => {
       let fileName = ''
       let nameValue: unknown = ''
       let pageCountValue: unknown = ''
+      let enableMineruValue: unknown = false
       let hasPdfFile = false
       let hasThumbnailFile = false
       const bookId = randomUUID()
@@ -866,6 +951,11 @@ export const bookshelfRoutes: FastifyPluginAsync = async (app) => {
 
         if (part.fieldname === 'pageCount') {
           pageCountValue = part.value
+          continue
+        }
+
+        if (part.fieldname === 'enableMineru') {
+          enableMineruValue = part.value
         }
       }
 
@@ -892,6 +982,10 @@ export const bookshelfRoutes: FastifyPluginAsync = async (app) => {
 
       if (!item) {
         throw new Error('导入书籍失败。')
+      }
+
+      if (readBooleanFormValue(enableMineruValue)) {
+        void startOrRetryBookshelfMineruJob(item.id)
       }
 
       reply.code(201)
@@ -949,6 +1043,197 @@ export const bookshelfRoutes: FastifyPluginAsync = async (app) => {
     }
 
     return { item }
+  })
+
+  app.get('/books/:id/mineru', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '获取 PDF MinerU 解析状态',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: {
+              anyOf: [bookshelfMineruJobSchema, { type: 'null' }],
+            },
+          },
+          required: ['item'],
+        },
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '')
+    const book = id ? getBookshelfBookById(id) : null
+
+    if (!book) {
+      reply.code(404)
+      return { message: '书籍不存在。' }
+    }
+
+    return {
+      item: await refreshBookshelfMineruJob(id),
+    }
+  })
+
+  app.post('/books/:id/mineru', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '开始或重试 PDF MinerU 解析',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: {
+              anyOf: [bookshelfMineruJobSchema, { type: 'null' }],
+            },
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const id = String((request.params as { id?: string }).id ?? '')
+      const item = id ? await startOrRetryBookshelfMineruJob(id) : null
+
+      if (!item) {
+        reply.code(404)
+        return { message: '书籍不存在。' }
+      }
+
+      return { item }
+    } catch (error) {
+      reply.code(error instanceof Error && error.message.includes('不存在') ? 404 : 400)
+      return {
+        message: error instanceof Error ? error.message : '启动 MinerU 解析失败。',
+      }
+    }
+  })
+
+  app.post('/books/:id/assistant/chat', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: 'PDF 阅读助手临时对话',
+      body: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          currentPage: { type: 'number' },
+          contextMode: { type: 'string', enum: ['nearby', 'deep'] },
+          reasoning: {
+            type: 'object',
+            properties: {
+              enabled: { type: 'boolean' },
+              effort: { type: 'string', enum: ['minimal', 'low', 'medium', 'high'] },
+            },
+          },
+          message: { type: 'object' },
+          messages: {
+            type: 'array',
+            items: { type: 'object' },
+          },
+        },
+        required: ['id', 'currentPage'],
+      },
+      response: {
+        200: {
+          type: 'null',
+          description: '返回 AI SDK UI Message stream。',
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const id = String((request.params as { id?: string }).id ?? '')
+      const input = normalizeAssistantChatInput(id, request.body)
+      const prepared = await prepareBookshelfReaderAssistantChat(input)
+
+      reply.hijack()
+      prepared.result.pipeUIMessageStreamToResponse(reply.raw, {
+        headers: buildUiMessageStreamHeaders(
+          runtimeMode,
+          typeof request.headers.origin === 'string' ? request.headers.origin : undefined,
+        ),
+        originalMessages: prepared.originalMessages,
+        generateMessageId: () => randomUUID(),
+        sendReasoning: true,
+        onError: (error) => {
+          request.log.error({
+            bookId: input.bookId,
+            error,
+          }, 'bookshelf reader assistant stream error')
+          return error instanceof Error ? error.message : 'PDF 助手响应失败。'
+        },
+      })
+    } catch (error) {
+      reply.code(error instanceof Error && error.message.includes('不存在') ? 404 : 400)
+      return {
+        message: error instanceof Error ? error.message : 'PDF 助手响应失败。',
+      }
+    }
+  })
+
+  app.get('/books/:id/assistant/runtime', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '获取 PDF 阅读助手运行配置',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: bookshelfAssistantRuntimeSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '')
+    const book = id ? getBookshelfBookById(id) : null
+
+    if (!book) {
+      reply.code(404)
+      return { message: '书籍不存在。' }
+    }
+
+    try {
+      return {
+        item: getBookshelfReaderAssistantRuntimeInfo(),
+      }
+    } catch (error) {
+      reply.code(400)
+      return {
+        message: error instanceof Error ? error.message : '读取 PDF 助手配置失败。',
+      }
+    }
   })
 
   app.patch('/books/:id', {
@@ -1107,6 +1392,7 @@ export const bookshelfRoutes: FastifyPluginAsync = async (app) => {
     deleteBookshelfBook(id)
     safeUnlink(assets.filePath)
     safeUnlink(assets.thumbnailPath)
+    safeRm(path.join(runtimePaths.bookshelfMineruDir, id))
 
     return { ok: true }
   })
@@ -1146,5 +1432,77 @@ function safeUnlink(targetPath: string) {
     fs.unlinkSync(targetPath)
   } catch {
     // 忽略文件已经不存在的情况。
+  }
+}
+
+function safeRm(targetPath: string) {
+  try {
+    fs.rmSync(targetPath, { recursive: true, force: true })
+  } catch {
+    // 忽略清理失败，避免影响书籍删除主流程。
+  }
+}
+
+function readBooleanFormValue(value: unknown) {
+  return value === true || value === 'true' || value === '1'
+}
+
+function normalizeAssistantChatInput(bookId: string, body: unknown) {
+  if (typeof body !== 'object' || body === null) {
+    throw new Error('请求体无效。')
+  }
+
+  const record = body as {
+    currentPage?: unknown
+    contextMode?: unknown
+    reasoning?: unknown
+    message?: unknown
+    messages?: unknown
+  }
+  const currentPage = Number(record.currentPage)
+
+  if (!bookId) {
+    throw new Error('书籍不存在。')
+  }
+
+  if (!Number.isFinite(currentPage) || currentPage < 1) {
+    throw new Error('当前页码无效。')
+  }
+
+  const messages = Array.isArray(record.messages)
+    ? record.messages
+    : record.message
+      ? [record.message]
+      : []
+
+  if (messages.length === 0) {
+    throw new Error('请输入问题。')
+  }
+
+  return {
+    bookId,
+    currentPage: Math.floor(currentPage),
+    contextMode: (record.contextMode === 'deep' ? 'deep' : 'nearby') as 'nearby' | 'deep',
+    reasoning: normalizeAssistantReasoning(record.reasoning),
+    messages: messages as UIMessage[],
+  }
+}
+
+function normalizeAssistantReasoning(input: unknown) {
+  if (typeof input !== 'object' || input === null) {
+    return {
+      enabled: null,
+      effort: null,
+    }
+  }
+
+  const record = input as Record<string, unknown>
+  const effort: AiReasoningEffort | null = record.effort === 'minimal' || record.effort === 'low' || record.effort === 'medium' || record.effort === 'high'
+    ? record.effort as AiReasoningEffort
+    : null
+
+  return {
+    enabled: typeof record.enabled === 'boolean' ? record.enabled : null,
+    effort,
   }
 }

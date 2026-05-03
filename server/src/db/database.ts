@@ -11,6 +11,7 @@ import {
   ensureAiTemplateColumns,
   ensureBookshelfBookColumns,
   ensureBookshelfBookReadingSessionsTable,
+  ensureBookshelfMineruTables,
   ensureBookshelfNotebookColumns,
   ensureEnglishAiDictionaryTable,
   ensureGraduateDictionary,
@@ -29,6 +30,7 @@ function createDatabase() {
 
   fs.mkdirSync(runtimePaths.dataDir, { recursive: true })
   fs.mkdirSync(runtimePaths.bookshelfNotebooksDir, { recursive: true })
+  fs.mkdirSync(runtimePaths.bookshelfMineruDir, { recursive: true })
   fs.mkdirSync(runtimePaths.mathSolverUploadsDir, { recursive: true })
 
   const db = new Database(runtimePaths.databaseFile)
@@ -49,6 +51,7 @@ function createDatabase() {
   ensureUAgentColumns(db)
   ensureBookshelfBookColumns(db)
   ensureBookshelfBookReadingSessionsTable(db)
+  ensureBookshelfMineruTables(db)
   ensureBookshelfNotebookColumns(db)
   applyDatabaseMigrations(db, runtimePaths)
 

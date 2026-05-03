@@ -42,6 +42,8 @@
           <span class="scroll-to-bottom-icon" aria-hidden="true" v-html="arrowDownIcon"></span>
         </button>
 
+        <slot name="composer-toolbar"></slot>
+
         <AiComposer
           class="workspace-input"
           v-model="inputValue"

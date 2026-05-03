@@ -153,6 +153,12 @@ export function ensureAiApiBindingsTable(db: Database.Database) {
     updated_at: now,
   })
 
+  insertBinding.run({
+    binding_key: 'mineru',
+    api_key: '',
+    updated_at: now,
+  })
+
   const tavilyBinding = db
     .prepare('SELECT api_key FROM ai_api_bindings WHERE binding_key = ?')
     .get('tavily') as { api_key: string } | undefined
@@ -387,6 +393,41 @@ export function ensureBookshelfBookReadingSessionsTable(db: Database.Database) {
       created_at,
       updated_at
     FROM bookshelf_books
+  `)
+}
+
+export function ensureBookshelfMineruTables(db: Database.Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS bookshelf_mineru_jobs (
+      book_id TEXT PRIMARY KEY,
+      state TEXT NOT NULL,
+      pages_json_path TEXT NOT NULL DEFAULT '',
+      error_message TEXT NOT NULL DEFAULT '',
+      total_pages INTEGER NOT NULL DEFAULT 0,
+      completed_pages INTEGER NOT NULL DEFAULT 0,
+      total_chunks INTEGER NOT NULL DEFAULT 0,
+      completed_chunks INTEGER NOT NULL DEFAULT 0,
+      started_at TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT '',
+      finished_at TEXT NOT NULL DEFAULT '',
+      FOREIGN KEY (book_id) REFERENCES bookshelf_books(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS bookshelf_mineru_job_chunks (
+      id TEXT PRIMARY KEY,
+      book_id TEXT NOT NULL,
+      chunk_index INTEGER NOT NULL,
+      page_start INTEGER NOT NULL,
+      page_end INTEGER NOT NULL,
+      state TEXT NOT NULL,
+      batch_id TEXT NOT NULL DEFAULT '',
+      error_message TEXT NOT NULL DEFAULT '',
+      extracted_pages INTEGER NOT NULL DEFAULT 0,
+      total_pages INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT '',
+      FOREIGN KEY (book_id) REFERENCES bookshelf_books(id) ON DELETE CASCADE,
+      UNIQUE (book_id, chunk_index)
+    );
   `)
 }
 

@@ -19,6 +19,8 @@ type AiConversationOptions = {
   system?: string
   messages: ModelMessage[]
   maxOutputTokens?: number
+  useProviderDefaultTemperature?: boolean
+  reasoningPreference?: AiReasoningPreferenceInput | null
 }
 
 type AiObjectPromptOptions<TSchema extends ZodTypeAny> = AiPromptOptions & {
@@ -162,9 +164,11 @@ export function streamAiConversation(featureKey: string, options: AiConversation
   const { binding, template } = resolveAiFeatureConfig(featureKey)
 
   return streamText({
-    model: createAiChatModel(template, binding.model),
+    model: createAiChatModel(template, binding.model, {
+      ...(options.reasoningPreference === undefined ? {} : { reasoningPreference: options.reasoningPreference }),
+    }),
     messages: options.messages,
-    temperature: binding.temperature,
+    ...(options.useProviderDefaultTemperature ? {} : { temperature: binding.temperature }),
     timeout: {
       chunkMs: binding.timeoutMs,
     },

@@ -45,12 +45,14 @@ export async function buildApp(options: BuildAppOptions = {}) {
   const bookshelfFilesRoot = runtimePaths.bookshelfFilesDir
   const bookshelfThumbnailsRoot = runtimePaths.bookshelfThumbnailsDir
   const bookshelfNotebooksRoot = runtimePaths.bookshelfNotebooksDir
+  const bookshelfMineruRoot = runtimePaths.bookshelfMineruDir
   const mathSolverUploadsRoot = runtimePaths.mathSolverUploadsDir
   const uagentUploadsRoot = runtimePaths.uagentUploadsDir
 
   fs.mkdirSync(bookshelfFilesRoot, { recursive: true })
   fs.mkdirSync(bookshelfThumbnailsRoot, { recursive: true })
   fs.mkdirSync(bookshelfNotebooksRoot, { recursive: true })
+  fs.mkdirSync(bookshelfMineruRoot, { recursive: true })
   fs.mkdirSync(mathSolverUploadsRoot, { recursive: true })
   fs.mkdirSync(uagentUploadsRoot, { recursive: true })
 
@@ -179,6 +181,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
 
   await app.register(bookshelfRoutes, {
     prefix: '/api/bookshelf',
+    runtimeMode,
   })
 
   const normalizedRendererDir = typeof rendererDir === 'string' && rendererDir.trim()

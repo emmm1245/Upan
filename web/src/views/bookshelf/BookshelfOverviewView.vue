@@ -40,6 +40,9 @@
           placeholder="请输入书名"
           @keydown.enter.prevent="handleImport"
         />
+        <n-checkbox v-model:checked="importForm.enableMineru">
+          用 MinerU 解析，启用 PDF AI 助手
+        </n-checkbox>
         <n-button type="primary" :loading="importing" @click="handleImport">
           确认导入
         </n-button>
@@ -79,6 +82,9 @@
         <div class="book-copy">
           <h3 class="book-title">{{ book.name }}</h3>
           <p class="book-meta">{{ book.pageCount }} 页</p>
+          <n-button size="tiny" tertiary class="mineru-button" @click.stop="openMineruModal(book)">
+            解析进度
+          </n-button>
         </div>
       </article>
     </div>
@@ -93,20 +99,93 @@
       @confirm="handleRename"
     />
 
+    <n-modal v-model:show="showMineruModal" preset="card" class="mineru-modal" title="MinerU 解析进度">
+      <div v-if="mineruTargetBook" class="mineru-content">
+        <div class="mineru-header">
+          <div>
+            <div class="mineru-book-name">{{ mineruTargetBook.name }}</div>
+            <div class="mineru-muted">{{ mineruTargetBook.pageCount }} 页</div>
+          </div>
+          <div class="mineru-state-group">
+            <n-text v-if="mineruRefreshing" depth="3" class="mineru-refreshing">刷新中</n-text>
+            <n-tag :type="mineruStateTag.type" size="small">{{ mineruStateTag.label }}</n-tag>
+          </div>
+        </div>
+
+        <n-spin v-if="mineruInitialLoading" size="small" />
+
+        <template v-else>
+          <n-alert v-if="mineruErrorMessage" type="error" :show-icon="false">
+            {{ mineruErrorMessage }}
+          </n-alert>
+
+          <n-empty v-if="!mineruJob" description="这本书还没有创建解析任务。" />
+
+          <template v-else>
+            <div class="mineru-progress-grid">
+              <div>
+                <span>页数</span>
+                <strong>{{ mineruJob.completedPages }} / {{ mineruJob.totalPages }}</strong>
+              </div>
+              <div>
+                <span>分片</span>
+                <strong>{{ mineruJob.completedChunks }} / {{ mineruJob.totalChunks }}</strong>
+              </div>
+            </div>
+
+            <n-progress
+              type="line"
+              :percentage="mineruProgressPercent"
+              :show-indicator="false"
+              processing
+            />
+
+            <n-alert v-if="mineruJob.errorMessage" type="error" :show-icon="false">
+              {{ mineruJob.errorMessage }}
+            </n-alert>
+
+            <div class="chunk-list">
+              <div v-for="chunk in mineruJob.chunks" :key="chunk.chunkIndex" class="chunk-row">
+                <span>第 {{ chunk.pageStart }}-{{ chunk.pageEnd }} 页</span>
+                <span>{{ formatChunkProgress(chunk) }}</span>
+                <n-tag :type="getStateTag(chunk.state).type" size="small">
+                  {{ getStateTag(chunk.state).label }}
+                </n-tag>
+              </div>
+            </div>
+          </template>
+
+          <div class="mineru-actions">
+            <n-button @click="loadMineruJob">刷新</n-button>
+            <n-button
+              type="primary"
+              :loading="mineruStarting"
+              @click="handleStartMineruJob"
+            >
+              {{ mineruJob ? '重新解析' : '开始解析' }}
+            </n-button>
+          </div>
+        </template>
+      </div>
+    </n-modal>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   NAlert,
   NButton,
   NCard,
+  NCheckbox,
   NDropdown,
   NEmpty,
   NInput,
+  NModal,
+  NProgress,
   NSpin,
+  NTag,
   useMessage,
   type DropdownOption,
 } from 'naive-ui'
@@ -114,9 +193,14 @@ import {
 import {
   deleteBookshelfBook,
   fetchBookshelfBooks,
+  fetchBookshelfMineruJob,
   importBookshelfBook,
   renameBookshelfBook,
+  startBookshelfMineruJob,
   type BookshelfBookRecord,
+  type BookshelfMineruJobChunkRecord,
+  type BookshelfMineruJobRecord,
+  type BookshelfMineruJobState,
 } from '../../app/api/bookshelf'
 import AppSingleFieldModal from '../../components/AppSingleFieldModal.vue'
 import { getErrorMessage } from '../../app/utils/error'
@@ -135,15 +219,56 @@ const selectedFile = ref<File | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const renameTargetId = ref('')
 const renameValue = ref('')
+const showMineruModal = ref(false)
+const mineruTargetBook = ref<BookshelfBookRecord | null>(null)
+const mineruJob = ref<BookshelfMineruJobRecord | null>(null)
+const mineruInitialLoading = ref(false)
+const mineruRefreshing = ref(false)
+const mineruStarting = ref(false)
+const mineruErrorMessage = ref('')
+const mineruPollTimer = ref<number | null>(null)
 const importForm = ref({
   name: '',
+  enableMineru: false,
 })
 
 onMounted(() => {
   void loadBooks()
 })
 
+onBeforeUnmount(() => {
+  stopMineruPolling()
+})
+
+watch(showMineruModal, (value) => {
+  if (value) {
+    startMineruPolling()
+    return
+  }
+
+  stopMineruPolling()
+})
+
 const actionMap = computed(() => new Map(books.value.map((book) => [book.id, book])))
+const mineruProgressPercent = computed(() => {
+  if (!mineruJob.value || mineruJob.value.totalPages <= 0) {
+    return 0
+  }
+
+  return Math.round((mineruJob.value.completedPages / mineruJob.value.totalPages) * 100)
+})
+const mineruStateTag = computed(() => getStateTag(mineruJob.value?.state ?? 'idle'))
+const shouldPollMineruJob = computed(() => {
+  if (!showMineruModal.value || !mineruTargetBook.value) {
+    return false
+  }
+
+  if (!mineruJob.value) {
+    return true
+  }
+
+  return mineruJob.value.state !== 'done' && mineruJob.value.state !== 'failed'
+})
 
 async function loadBooks() {
   loading.value = true
@@ -160,7 +285,10 @@ async function loadBooks() {
 
 function resetImportFlow() {
   selectedFile.value = null
-  importForm.value.name = ''
+  importForm.value = {
+    name: '',
+    enableMineru: false,
+  }
 
   if (fileInputRef.value) {
     fileInputRef.value.value = ''
@@ -216,6 +344,7 @@ async function handleImport() {
       thumbnail: preview.thumbnail,
       name: importForm.value.name,
       pageCount: preview.pageCount,
+      enableMineru: importForm.value.enableMineru,
     })
 
     books.value = [item, ...books.value]
@@ -295,6 +424,105 @@ async function handleRename() {
 
 function handleOpenBook(bookId: string) {
   void router.push(`/bookshelf/books/${bookId}?tab=overview`)
+}
+
+async function openMineruModal(book: BookshelfBookRecord) {
+  mineruTargetBook.value = book
+  mineruJob.value = null
+  mineruErrorMessage.value = ''
+  showMineruModal.value = true
+  await loadMineruJob()
+}
+
+async function loadMineruJob() {
+  if (!mineruTargetBook.value) {
+    return
+  }
+
+  const isInitialLoad = !mineruJob.value
+  mineruInitialLoading.value = isInitialLoad
+  mineruRefreshing.value = !isInitialLoad
+  mineruErrorMessage.value = ''
+
+  try {
+    mineruJob.value = await fetchBookshelfMineruJob(mineruTargetBook.value.id)
+  } catch (error) {
+    mineruErrorMessage.value = getErrorMessage(error, '读取解析状态失败。')
+  } finally {
+    mineruInitialLoading.value = false
+    mineruRefreshing.value = false
+  }
+}
+
+function startMineruPolling() {
+  stopMineruPolling()
+  mineruPollTimer.value = window.setInterval(() => {
+    if (!shouldPollMineruJob.value || mineruInitialLoading.value || mineruRefreshing.value || mineruStarting.value) {
+      return
+    }
+
+    void loadMineruJob()
+  }, 3000)
+}
+
+function stopMineruPolling() {
+  if (!mineruPollTimer.value) {
+    return
+  }
+
+  window.clearInterval(mineruPollTimer.value)
+  mineruPollTimer.value = null
+}
+
+async function handleStartMineruJob() {
+  if (!mineruTargetBook.value) {
+    return
+  }
+
+  mineruStarting.value = true
+  mineruErrorMessage.value = ''
+
+  try {
+    mineruJob.value = await startBookshelfMineruJob(mineruTargetBook.value.id)
+    message.success('解析任务已提交。')
+  } catch (error) {
+    mineruErrorMessage.value = getErrorMessage(error, '启动解析失败。')
+  } finally {
+    mineruStarting.value = false
+  }
+}
+
+function formatChunkProgress(chunk: BookshelfMineruJobChunkRecord) {
+  if (chunk.totalPages <= 0) {
+    return ''
+  }
+
+  return `${chunk.extractedPages} / ${chunk.totalPages}`
+}
+
+function getStateTag(state: BookshelfMineruJobState): { label: string; type: 'default' | 'success' | 'warning' | 'error' | 'info' } {
+  switch (state) {
+    case 'done':
+      return { label: '完成', type: 'success' }
+    case 'failed':
+      return { label: '失败', type: 'error' }
+    case 'idle':
+      return { label: '未解析', type: 'default' }
+    case 'uploading':
+      return { label: '上传中', type: 'info' }
+    case 'waiting-file':
+      return { label: '等待文件', type: 'warning' }
+    case 'pending':
+      return { label: '排队中', type: 'warning' }
+    case 'running':
+      return { label: '解析中', type: 'info' }
+    case 'downloading':
+      return { label: '下载中', type: 'info' }
+    case 'post-processing':
+      return { label: '后处理', type: 'info' }
+    default:
+      return { label: state, type: 'default' }
+  }
 }
 </script>
 
@@ -405,6 +633,10 @@ function handleOpenBook(bookId: string) {
   font-size: 12px;
 }
 
+.mineru-button {
+  margin-top: 8px;
+}
+
 .hidden-file-input {
   display: none;
 }
@@ -450,6 +682,81 @@ function handleOpenBook(bookId: string) {
   align-items: center;
   gap: 12px;
   margin-top: 16px;
+}
+
+.mineru-modal {
+  width: min(720px, calc(100vw - 48px));
+}
+
+.mineru-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mineru-header,
+.mineru-actions,
+.chunk-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mineru-state-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mineru-refreshing {
+  font-size: 12px;
+}
+
+.mineru-book-name {
+  font-weight: 600;
+  color: var(--upan-strong-text);
+}
+
+.mineru-muted {
+  margin-top: 4px;
+  color: var(--upan-muted-text);
+  font-size: 12px;
+}
+
+.mineru-progress-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mineru-progress-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--upan-surface-border);
+  border-radius: 10px;
+  background: var(--upan-surface-bg);
+}
+
+.mineru-progress-grid span,
+.chunk-row span {
+  color: var(--upan-muted-text);
+  font-size: 12px;
+}
+
+.chunk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chunk-row {
+  padding: 10px 12px;
+  border: 1px solid var(--upan-surface-border);
+  border-radius: 10px;
+  background: var(--upan-surface-bg);
 }
 
 @media (max-width: 720px) {

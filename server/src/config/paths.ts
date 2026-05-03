@@ -18,6 +18,7 @@ export type RuntimePaths = {
   bookshelfFilesDir: string
   bookshelfThumbnailsDir: string
   bookshelfNotebooksDir: string
+  bookshelfMineruDir: string
   mathSolverRootDir: string
   mathSolverUploadsDir: string
   uagentRootDir: string
@@ -52,6 +53,7 @@ export function getRuntimePaths(): RuntimePaths {
     bookshelfFilesDir: path.join(bookshelfRootDir, 'files'),
     bookshelfThumbnailsDir: path.join(bookshelfRootDir, 'thumbnails'),
     bookshelfNotebooksDir: path.join(bookshelfRootDir, 'notebooks'),
+    bookshelfMineruDir: path.join(bookshelfRootDir, 'mineru'),
     mathSolverRootDir,
     mathSolverUploadsDir: path.join(mathSolverRootDir, 'uploads'),
     uagentRootDir,

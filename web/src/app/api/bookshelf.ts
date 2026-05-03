@@ -19,6 +19,56 @@ export type BookshelfBookRecord = {
 
 export type BookshelfReadingSlot = 'main' | 'copy'
 
+export type BookshelfMineruJobState =
+  | 'idle'
+  | 'uploading'
+  | 'waiting-file'
+  | 'pending'
+  | 'running'
+  | 'downloading'
+  | 'post-processing'
+  | 'done'
+  | 'failed'
+
+export type BookshelfMineruJobChunkRecord = {
+  chunkIndex: number
+  pageStart: number
+  pageEnd: number
+  state: BookshelfMineruJobState
+  errorMessage: string
+  extractedPages: number
+  totalPages: number
+}
+
+export type BookshelfMineruJobRecord = {
+  bookId: string
+  state: BookshelfMineruJobState
+  totalPages: number
+  completedPages: number
+  totalChunks: number
+  completedChunks: number
+  errorMessage: string
+  updatedAt: string
+  finishedAt: string
+  chunks: BookshelfMineruJobChunkRecord[]
+}
+
+export type BookshelfAssistantReasoningEffort = 'minimal' | 'low' | 'medium' | 'high'
+
+export type BookshelfAssistantRuntimeRecord = {
+  featureKey: string
+  templateId: string
+  templateName: string
+  model: string
+  providerType: string
+  reasoningControl: {
+    mode: 'none' | 'toggle' | 'effort'
+    defaultEnabled?: boolean
+    defaultEffort?: BookshelfAssistantReasoningEffort
+    efforts?: BookshelfAssistantReasoningEffort[]
+  }
+}
+
 export type BookshelfNotebookRecord = {
   id: string
   name: string
@@ -60,10 +110,12 @@ export async function importBookshelfBook(input: {
   thumbnail: Blob
   name: string
   pageCount: number
+  enableMineru?: boolean
 }) {
   const formData = new FormData()
   formData.append('name', input.name)
   formData.append('pageCount', String(input.pageCount))
+  formData.append('enableMineru', input.enableMineru ? 'true' : 'false')
   formData.append('file', input.file)
   formData.append('thumbnail', input.thumbnail, `${input.file.name.replace(/\.pdf$/i, '') || 'cover'}.png`)
 
@@ -93,6 +145,24 @@ export async function updateBookshelfBookReading(bookId: string, input: {
   })
 
   return normalizeBookRecord(response.data.item)
+}
+
+export async function fetchBookshelfMineruJob(bookId: string) {
+  const response = await apiClient.get<{ item: BookshelfMineruJobRecord | null }>(`/bookshelf/books/${bookId}/mineru`)
+
+  return response.data.item
+}
+
+export async function startBookshelfMineruJob(bookId: string) {
+  const response = await apiClient.post<{ item: BookshelfMineruJobRecord | null }>(`/bookshelf/books/${bookId}/mineru`)
+
+  return response.data.item
+}
+
+export async function fetchBookshelfAssistantRuntime(bookId: string) {
+  const response = await apiClient.get<{ item: BookshelfAssistantRuntimeRecord }>(`/bookshelf/books/${bookId}/assistant/runtime`)
+
+  return response.data.item
 }
 
 export async function deleteBookshelfBook(bookId: string) {

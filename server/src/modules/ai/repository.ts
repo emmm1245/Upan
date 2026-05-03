@@ -86,6 +86,11 @@ const aiApiBindingDefinitions = [
     name: 'Tavily API',
     description: '提供联网能力。',
   },
+  {
+    key: 'mineru',
+    name: 'MinerU Token',
+    description: '用于 PDF 精准解析，启用书架 PDF AI 助手。',
+  },
 ] as const
 
 export function listAiApiBindings(): AiApiBindingRecord[] {

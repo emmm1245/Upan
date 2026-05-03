@@ -37,6 +37,11 @@ export const aiFeatureDefinitions: AiFeatureDefinition[] = [
     description: '用于读取数学知识点并逐条生成联想型简短问答卡片，训练看到条件就能立刻想到结论、方法或变形方向的敏感度。',
   },
   {
+    key: 'bookshelf.pdf-reader-assistant',
+    name: 'PDF 阅读助手',
+    description: '用于基于当前 PDF 阅读位置附近的 MinerU 解析内容进行临时问答。',
+  },
+  {
     key: 'english.article-generate',
     name: '英语文章生成',
     description: '用于根据选定日期的生词生成考研风格英文文章和整篇中文翻译。',
