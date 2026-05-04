@@ -20,11 +20,11 @@ export function readToolStatusSummary(input: {
   }
 
   if (input.state === 'output-available') {
-    return `「${displayName}」已完成`
+    return `「${displayName}」完成`
   }
 
   if (input.state === 'output-error') {
-    return `「${displayName}」执行失败`
+    return `「${displayName}」失败`
   }
 
   if (input.state === 'approval-requested') {

@@ -364,7 +364,7 @@ onBeforeUnmount(() => {
 }
 
 .assistant-step-start {
-  padding: 6px 0;
+  display: none;
 }
 
 .assistant-tool-block {

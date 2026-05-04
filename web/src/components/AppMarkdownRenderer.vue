@@ -184,12 +184,13 @@ function renderMath(expression: string, displayMode: boolean) {
 
 <style scoped>
 .markdown-shell {
-  min-height: 88px;
+  min-height: 0;
 }
 
 .markdown-shell-empty {
   display: flex;
   align-items: center;
+  min-height: 88px;
 }
 
 .markdown-empty {
