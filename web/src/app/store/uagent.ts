@@ -150,7 +150,7 @@ export const useUAgentStore = defineStore('uagent', () => {
 
     const existingChat = chatMap.get(currentSessionId.value)
 
-    if (existingChat) {
+    if (existingChat && !isChatStreaming(existingChat)) {
       existingChat.messages = latestDetail.messages
     }
   }
@@ -226,7 +226,10 @@ export const useUAgentStore = defineStore('uagent', () => {
     const existing = chatMap.get(detail.session.id)
 
     if (existing) {
-      existing.messages = detail.messages
+      if (!isChatStreaming(existing)) {
+        existing.messages = detail.messages
+      }
+
       return existing
     }
 
@@ -291,6 +294,10 @@ export const useUAgentStore = defineStore('uagent', () => {
     }
 
     return {}
+  }
+
+  function isChatStreaming(chat: Chat<UIMessage>) {
+    return chat.status === 'submitted' || chat.status === 'streaming'
   }
 
   return {
