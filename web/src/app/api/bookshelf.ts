@@ -62,6 +62,11 @@ export type BookshelfAssistantRuntimeRecord = {
   model: string
   contextWindowTokens: number
   providerType: string
+  tools: Array<{
+    name: string
+    displayName: string
+    description: string
+  }>
   reasoningControl: {
     mode: 'none' | 'toggle' | 'effort'
     defaultEnabled?: boolean

@@ -1,16 +1,12 @@
-// 这个文件用于执行书架 PDF 的 MinerU 解析、pages.json 生成和阅读助手上下文注入。
+// 这个文件用于执行书架 PDF 的 MinerU 解析和 pages.json 生成。
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
 import extractZip from 'extract-zip'
-import { convertToModelMessages, type UIMessage } from 'ai'
 
 import { getRuntimePaths } from '../../config/paths'
 import { getAiApiBindingByKey } from '../ai/repository'
-import { streamAiConversation } from '../ai/generate'
-import { resolveAiFeatureConfig, resolveTemplateModelCapability } from '../ai/provider'
-import { resolveAiReasoningControl, type AiReasoningEffort } from '../ai/reasoning-controls'
 import { getBookshelfBookAssetsById, getBookshelfBookById } from './repository'
 import {
   getBookshelfMineruJob,
@@ -24,7 +20,6 @@ import {
   type BookshelfMineruJobSummary,
 } from './mineru-repository'
 
-const MINERU_FEATURE_KEY = 'bookshelf.pdf-reader-assistant'
 const MINERU_MAX_PAGES_PER_CHUNK = 200
 const MAX_PDF_SIZE_BYTES = 200 * 1024 * 1024
 const POLL_INTERVAL_MS = 5000
@@ -111,63 +106,6 @@ export async function refreshBookshelfMineruJob(bookId: string) {
 export function recoverBookshelfMineruJobs() {
   for (const job of listActiveBookshelfMineruJobs()) {
     runBookshelfMineruJobInBackground(job.bookId)
-  }
-}
-
-export async function prepareBookshelfReaderAssistantChat(input: {
-  bookId: string
-  currentPage: number
-  contextMode: 'nearby' | 'deep'
-  reasoning: {
-    enabled: boolean | null
-    effort: AiReasoningEffort | null
-  }
-  messages: UIMessage[]
-  onStepFinish?: Parameters<typeof streamAiConversation>[1]['onStepFinish']
-}) {
-  const book = getBookshelfBookById(input.bookId)
-
-  if (!book) {
-    throw new Error('书籍不存在。')
-  }
-
-  const pagesJson = readMineruPagesJson(input.bookId)
-  const pagesContext = buildPagesContext(pagesJson, input.currentPage, input.contextMode)
-
-  if (!pagesContext) {
-    throw new Error('当前页附近没有可用解析内容，请先确认 MinerU 解析已完成。')
-  }
-
-  const modelMessages = await convertToModelMessages(input.messages)
-  const result = streamAiConversation(MINERU_FEATURE_KEY, {
-    system: buildAssistantSystemPrompt(pagesContext),
-    messages: modelMessages,
-    useProviderDefaultTemperature: true,
-    reasoningPreference: {
-      ...(input.reasoning.enabled === null ? {} : { enabled: input.reasoning.enabled }),
-      ...(input.reasoning.effort === null ? {} : { effort: input.reasoning.effort }),
-    },
-    ...(input.onStepFinish === undefined ? {} : { onStepFinish: input.onStepFinish }),
-  })
-
-  return {
-    result,
-    originalMessages: input.messages,
-  }
-}
-
-export function getBookshelfReaderAssistantRuntimeInfo() {
-  const { binding, template } = resolveAiFeatureConfig(MINERU_FEATURE_KEY)
-  const modelCapability = resolveTemplateModelCapability(template, binding.model)
-
-  return {
-    featureKey: MINERU_FEATURE_KEY,
-    templateId: template.id,
-    templateName: template.name,
-    model: binding.model,
-    contextWindowTokens: modelCapability?.contextWindowTokens ?? 128_000,
-    providerType: template.providerType,
-    reasoningControl: resolveAiReasoningControl(template.providerType, binding.model),
   }
 }
 
@@ -619,50 +557,6 @@ async function writeMergedPagesJson(bookId: string) {
     updatedAt: new Date().toISOString(),
     finishedAt: new Date().toISOString(),
   })
-}
-
-function readMineruPagesJson(bookId: string): MineruPagesJson {
-  const job = getBookshelfMineruJob(bookId)
-  const pagesJsonPath = job?.pagesJsonPath ?? path.join(getBookMineruDir(bookId), 'pages.json')
-
-  if (!job || job.state !== 'done' || !fs.existsSync(pagesJsonPath)) {
-    throw new Error('PDF 还没有完成 MinerU 解析，请先在书架总览页完成解析。')
-  }
-
-  return JSON.parse(fs.readFileSync(pagesJsonPath, 'utf-8')) as MineruPagesJson
-}
-
-function buildPagesContext(pagesJson: MineruPagesJson, currentPage: number, contextMode: 'nearby' | 'deep') {
-  const pageMap = new Map(pagesJson.pages.map((page) => [page.page, page.content]))
-  const radius = contextMode === 'deep' ? 10 : 1
-  const pageNumbers = Array.from({ length: radius * 2 + 1 }, (_, index) => currentPage - radius + index)
-    .filter((page) => page >= 1 && page <= pagesJson.pageCount)
-
-  return pageNumbers
-    .map((pageNumber) => {
-      const content = pageMap.get(pageNumber)?.trim()
-
-      if (!content) {
-        return ''
-      }
-
-      const pageTitle = pageNumber === currentPage ? `【第 ${pageNumber} 页（当前页）】` : `【第 ${pageNumber} 页】`
-      return `${pageTitle}\n${content}`
-    })
-    .filter(Boolean)
-    .join('\n\n')
-}
-
-function buildAssistantSystemPrompt(pagesContext: string) {
-  return `
-你是阅读助手。你只能基于用户问题和提供的页面上下文回答。
-你看到的内容可能与原件有细微差错，这是 OCR 导致的，请自行分辨。
-若上下文不足，明确说明“当前上下文不足以判断”，并给出可以继续查看的方向。
-回答要简洁，优先针对当前页，不要泛泛而谈。
-
-以下是当前阅读位置附近的内容：
-${pagesContext}
-  `.trim()
 }
 
 function buildMineruChunks(pageCount: number) {

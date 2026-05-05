@@ -54,12 +54,14 @@ import {
   normalizeBookshelfBookRenameInput,
 } from '../modules/bookshelf/validation'
 import {
-  prepareBookshelfReaderAssistantChat,
-  getBookshelfReaderAssistantRuntimeInfo,
   recoverBookshelfMineruJobs,
   refreshBookshelfMineruJob,
   startOrRetryBookshelfMineruJob,
 } from '../modules/bookshelf/mineru-service'
+import {
+  prepareBookshelfReaderAssistantChat,
+  getBookshelfReaderAssistantRuntimeInfo,
+} from '../modules/bookshelf/readAgent/runtime'
 import { buildUiMessageStreamHeaders } from './math/helpers'
 
 const errorSchema = {
@@ -219,6 +221,18 @@ const bookshelfAssistantRuntimeSchema = {
     model: { type: 'string' },
     contextWindowTokens: { type: 'integer' },
     providerType: { type: 'string' },
+    tools: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          displayName: { type: 'string' },
+          description: { type: 'string' },
+        },
+        required: ['name', 'displayName', 'description'],
+      },
+    },
     reasoningControl: {
       type: 'object',
       properties: {
@@ -233,7 +247,7 @@ const bookshelfAssistantRuntimeSchema = {
       required: ['mode'],
     },
   },
-  required: ['featureKey', 'templateId', 'templateName', 'model', 'contextWindowTokens', 'providerType', 'reasoningControl'],
+  required: ['featureKey', 'templateId', 'templateName', 'model', 'contextWindowTokens', 'providerType', 'reasoningControl', 'tools'],
 } as const
 
 export const bookshelfRoutes: FastifyPluginAsync<{ runtimeMode?: RuntimeMode }> = async (app, options) => {

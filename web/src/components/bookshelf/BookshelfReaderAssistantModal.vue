@@ -44,6 +44,7 @@
         empty-text="围绕当前页附近内容提问。"
         input-placeholder="Ctrl+Enter 发送。"
         assistant-empty-text="正在阅读当前页附近内容。"
+        :tool-display-names="toolDisplayNames"
         auto-collapse-intermediate-parts
         @request-start="handleChatRequestStart"
       >
@@ -155,6 +156,11 @@ const reasoningEffortOptions = computed(() =>
   })),
 )
 const displayModelId = computed(() => runtime.value?.model ?? '')
+const toolDisplayNames = computed(() =>
+  Object.fromEntries(
+    (runtime.value?.tools ?? []).map((tool) => [tool.name, tool.displayName]),
+  ) as Record<string, string>,
+)
 const contextStatus = computed(() => {
   const contextWindowTokens = runtime.value?.contextWindowTokens ?? 0
 
