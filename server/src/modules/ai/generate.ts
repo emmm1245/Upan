@@ -1,5 +1,5 @@
 // 这个文件用于封装 AI SDK 的统一文本、结构化和流式生成逻辑。
-import { generateText, NoObjectGeneratedError, NoOutputGeneratedError, Output, streamText, type ModelMessage } from 'ai'
+import { generateText, NoObjectGeneratedError, NoOutputGeneratedError, Output, streamText, type ModelMessage, type StreamTextOnStepFinishCallback, type ToolSet } from 'ai'
 import type { ZodTypeAny, ZodArray } from 'zod'
 import { z } from 'zod'
 
@@ -21,6 +21,7 @@ type AiConversationOptions = {
   maxOutputTokens?: number
   useProviderDefaultTemperature?: boolean
   reasoningPreference?: AiReasoningPreferenceInput | null
+  onStepFinish?: StreamTextOnStepFinishCallback<ToolSet>
 }
 
 type AiObjectPromptOptions<TSchema extends ZodTypeAny> = AiPromptOptions & {
@@ -173,6 +174,7 @@ export function streamAiConversation(featureKey: string, options: AiConversation
       chunkMs: binding.timeoutMs,
     },
     maxRetries: 0,
+    ...(options.onStepFinish === undefined ? {} : { onStepFinish: options.onStepFinish }),
     ...(options.maxOutputTokens === undefined ? {} : { maxOutputTokens: options.maxOutputTokens }),
     ...withOptionalString('system', options.system),
   })

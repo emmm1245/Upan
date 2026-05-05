@@ -16,6 +16,13 @@
         </div>
 
         <div class="assistant-actions">
+          <AiContextMeter
+            v-if="contextStatus"
+            :model-id="displayModelId"
+            :used-percent="contextStatus.usedPercent"
+            :used-tokens-text="contextStatus.usedTokensText"
+            :total-tokens-text="contextStatus.windowTokensText"
+          />
           <n-button secondary size="small" @click.stop="resetChat">新会话</n-button>
           <n-button quaternary size="small" @click.stop="emit('update:show', false)">关闭</n-button>
         </div>
@@ -28,6 +35,7 @@
       <AiChat
         :key="chatKey"
         class="assistant-chat"
+        :chat-instance="assistantChat"
         :chat-id="chatId"
         :initial-messages="[]"
         :transport="chatTransport"
@@ -37,6 +45,7 @@
         input-placeholder="Ctrl+Enter 发送。"
         assistant-empty-text="正在阅读当前页附近内容。"
         auto-collapse-intermediate-parts
+        @request-start="handleChatRequestStart"
       >
         <template #composer-toolbar>
           <div class="assistant-composer-toolbar">
@@ -82,7 +91,8 @@
 
 <script setup lang="ts">
 import { DefaultChatTransport, type UIMessage } from 'ai'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { Chat } from '@ai-sdk/vue'
+import { computed, markRaw, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { NAlert, NButton, NModal, NSelect, NText } from 'naive-ui'
 
 import { getApiBaseUrl } from '../../app/config/runtime'
@@ -94,7 +104,7 @@ import {
   type BookshelfAssistantRuntimeRecord,
 } from '../../app/api/bookshelf'
 import { getErrorMessage } from '../../app/utils/error'
-import { AiChat } from '../ai'
+import { AiChat, AiContextMeter } from '../ai'
 
 const props = defineProps<{
   show: boolean
@@ -112,6 +122,7 @@ const loadingStatus = ref(false)
 const statusMessage = ref('')
 const statusType = ref<'default' | 'error' | 'info' | 'success' | 'warning'>('info')
 const runtime = ref<BookshelfAssistantRuntimeRecord | null>(null)
+const latestInputTokens = ref<number | null>(null)
 const contextMode = ref<'nearby' | 'deep'>('nearby')
 const reasoning = ref<{
   enabled?: boolean
@@ -143,19 +154,27 @@ const reasoningEffortOptions = computed(() =>
     value: effort,
   })),
 )
-const chatTransport = new DefaultChatTransport({
-  api: `${String(apiClient.defaults.baseURL ?? getApiBaseUrl())}/bookshelf/books/${props.bookId}/assistant/chat`,
-  prepareSendMessagesRequest: ({ id, messages }: { id: string; messages: UIMessage[] }) => ({
-    body: {
-      id,
-      currentPage: props.currentPage,
-      contextMode: contextMode.value,
-      reasoning: reasoning.value,
-      messages,
-      message: messages[messages.length - 1],
-    },
-  }),
+const displayModelId = computed(() => runtime.value?.model ?? '')
+const contextStatus = computed(() => {
+  const contextWindowTokens = runtime.value?.contextWindowTokens ?? 0
+
+  if (!runtime.value || !contextWindowTokens) {
+    return null
+  }
+
+  const inputTokens = latestInputTokens.value
+  const usedPercent = typeof inputTokens === 'number'
+    ? Math.min(Math.max(Math.round((inputTokens / contextWindowTokens) * 100), 0), 100)
+    : null
+
+  return {
+    usedPercent,
+    usedTokensText: formatTokenCountCompact(inputTokens),
+    windowTokensText: formatTokenCount(contextWindowTokens),
+  }
 })
+const chatTransport = shallowRef(createChatTransport())
+const assistantChat = shallowRef<Chat<UIMessage>>(createAssistantChat(chatId.value))
 
 watch(() => props.show, (value) => {
   if (value) {
@@ -166,6 +185,7 @@ watch(() => props.show, (value) => {
 
 watch(() => props.bookId, () => {
   runtime.value = null
+  latestInputTokens.value = null
   reasoning.value = {}
   resetChat()
 })
@@ -220,8 +240,16 @@ async function loadAssistantState() {
 }
 
 function resetChat() {
-  chatId.value = createChatId()
+  const nextChatId = createChatId()
+
+  chatId.value = nextChatId
   chatKey.value += 1
+  latestInputTokens.value = null
+  chatTransport.value = createChatTransport()
+  assistantChat.value = createAssistantChat(nextChatId)
+}
+
+function handleChatRequestStart() {
 }
 
 function toggleDeepReference() {
@@ -262,6 +290,83 @@ function buildDefaultReasoning(nextRuntime: BookshelfAssistantRuntimeRecord | nu
   }
 
   return {}
+}
+
+function createAssistantChat(id: string) {
+  return markRaw(new Chat<UIMessage>({
+    id,
+    messages: [],
+    transport: chatTransport.value,
+    onFinish: ({ message, messages }) => {
+      latestInputTokens.value = readInputTokensFromMessages([message]) ?? readInputTokensFromMessages(messages)
+    },
+  }))
+}
+
+function createChatTransport() {
+  return markRaw(new DefaultChatTransport({
+    api: `${String(apiClient.defaults.baseURL ?? getApiBaseUrl())}/bookshelf/books/${props.bookId}/assistant/chat`,
+    prepareSendMessagesRequest: ({ id, messages }: { id: string; messages: UIMessage[] }) => ({
+      body: {
+        id,
+        currentPage: props.currentPage,
+        contextMode: contextMode.value,
+        reasoning: reasoning.value,
+        messages,
+        message: messages[messages.length - 1],
+      },
+    }),
+  }))
+}
+
+function readInputTokensFromMessages(messages: UIMessage[]) {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const metadata = messages[index]?.metadata
+
+    if (typeof metadata !== 'object' || metadata === null) {
+      continue
+    }
+
+    const contextUsage = (metadata as { contextUsage?: unknown }).contextUsage
+
+    if (typeof contextUsage !== 'object' || contextUsage === null) {
+      continue
+    }
+
+    const inputTokens = (contextUsage as { inputTokens?: unknown }).inputTokens
+
+    if (typeof inputTokens === 'number' && Number.isFinite(inputTokens) && inputTokens >= 0) {
+      return inputTokens
+    }
+  }
+
+  return null
+}
+
+function formatTokenCount(value: number) {
+  if (!Number.isFinite(value) || value <= 0) {
+    return '0'
+  }
+
+  if (value >= 1_000_000) {
+    return `${trimTrailingZeros((value / 1_000_000).toFixed(2))}M`
+  }
+
+  if (value >= 1_000) {
+    return `${trimTrailingZeros((value / 1_000).toFixed(1))}k`
+  }
+
+  return String(Math.round(value))
+}
+
+function formatTokenCountCompact(value: number | null) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? formatTokenCount(value)
+    : '--'
+}
+
+function trimTrailingZeros(value: string) {
+  return value.replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1')
 }
 
 function ensurePanelPosition() {

@@ -9,7 +9,7 @@ import { convertToModelMessages, type UIMessage } from 'ai'
 import { getRuntimePaths } from '../../config/paths'
 import { getAiApiBindingByKey } from '../ai/repository'
 import { streamAiConversation } from '../ai/generate'
-import { resolveAiFeatureConfig } from '../ai/provider'
+import { resolveAiFeatureConfig, resolveTemplateModelCapability } from '../ai/provider'
 import { resolveAiReasoningControl, type AiReasoningEffort } from '../ai/reasoning-controls'
 import { getBookshelfBookAssetsById, getBookshelfBookById } from './repository'
 import {
@@ -123,6 +123,7 @@ export async function prepareBookshelfReaderAssistantChat(input: {
     effort: AiReasoningEffort | null
   }
   messages: UIMessage[]
+  onStepFinish?: Parameters<typeof streamAiConversation>[1]['onStepFinish']
 }) {
   const book = getBookshelfBookById(input.bookId)
 
@@ -146,6 +147,7 @@ export async function prepareBookshelfReaderAssistantChat(input: {
       ...(input.reasoning.enabled === null ? {} : { enabled: input.reasoning.enabled }),
       ...(input.reasoning.effort === null ? {} : { effort: input.reasoning.effort }),
     },
+    ...(input.onStepFinish === undefined ? {} : { onStepFinish: input.onStepFinish }),
   })
 
   return {
@@ -156,12 +158,14 @@ export async function prepareBookshelfReaderAssistantChat(input: {
 
 export function getBookshelfReaderAssistantRuntimeInfo() {
   const { binding, template } = resolveAiFeatureConfig(MINERU_FEATURE_KEY)
+  const modelCapability = resolveTemplateModelCapability(template, binding.model)
 
   return {
     featureKey: MINERU_FEATURE_KEY,
     templateId: template.id,
     templateName: template.name,
     model: binding.model,
+    contextWindowTokens: modelCapability?.contextWindowTokens ?? 128_000,
     providerType: template.providerType,
     reasoningControl: resolveAiReasoningControl(template.providerType, binding.model),
   }

@@ -60,6 +60,7 @@ export type BookshelfAssistantRuntimeRecord = {
   templateId: string
   templateName: string
   model: string
+  contextWindowTokens: number
   providerType: string
   reasoningControl: {
     mode: 'none' | 'toggle' | 'effort'

@@ -217,6 +217,7 @@ const bookshelfAssistantRuntimeSchema = {
     templateId: { type: 'string' },
     templateName: { type: 'string' },
     model: { type: 'string' },
+    contextWindowTokens: { type: 'integer' },
     providerType: { type: 'string' },
     reasoningControl: {
       type: 'object',
@@ -232,7 +233,7 @@ const bookshelfAssistantRuntimeSchema = {
       required: ['mode'],
     },
   },
-  required: ['featureKey', 'templateId', 'templateName', 'model', 'providerType', 'reasoningControl'],
+  required: ['featureKey', 'templateId', 'templateName', 'model', 'contextWindowTokens', 'providerType', 'reasoningControl'],
 } as const
 
 export const bookshelfRoutes: FastifyPluginAsync<{ runtimeMode?: RuntimeMode }> = async (app, options) => {
@@ -1164,8 +1165,18 @@ export const bookshelfRoutes: FastifyPluginAsync<{ runtimeMode?: RuntimeMode }> 
   }, async (request, reply) => {
     try {
       const id = String((request.params as { id?: string }).id ?? '')
+      let latestInputTokens: number | null = null
       const input = normalizeAssistantChatInput(id, request.body)
-      const prepared = await prepareBookshelfReaderAssistantChat(input)
+      const prepared = await prepareBookshelfReaderAssistantChat({
+        ...input,
+        onStepFinish: ({ usage }) => {
+          const inputTokens = readUsage(usage).inputTokens
+
+          if (typeof inputTokens === 'number') {
+            latestInputTokens = inputTokens
+          }
+        },
+      })
 
       reply.hijack()
       prepared.result.pipeUIMessageStreamToResponse(reply.raw, {
@@ -1176,6 +1187,19 @@ export const bookshelfRoutes: FastifyPluginAsync<{ runtimeMode?: RuntimeMode }> 
         originalMessages: prepared.originalMessages,
         generateMessageId: () => randomUUID(),
         sendReasoning: true,
+        messageMetadata: ({ part }) => {
+          if (part.type !== 'finish') {
+            return undefined
+          }
+
+          const finishInputTokens = readUsage(part.totalUsage).inputTokens
+
+          return {
+            contextUsage: {
+              inputTokens: latestInputTokens ?? finishInputTokens ?? null,
+            },
+          }
+        },
         onError: (error) => {
           request.log.error({
             bookId: input.bookId,
@@ -1504,5 +1528,23 @@ function normalizeAssistantReasoning(input: unknown) {
   return {
     enabled: typeof record.enabled === 'boolean' ? record.enabled : null,
     effort,
+  }
+}
+
+function readUsage(value: unknown) {
+  if (!value || typeof value !== 'object') {
+    return {}
+  }
+
+  const usage = value as {
+    inputTokens?: unknown
+    outputTokens?: unknown
+    totalTokens?: unknown
+  }
+
+  return {
+    inputTokens: typeof usage.inputTokens === 'number' && usage.inputTokens > 0 ? usage.inputTokens : undefined,
+    outputTokens: typeof usage.outputTokens === 'number' ? usage.outputTokens : undefined,
+    totalTokens: typeof usage.totalTokens === 'number' ? usage.totalTokens : undefined,
   }
 }
