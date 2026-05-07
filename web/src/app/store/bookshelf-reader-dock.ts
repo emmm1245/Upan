@@ -1,4 +1,4 @@
-// 这个文件用于管理 PDF 阅读页的边缘停靠状态与来源页面跳转信息。
+// 这个文件用于管理 PDF 阅读页的全局偏好、边缘停靠状态与来源页面跳转信息。
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type { RouteLocationNormalized } from 'vue-router'
@@ -13,6 +13,7 @@ import {
 
 const READER_DOCK_ENABLED_STORAGE_KEY = 'upan.bookshelf.reader-dock-enabled'
 const READER_DOCK_SESSION_STORAGE_KEY = 'upan.bookshelf.reader-dock-session'
+const READER_FAST_SWITCH_ENABLED_STORAGE_KEY = 'upan.bookshelf.reader-fast-switch-enabled'
 
 type BookshelfReaderDockSession = {
   bookId: string
@@ -28,6 +29,7 @@ function isReaderRoute(path: string) {
 
 export const useBookshelfReaderDockStore = defineStore('bookshelfReaderDock', () => {
   const enabled = ref(readBooleanPreference(READER_DOCK_ENABLED_STORAGE_KEY, true))
+  const fastSwitchEnabled = ref(readBooleanPreference(READER_FAST_SWITCH_ENABLED_STORAGE_KEY, false))
   const session = ref<BookshelfReaderDockSession | null>(restoreSession())
 
   const docked = computed(() => session.value?.docked ?? false)
@@ -42,6 +44,11 @@ export const useBookshelfReaderDockStore = defineStore('bookshelfReaderDock', ()
     if (!value) {
       updateSession({ docked: false })
     }
+  }
+
+  function setFastSwitchEnabled(value: boolean) {
+    fastSwitchEnabled.value = value
+    writeBooleanPreference(READER_FAST_SWITCH_ENABLED_STORAGE_KEY, value)
   }
 
   function syncBookSession(payload: {
@@ -120,12 +127,14 @@ export const useBookshelfReaderDockStore = defineStore('bookshelfReaderDock', ()
 
   return {
     enabled,
+    fastSwitchEnabled,
     session,
     docked,
     bookId,
     sourceFullPath,
     hasActiveSession,
     setEnabled,
+    setFastSwitchEnabled,
     syncBookSession,
     captureRouteTransition,
     dockCurrentSession,

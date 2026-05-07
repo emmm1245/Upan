@@ -41,6 +41,12 @@ export type EnglishWordCreateResult = {
   item: EnglishWordRecord
 }
 
+export type EnglishHighFrequencyWord = {
+  word: string
+  translate: string
+  count: number
+}
+
 export type EnglishAiDictionaryCheckResult = {
   status: 'inserted' | 'invalid' | 'error' | 'skipped'
   errorMessage: string
@@ -246,6 +252,12 @@ export async function fetchEnglishWords(params: EnglishWordListParams = {}) {
   }>('/english/words', {
     params,
   })
+
+  return response.data
+}
+
+export async function fetchEnglishHighFrequencyWords() {
+  const response = await apiClient.get<{ items: EnglishHighFrequencyWord[] }>('/english/words/high-frequency')
 
   return response.data
 }

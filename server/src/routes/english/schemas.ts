@@ -42,6 +42,16 @@ export const englishWordCreateResultSchema = {
   required: ['item'],
 } as const
 
+export const englishHighFrequencyWordSchema = {
+  type: 'object',
+  properties: {
+    word: { type: 'string' },
+    translate: { type: 'string' },
+    count: { type: 'number' },
+  },
+  required: ['word', 'translate', 'count'],
+} as const
+
 export const englishAiDictionaryCheckResultSchema = {
   type: 'object',
   properties: {

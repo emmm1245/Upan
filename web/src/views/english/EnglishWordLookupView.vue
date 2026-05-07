@@ -152,7 +152,7 @@ const stageDescription = computed(() => {
   if (lookupStage.value === 'searching-ai') {
     return result.value?.translate
       ? 'AI 已确认是有效词条，正在继续输出释义。'
-      : '本地未命中，正在用 AI 判断是否为有效英文词条。'
+      : '本地未命中，AI正在判断是否为有效英文词条。'
   }
 
   return ''

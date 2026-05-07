@@ -9,6 +9,7 @@ import {
   deleteEnglishWord,
   findEnglishAiDictionaryWord,
   getEnglishWordById,
+  listHighFrequencyEnglishWordsByRecentRecordDays,
   listEnglishWords,
   upsertEnglishAiDictionaryWord,
   findDictionaryWord,
@@ -16,6 +17,7 @@ import {
 import { normalizeEnglishWordInput, normalizeEnglishWordQuery } from '../../modules/english/validation'
 import {
   englishAiDictionaryCheckResultSchema,
+  englishHighFrequencyWordSchema,
   englishWordCreateResultSchema,
   englishWordSchema,
   errorSchema,
@@ -74,6 +76,38 @@ export const englishWordRoutes: FastifyPluginAsync = async (app) => {
 
       return {
         message: error instanceof Error ? error.message : '读取生词记录失败。',
+      }
+    }
+  })
+
+  app.get('/words/high-frequency', {
+    schema: {
+      tags: ['English'],
+      summary: '获取最近记录日内的高频生词',
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            items: {
+              type: 'array',
+              items: englishHighFrequencyWordSchema,
+            },
+          },
+          required: ['items'],
+        },
+        400: errorSchema,
+      },
+    },
+  }, async (_request, reply) => {
+    try {
+      return {
+        items: listHighFrequencyEnglishWordsByRecentRecordDays(),
+      }
+    } catch (error) {
+      reply.code(400)
+
+      return {
+        message: error instanceof Error ? error.message : '读取高频生词失败。',
       }
     }
   })

@@ -32,6 +32,12 @@ export type EnglishWordDateGroup = {
   count: number
 }
 
+export type EnglishHighFrequencyWordItem = {
+  word: string
+  translate: string
+  count: number
+}
+
 export type EnglishArticleRecord = {
   id: string
   topic: string
@@ -468,6 +474,39 @@ export function listEnglishWordDateGroups(): EnglishWordDateGroup[] {
     date,
     words: Array.from(new Set(words)),
     count: words.length,
+  }))
+}
+
+export function listHighFrequencyEnglishWordsByRecentRecordDays(limitDays = 7): EnglishHighFrequencyWordItem[] {
+  const db = getDatabase()
+  const rows = db
+    .prepare(
+      `
+        SELECT
+          MIN(word) AS word,
+          MIN(translate_snapshot) AS translate,
+          COUNT(*) AS count
+        FROM english_words
+        WHERE substr(created_at, 1, 10) IN (
+          SELECT record_date
+          FROM (
+            SELECT DISTINCT substr(created_at, 1, 10) AS record_date
+            FROM english_words
+            ORDER BY record_date DESC
+            LIMIT ?
+          )
+        )
+          AND trim(translate_snapshot) <> ''
+        GROUP BY lower(word)
+        ORDER BY count DESC, lower(word) ASC
+      `,
+    )
+    .all(limitDays) as Array<{ word: string, translate: string, count: number }>
+
+  return rows.map((row) => ({
+    word: row.word,
+    translate: row.translate,
+    count: row.count,
   }))
 }
 

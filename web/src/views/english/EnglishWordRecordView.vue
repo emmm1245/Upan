@@ -11,10 +11,13 @@
         clearable
         @keyup.enter="handleSubmit"
       />
-      <p class="panel-tip">回车录入</p>
       <div class="switch-row">
         <span class="switch-label">录入生词时自动核查并补录 AI 词典</span>
         <n-switch v-model:value="autoCheckAiDictionaryEnabled" />
+      </div>
+      <div class="switch-row">
+        <span class="switch-label">侧栏高频词轮播</span>
+        <n-switch v-model:value="highFrequencyWordStore.enabled" />
       </div>
     </section>
 
@@ -71,9 +74,11 @@ import {
   readEnglishAutoCheckAiDictionaryEnabled,
   writeEnglishAutoCheckAiDictionaryEnabled,
 } from '../../app/utils/english-ai-dictionary'
+import { useEnglishHighFrequencyWordStore } from '../../app/store/english-high-frequency-word'
 import { getErrorMessage } from '../../app/utils/error'
 
 const message = useMessage()
+const highFrequencyWordStore = useEnglishHighFrequencyWordStore()
 const draftWord = ref('')
 const groups = ref<EnglishWordGroup[]>([])
 const loading = ref(false)
@@ -124,6 +129,7 @@ async function handleSubmit() {
     draftWord.value = ''
     await focusWordInput()
     void loadWords()
+    refreshHighFrequencyWords()
     if (autoCheckAiDictionaryEnabled.value) {
       void triggerAiDictionaryCheck(value)
     }
@@ -139,8 +145,15 @@ async function handleDelete(id: string) {
   try {
     await deleteEnglishWord(id)
     await loadWords()
+    refreshHighFrequencyWords()
   } catch (error) {
     message.error(getErrorMessage(error, '删除生词失败。'))
+  }
+}
+
+function refreshHighFrequencyWords() {
+  if (highFrequencyWordStore.enabled) {
+    void highFrequencyWordStore.refreshHighFrequencyWords()
   }
 }
 
@@ -215,12 +228,6 @@ function persistAutoCheckAiDictionary() {
   margin-bottom: 16px;
   font-size: 14px;
   font-weight: 600;
-}
-
-.panel-tip {
-  margin: 12px 0 0;
-  color: var(--upan-soft-text);
-  line-height: 1.6;
 }
 
 .switch-row {

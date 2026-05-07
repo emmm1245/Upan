@@ -13,6 +13,22 @@
         class="module-menu"
         @update:value="handleModuleChange"
       />
+
+      <div v-if="currentHighFrequencyWord" class="high-frequency-word">
+        <n-text
+          class="high-frequency-word-text high-frequency-word-title"
+          :title="currentHighFrequencyWord.word"
+        >
+          {{ currentHighFrequencyWord.word }}
+        </n-text>
+        <n-text
+          depth="3"
+          class="high-frequency-word-text high-frequency-word-translate"
+          :title="currentHighFrequencyWord.translate"
+        >
+          {{ currentHighFrequencyWord.translate }}
+        </n-text>
+      </div>
     </aside>
 
     <div class="main-layout">
@@ -68,7 +84,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NButton,
@@ -90,6 +106,7 @@ import {
 } from '../app/config/modules'
 import { usePomodoroStore } from '../app/store/pomodoro'
 import { useGlobalSettingsStore } from '../app/store/global-settings'
+import { useEnglishHighFrequencyWordStore } from '../app/store/english-high-frequency-word'
 import { useUiStore } from '../app/store/ui'
 import AppDayNightThemeSwitchLocal from '../components/AppDayNightThemeSwitchLocal.vue'
 
@@ -98,6 +115,7 @@ const router = useRouter()
 const uiStore = useUiStore()
 const pomodoroStore = usePomodoroStore()
 const globalSettingsStore = useGlobalSettingsStore()
+const highFrequencyWordStore = useEnglishHighFrequencyWordStore()
 const message = useMessage()
 
 const routeTabKey = computed(() => (typeof route.query.tab === 'string' ? route.query.tab : null))
@@ -110,6 +128,14 @@ watch(
   { immediate: true },
 )
 
+onMounted(() => {
+  highFrequencyWordStore.activate()
+})
+
+onUnmounted(() => {
+  highFrequencyWordStore.deactivate()
+})
+
 const currentModule = computed(() => uiStore.activeModule ?? findModuleByPath(route.path))
 
 const currentTabs = computed(() => currentModule.value?.tabs ?? [])
@@ -121,6 +147,8 @@ const currentTabKey = computed(() => {
 
   return matchedTab?.key ?? getDefaultTabKey(currentModule.value)
 })
+
+const currentHighFrequencyWord = computed(() => highFrequencyWordStore.currentWord)
 
 const menuOptions = computed<MenuOption[]>(() => globalSettingsStore.visibleModules.map((module) => ({
   key: module.key,
@@ -214,6 +242,8 @@ function formatMenuDuration(milliseconds: number) {
 }
 
 .app-sider {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   padding: 22px 10px;
   border-right: 1px solid var(--upan-panel-border);
@@ -289,7 +319,38 @@ function formatMenuDuration(milliseconds: number) {
 }
 
 .module-menu {
+  flex: 1;
+  min-height: 0;
   padding: 4px 0;
+  overflow: auto;
+}
+
+.high-frequency-word {
+  flex-shrink: 0;
+  padding: 10px 11px;
+  border: 1px solid var(--upan-surface-border);
+  border-radius: 8px;
+  background: var(--upan-surface-bg);
+}
+
+.high-frequency-word-text {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.high-frequency-word-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.high-frequency-word-translate {
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 .module-tabs {
@@ -326,6 +387,10 @@ function formatMenuDuration(milliseconds: number) {
   }
 
   .brand-block {
+    display: none;
+  }
+
+  .high-frequency-word {
     display: none;
   }
 

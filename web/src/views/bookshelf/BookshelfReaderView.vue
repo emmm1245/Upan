@@ -72,16 +72,47 @@
     </template>
 
     <template v-if="book">
-      <div
-        ref="viewerContainerRef"
-        class="reader-scroll"
-        :class="{
-          'reader-scroll--pannable': isManualScale,
-          'reader-scroll--dragging': isDragging,
-        }"
-        @mousedown="handleViewerMouseDown"
-      >
-        <div ref="viewerRef" class="pdfViewer"></div>
+      <div class="reader-viewer-stage">
+        <template v-if="dockStore.fastSwitchEnabled">
+          <div
+            :ref="(element) => setFastViewerContainerRef('main', element)"
+            class="reader-scroll"
+            :class="{
+              'reader-scroll--active': visibleReadingSlot === 'main',
+              'reader-scroll--pannable': visibleReadingSlot === 'main' && isManualScale,
+              'reader-scroll--dragging': visibleReadingSlot === 'main' && isDragging,
+            }"
+            @mousedown="handleViewerMouseDown"
+          >
+            <div :ref="(element) => setFastViewerRef('main', element)" class="pdfViewer"></div>
+          </div>
+
+          <div
+            :ref="(element) => setFastViewerContainerRef('copy', element)"
+            class="reader-scroll"
+            :class="{
+              'reader-scroll--active': visibleReadingSlot === 'copy',
+              'reader-scroll--pannable': visibleReadingSlot === 'copy' && isManualScale,
+              'reader-scroll--dragging': visibleReadingSlot === 'copy' && isDragging,
+            }"
+            @mousedown="handleViewerMouseDown"
+          >
+            <div :ref="(element) => setFastViewerRef('copy', element)" class="pdfViewer"></div>
+          </div>
+        </template>
+
+        <div
+          v-else
+          ref="viewerContainerRef"
+          class="reader-scroll reader-scroll--active"
+          :class="{
+            'reader-scroll--pannable': isManualScale,
+            'reader-scroll--dragging': isDragging,
+          }"
+          @mousedown="handleViewerMouseDown"
+        >
+          <div ref="viewerRef" class="pdfViewer"></div>
+        </div>
       </div>
 
       <BookshelfPageLoader
@@ -132,6 +163,15 @@
             @update:value="dockStore.setEnabled"
           />
           <n-text depth="3">返回书架或上一页后，会在右侧边缘保留这本书的快速入口。</n-text>
+        </div>
+
+        <div class="setting-block">
+          <div class="setting-title">双开快速切换</div>
+          <n-switch
+            :value="dockStore.fastSwitchEnabled"
+            @update:value="handleFastSwitchEnabledChange"
+          />
+          <n-text depth="3">开启后切换更快，但会增加部分性能消耗。</n-text>
         </div>
 
         <div class="setting-block">
@@ -229,11 +269,41 @@ const findMatchesTotal = ref(0)
 const findPending = ref(false)
 const viewerContainerRef = ref<HTMLDivElement | null>(null)
 const viewerRef = ref<HTMLDivElement | null>(null)
-const saveTimer = ref<number | null>(null)
 const isManualScale = ref(false)
 const isDragging = ref(false)
 const isCopyReader = computed(() => route.query.copy === '1')
 const readingSlot = computed<BookshelfReadingSlot>(() => (isCopyReader.value ? 'copy' : 'main'))
+const visibleReadingSlot = ref<BookshelfReadingSlot>(readingSlot.value)
+
+type ReaderViewerContext = {
+  slot: BookshelfReadingSlot
+  book: BookshelfBookRecord | null
+  container: HTMLDivElement | null
+  viewerElement: HTMLDivElement | null
+  pdfDocument: PDFDocumentProxy | null
+  pdfLoadingTask: PDFDocumentLoadingTask | null
+  eventBus: EventBus | null
+  linkService: PDFLinkService | null
+  findController: PDFFindController | null
+  pdfViewer: PDFViewer | null
+  pendingInitialPageNumber: number | null
+  initialRenderTargetPage: number | null
+  resolveInitialRender: (() => void) | null
+  initialRenderPromise: Promise<void> | null
+  jumpRenderTargetPage: number | null
+  jumpRenderStartedAt: number | null
+  outlineItems: PdfOutlineNode[]
+  outlineMap: Map<string, number | null>
+  outlineLoading: boolean
+  findQuery: string
+  findMatchesCurrent: number
+  findMatchesTotal: number
+  findPending: boolean
+  activeFindQuery: string
+  currentPage: number
+  currentScale: number
+  isManualScale: boolean
+}
 
 let pdfDocument: PDFDocumentProxy | null = null
 let pdfLoadingTask: PDFDocumentLoadingTask | null = null
@@ -253,6 +323,16 @@ let jumpRenderTargetPage: number | null = null
 let jumpRenderStartedAt: number | null = null
 let readerLoadSequence = 0
 let activeFindQuery = ''
+let fastReaderLoadSequence = 0
+const saveTimers: Record<BookshelfReadingSlot, number | null> = {
+  main: null,
+  copy: null,
+}
+
+const fastViewerContexts: Record<BookshelfReadingSlot, ReaderViewerContext> = {
+  main: createReaderViewerContext('main'),
+  copy: createReaderViewerContext('copy'),
+}
 
 const maxJumpPage = computed(() => {
   if (!book.value) {
@@ -267,11 +347,14 @@ const maxJumpPage = computed(() => {
 onMounted(() => {
   window.addEventListener('mousemove', handleWindowMouseMove)
   window.addEventListener('mouseup', handleWindowMouseUp)
-  void loadReader()
+  void loadActiveReader()
 })
 
 watch(() => route.params.bookId, () => {
-  void loadReader()
+  if (dockStore.fastSwitchEnabled) {
+    destroyFastViewers()
+  }
+  void loadActiveReader()
 })
 
 const findStatusText = computed(() => {
@@ -291,20 +374,291 @@ const findStatusText = computed(() => {
 })
 
 watch(() => route.query.copy, () => {
-  void loadReader()
+  void loadActiveReader()
+})
+
+watch(() => dockStore.fastSwitchEnabled, (enabled) => {
+  if (enabled) {
+    destroyViewer()
+    void loadActiveReader()
+    return
+  }
+
+  destroyFastViewers()
+  void loadActiveReader()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('mousemove', handleWindowMouseMove)
   window.removeEventListener('mouseup', handleWindowMouseUp)
 
-  if (saveTimer.value) {
-    window.clearTimeout(saveTimer.value)
+  for (const slot of Object.keys(saveTimers) as BookshelfReadingSlot[]) {
+    if (saveTimers[slot]) {
+      window.clearTimeout(saveTimers[slot]!)
+      saveTimers[slot] = null
+    }
   }
 
   invalidateReaderLoad()
+  invalidateFastReaderLoad()
   destroyViewer()
+  destroyFastViewers()
 })
+
+function loadActiveReader() {
+  if (dockStore.fastSwitchEnabled) {
+    return loadFastReader(readingSlot.value)
+  }
+
+  return loadReader()
+}
+
+function createReaderViewerContext(slot: BookshelfReadingSlot): ReaderViewerContext {
+  return {
+    slot,
+    book: null,
+    container: null,
+    viewerElement: null,
+    pdfDocument: null,
+    pdfLoadingTask: null,
+    eventBus: null,
+    linkService: null,
+    findController: null,
+    pdfViewer: null,
+    pendingInitialPageNumber: null,
+    initialRenderTargetPage: null,
+    resolveInitialRender: null,
+    initialRenderPromise: null,
+    jumpRenderTargetPage: null,
+    jumpRenderStartedAt: null,
+    outlineItems: [],
+    outlineMap: new Map(),
+    outlineLoading: false,
+    findQuery: '',
+    findMatchesCurrent: 0,
+    findMatchesTotal: 0,
+    findPending: false,
+    activeFindQuery: '',
+    currentPage: 1,
+    currentScale: 1,
+    isManualScale: false,
+  }
+}
+
+function setFastViewerContainerRef(slot: BookshelfReadingSlot, element: unknown) {
+  fastViewerContexts[slot].container = element instanceof HTMLDivElement ? element : null
+}
+
+function setFastViewerRef(slot: BookshelfReadingSlot, element: unknown) {
+  fastViewerContexts[slot].viewerElement = element instanceof HTMLDivElement ? element : null
+}
+
+function getActiveViewerContext() {
+  return dockStore.fastSwitchEnabled ? fastViewerContexts[readingSlot.value] : null
+}
+
+function getActivePdfViewer() {
+  return getActiveViewerContext()?.pdfViewer ?? pdfViewer
+}
+
+function getActiveViewerContainer() {
+  return getActiveViewerContext()?.container ?? viewerContainerRef.value
+}
+
+function resetSharedReaderState() {
+  errorMessage.value = ''
+  outlineItems.value = []
+  outlineMap.value = new Map()
+  outlineLoading.value = false
+  showOutline.value = false
+  showAssistant.value = false
+  showSettings.value = false
+  findQuery.value = ''
+  findMatchesCurrent.value = 0
+  findMatchesTotal.value = 0
+  findPending.value = false
+  activeFindQuery = ''
+}
+
+function applyFastContextState(context: ReaderViewerContext) {
+  if (context.book) {
+    book.value = context.book
+  }
+
+  currentPage.value = context.currentPage
+  currentScale.value = context.currentScale
+  isManualScale.value = context.isManualScale
+  jumpInput.value = context.book?.preferCorrectedPageJump
+    ? Math.max(context.currentPage - context.book.coverOffset, 1)
+    : context.currentPage
+  outlineItems.value = context.outlineItems
+  outlineMap.value = context.outlineMap
+  outlineLoading.value = context.outlineLoading
+  findQuery.value = context.findQuery
+  findMatchesCurrent.value = context.findMatchesCurrent
+  findMatchesTotal.value = context.findMatchesTotal
+  findPending.value = context.findPending
+  activeFindQuery = context.activeFindQuery
+  isDragging.value = false
+}
+
+function syncActiveFastContextFromRefs() {
+  const context = getActiveViewerContext()
+  if (!context) {
+    return
+  }
+
+  context.book = book.value
+  context.currentPage = currentPage.value
+  context.currentScale = currentScale.value
+  context.isManualScale = isManualScale.value
+  context.outlineItems = outlineItems.value
+  context.outlineMap = outlineMap.value
+  context.outlineLoading = outlineLoading.value
+  context.findQuery = findQuery.value
+  context.findMatchesCurrent = findMatchesCurrent.value
+  context.findMatchesTotal = findMatchesTotal.value
+  context.findPending = findPending.value
+  context.activeFindQuery = activeFindQuery
+}
+
+async function loadFastReader(slot: BookshelfReadingSlot) {
+  const bookId = String(route.params.bookId ?? '')
+
+  if (!bookId) {
+    return
+  }
+
+  const context = fastViewerContexts[slot]
+  const loadSequence = invalidateFastReaderLoad()
+  const loadStartedAt = performance.now()
+  loading.value = true
+  resetSharedReaderState()
+
+  if (context.pdfViewer && context.book?.id === bookId) {
+    visibleReadingSlot.value = slot
+    applyFastContextState(context)
+    dockStore.syncBookSession({
+      bookId: context.book.id,
+      bookName: context.book.name,
+      readerFullPath: route.fullPath,
+    })
+    loading.value = false
+    return
+  }
+
+  destroyFastViewer(slot)
+
+  let loadingTask: PDFDocumentLoadingTask | null = null
+
+  try {
+    const nextBook = await fetchBookshelfBook(bookId, slot)
+    ensureActiveFastReaderLoad(loadSequence)
+
+    context.book = nextBook
+    context.currentPage = nextBook.currentPage
+    context.currentScale = 1
+    context.isManualScale = false
+    applyFastContextState(context)
+
+    dockStore.syncBookSession({
+      bookId: nextBook.id,
+      bookName: nextBook.name,
+      readerFullPath: route.fullPath,
+    })
+
+    await nextTick()
+    loadingTask = createPdfDocumentTask(nextBook.pdfUrl)
+    context.pdfLoadingTask = loadingTask
+    const document = await loadingTask.promise
+    ensureActiveFastReaderLoad(loadSequence)
+    logPdfPerf(`${slot} document loaded`, loadStartedAt)
+
+    await initFastOfficialViewer(context, document, nextBook)
+    ensureActiveFastReaderLoad(loadSequence)
+    visibleReadingSlot.value = slot
+    applyFastContextState(context)
+    scheduleFastOutlineLoad(context, document)
+    logPdfPerf(`${slot} viewer first page rendered`, loadStartedAt)
+    loading.value = false
+  } catch (error) {
+    if (isFastPdfLoadInterrupted(error, loadSequence)) {
+      return
+    }
+
+    console.warn('[bookshelf] fast PDF load failed', {
+      bookId,
+      slot,
+      loadSequence,
+      error,
+    })
+    errorMessage.value = getErrorMessage(error, '打开书籍失败。')
+    if (dockStore.bookId === bookId) {
+      dockStore.clearSession()
+    }
+    loading.value = false
+  } finally {
+    if (loadingTask && context.pdfLoadingTask === loadingTask && loadSequence === fastReaderLoadSequence) {
+      context.pdfLoadingTask = null
+    }
+  }
+}
+
+async function initFastOfficialViewer(
+  context: ReaderViewerContext,
+  document: PDFDocumentProxy,
+  currentBook: BookshelfBookRecord,
+) {
+  const container = context.container
+  const viewerElement = context.viewerElement
+
+  if (!container || !viewerElement) {
+    throw new Error('阅读容器初始化失败。')
+  }
+
+  context.eventBus = new EventBus()
+  context.linkService = new PDFLinkService({
+    eventBus: context.eventBus,
+  })
+  context.findController = new PDFFindController({
+    eventBus: context.eventBus,
+    linkService: context.linkService,
+  })
+  context.pdfViewer = new PDFViewer({
+    container,
+    viewer: viewerElement,
+    eventBus: context.eventBus,
+    linkService: context.linkService,
+    findController: context.findController,
+    textLayerMode: 1,
+    annotationMode: 0,
+    removePageBorders: true,
+    maxCanvasPixels: 1_600_000,
+    maxCanvasDim: 2048,
+    enableDetailCanvas: true,
+    enableOptimizedPartialRendering: true,
+    minDurationToUpdateCanvas: 120,
+  })
+
+  bindFastViewerEvents(context)
+  bindViewerContainerEvents(container)
+
+  context.linkService.setViewer(context.pdfViewer)
+  context.linkService.setDocument(document)
+  context.findController.setDocument(document)
+  context.pendingInitialPageNumber = clampPage(currentBook.currentPage, currentBook.pageCount)
+  context.initialRenderTargetPage = context.pendingInitialPageNumber
+  context.initialRenderPromise = new Promise<void>((resolve) => {
+    context.resolveInitialRender = resolve
+  })
+  context.pdfViewer.setDocument(document)
+  context.pdfDocument = document
+
+  await context.initialRenderPromise
+
+  context.currentScale = context.pdfViewer.currentScale
+  context.currentPage = context.pdfViewer.currentPageNumber
+}
 
 async function loadReader() {
   const bookId = String(route.params.bookId ?? '')
@@ -314,6 +668,7 @@ async function loadReader() {
   }
 
   const loadSequence = invalidateReaderLoad()
+  visibleReadingSlot.value = readingSlot.value
   loading.value = true
   errorMessage.value = ''
   outlineItems.value = []
@@ -509,6 +864,113 @@ function bindViewerEvents() {
   })
 }
 
+function bindFastViewerEvents(context: ReaderViewerContext) {
+  const eventBus = context.eventBus
+  if (!eventBus) {
+    return
+  }
+
+  eventBus.on('pagechanging', (event: { pageNumber?: number }) => {
+    if (!context.book || typeof event.pageNumber !== 'number') {
+      return
+    }
+
+    context.currentPage = event.pageNumber
+    context.book = {
+      ...context.book,
+      currentPage: event.pageNumber,
+    }
+    if (readingSlot.value === context.slot) {
+      currentPage.value = event.pageNumber
+      jumpInput.value = context.book.preferCorrectedPageJump
+        ? Math.max(event.pageNumber - context.book.coverOffset, 1)
+        : event.pageNumber
+      book.value = context.book
+    }
+    scheduleReadingSave({ currentPage: event.pageNumber }, context.slot, context.book)
+  })
+
+  eventBus.on('pagesinit', () => {
+    if (!context.pdfViewer) {
+      return
+    }
+
+    context.pdfViewer.currentScaleValue = 'page-width'
+    if (context.pendingInitialPageNumber != null) {
+      context.pdfViewer.currentPageNumber = context.pendingInitialPageNumber
+    }
+  })
+
+  eventBus.on('pagerendered', (event: { pageNumber?: number }) => {
+    if (event.pageNumber == null) {
+      return
+    }
+
+    if (
+      context.initialRenderTargetPage != null
+      && event.pageNumber === context.initialRenderTargetPage
+      && context.resolveInitialRender
+    ) {
+      const resolve = context.resolveInitialRender
+      context.resolveInitialRender = null
+      context.pendingInitialPageNumber = null
+      context.initialRenderTargetPage = null
+      context.initialRenderPromise = null
+      resolve()
+    }
+
+    if (
+      context.jumpRenderTargetPage != null
+      && context.jumpRenderStartedAt != null
+      && event.pageNumber === context.jumpRenderTargetPage
+    ) {
+      logPdfPerf(`${context.slot} jump to page ${context.jumpRenderTargetPage}`, context.jumpRenderStartedAt)
+      context.jumpRenderTargetPage = null
+      context.jumpRenderStartedAt = null
+    }
+  })
+
+  eventBus.on('scalechanging', (event: { scale?: number }) => {
+    if (typeof event.scale !== 'number') {
+      return
+    }
+
+    context.currentScale = event.scale
+    if (readingSlot.value === context.slot) {
+      currentScale.value = event.scale
+    }
+  })
+
+  eventBus.on('updatefindcontrolstate', (event: {
+    state?: number
+    matchesCount?: { current?: number; total?: number }
+  }) => {
+    context.findPending = event.state === 3
+    updateFastFindMatches(context, event.matchesCount)
+  })
+
+  eventBus.on('updatefindmatchescount', (event: {
+    matchesCount?: { current?: number; total?: number }
+  }) => {
+    updateFastFindMatches(context, event.matchesCount)
+  })
+}
+
+function updateFastFindMatches(
+  context: ReaderViewerContext,
+  matchesCount?: { current?: number; total?: number },
+) {
+  context.findMatchesCurrent = matchesCount?.current ?? 0
+  context.findMatchesTotal = matchesCount?.total ?? 0
+  if (readingSlot.value !== context.slot) {
+    return
+  }
+
+  findPending.value = context.findPending
+  findMatchesCurrent.value = context.findMatchesCurrent
+  findMatchesTotal.value = context.findMatchesTotal
+}
+
 async function loadOutline(document: PDFDocumentProxy) {
   outlineLoading.value = true
 
@@ -518,6 +980,28 @@ async function loadOutline(document: PDFDocumentProxy) {
     outlineMap.value = buildOutlineMap(items)
   } finally {
     outlineLoading.value = false
+  }
+}
+
+async function loadFastOutline(context: ReaderViewerContext, document: PDFDocumentProxy) {
+  context.outlineLoading = true
+  if (readingSlot.value === context.slot) {
+    outlineLoading.value = true
+  }
+
+  try {
+    const items = await resolvePdfOutline(document)
+    context.outlineItems = items
+    context.outlineMap = buildOutlineMap(items)
+    if (readingSlot.value === context.slot) {
+      outlineItems.value = items
+      outlineMap.value = context.outlineMap
+    }
+  } finally {
+    context.outlineLoading = false
+    if (readingSlot.value === context.slot) {
+      outlineLoading.value = false
+    }
   }
 }
 
@@ -538,8 +1022,21 @@ function goBack() {
   void router.push(dockStore.sourceFullPath || '/bookshelf?tab=overview')
 }
 
+function scheduleFastOutlineLoad(context: ReaderViewerContext, document: PDFDocumentProxy) {
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(() => {
+      void loadFastOutline(context, document)
+    }, { timeout: 1200 })
+    return
+  }
+
+  window.setTimeout(() => {
+    void loadFastOutline(context, document)
+  }, 180)
+}
+
 function openCopyReader() {
-  void router.push({
+  void router.replace({
     path: route.path,
     query: {
       ...route.query,
@@ -552,43 +1049,65 @@ function returnToMainReader() {
   const nextQuery = { ...route.query }
   delete nextQuery.copy
 
-  void router.push({
+  void router.replace({
     path: route.path,
     query: nextQuery,
   })
 }
 
+function handleFastSwitchEnabledChange(value: boolean) {
+  dockStore.setFastSwitchEnabled(value)
+}
+
 function goToPreviousPage() {
-  pdfViewer?.previousPage()
+  getActivePdfViewer()?.previousPage()
 }
 
 function goToNextPage() {
-  pdfViewer?.nextPage()
+  getActivePdfViewer()?.nextPage()
 }
 
 function decreaseScale() {
   isManualScale.value = true
-  pdfViewer?.decreaseScale()
-  currentScale.value = pdfViewer?.currentScale ?? currentScale.value
+  const viewer = getActivePdfViewer()
+  const context = getActiveViewerContext()
+  viewer?.decreaseScale()
+  currentScale.value = viewer?.currentScale ?? currentScale.value
+  if (context) {
+    context.isManualScale = true
+    context.currentScale = currentScale.value
+  }
 }
 
 function increaseScale() {
   isManualScale.value = true
-  pdfViewer?.increaseScale()
-  currentScale.value = pdfViewer?.currentScale ?? currentScale.value
+  const viewer = getActivePdfViewer()
+  const context = getActiveViewerContext()
+  viewer?.increaseScale()
+  currentScale.value = viewer?.currentScale ?? currentScale.value
+  if (context) {
+    context.isManualScale = true
+    context.currentScale = currentScale.value
+  }
 }
 
 function fitToWidth() {
-  const container = viewerContainerRef.value
-  if (!pdfViewer || !container) {
+  const container = getActiveViewerContainer()
+  const viewer = getActivePdfViewer()
+  const context = getActiveViewerContext()
+  if (!viewer || !container) {
     return
   }
 
-  pdfViewer.currentScaleValue = 'page-width'
+  viewer.currentScaleValue = 'page-width'
   isManualScale.value = false
   isDragging.value = false
   container.scrollLeft = 0
-  currentScale.value = pdfViewer.currentScale
+  currentScale.value = viewer.currentScale
+  if (context) {
+    context.isManualScale = false
+    context.currentScale = currentScale.value
+  }
 }
 
 function bindViewerContainerEvents(container: HTMLDivElement) {
@@ -597,7 +1116,9 @@ function bindViewerContainerEvents(container: HTMLDivElement) {
 }
 
 function handleViewerWheel(event: WheelEvent) {
-  if (!event.ctrlKey || !pdfViewer) {
+  const viewer = getActivePdfViewer()
+  const context = getActiveViewerContext()
+  if (!event.ctrlKey || !viewer) {
     return
   }
 
@@ -610,16 +1131,20 @@ function handleViewerWheel(event: WheelEvent) {
   }
 
   isManualScale.value = true
-  pdfViewer.updateScale({
+  viewer.updateScale({
     scaleFactor,
     drawingDelay: 80,
     origin: [event.clientX, event.clientY],
   })
-  currentScale.value = pdfViewer.currentScale
+  currentScale.value = viewer.currentScale
+  if (context) {
+    context.isManualScale = true
+    context.currentScale = currentScale.value
+  }
 }
 
 function handleViewerMouseDown(event: MouseEvent) {
-  const container = viewerContainerRef.value
+  const container = getActiveViewerContainer()
   if (!container || !isManualScale.value || event.button !== 0) {
     return
   }
@@ -639,7 +1164,7 @@ function handleViewerMouseDown(event: MouseEvent) {
 }
 
 function handleWindowMouseMove(event: MouseEvent) {
-  const container = viewerContainerRef.value
+  const container = getActiveViewerContainer()
   if (!container || !isDragging.value) {
     return
   }
@@ -659,7 +1184,9 @@ function handleWindowMouseUp() {
 }
 
 function handleJump() {
-  if (!book.value || !jumpInput.value || !pdfViewer) {
+  const viewer = getActivePdfViewer()
+  const context = getActiveViewerContext()
+  if (!book.value || !jumpInput.value || !viewer) {
     return
   }
 
@@ -668,9 +1195,14 @@ function handleJump() {
     : jumpInput.value
 
   const targetPage = clampPage(realPage, book.value.pageCount)
-  jumpRenderTargetPage = targetPage
-  jumpRenderStartedAt = performance.now()
-  pdfViewer.currentPageNumber = targetPage
+  if (context) {
+    context.jumpRenderTargetPage = targetPage
+    context.jumpRenderStartedAt = performance.now()
+  } else {
+    jumpRenderTargetPage = targetPage
+    jumpRenderStartedAt = performance.now()
+  }
+  viewer.currentPageNumber = targetPage
 }
 
 function searchPrevious() {
@@ -689,14 +1221,18 @@ function clearSearch() {
 }
 
 function dispatchFind(findPrevious: boolean) {
-  if (!eventBus || !findController) {
+  const context = getActiveViewerContext()
+  const activeEventBus = context?.eventBus ?? eventBus
+  const activeFindController = context?.findController ?? findController
+  if (!activeEventBus || !activeFindController) {
     return
   }
 
   const query = findQuery.value.trim()
-  eventBus.dispatch('find', {
-    source: findController,
-    type: activeFindQuery === query ? 'again' : '',
+  const previousQuery = context?.activeFindQuery ?? activeFindQuery
+  activeEventBus.dispatch('find', {
+    source: activeFindController,
+    type: previousQuery === query ? 'again' : '',
     query,
     phraseSearch: true,
     caseSensitive: false,
@@ -711,8 +1247,19 @@ function dispatchFind(findPrevious: boolean) {
     findMatchesCurrent.value = 0
     findMatchesTotal.value = 0
     findPending.value = false
+    if (context) {
+      context.activeFindQuery = ''
+      context.findQuery = ''
+      context.findMatchesCurrent = 0
+      context.findMatchesTotal = 0
+      context.findPending = false
+    }
   } else {
     activeFindQuery = query
+    if (context) {
+      context.activeFindQuery = query
+      context.findQuery = query
+    }
   }
 }
 
@@ -724,13 +1271,14 @@ function updateFindMatches(matchesCount?: { current?: number; total?: number }) 
 async function handleOutlineSelected(keys: Array<string | number>) {
   const key = String(keys[0] ?? '')
   const pageNumber = outlineMap.value.get(key) ?? null
+  const viewer = getActivePdfViewer()
 
-  if (!pageNumber || !pdfViewer) {
+  if (!pageNumber || !viewer) {
     return
   }
 
   showOutline.value = false
-  pdfViewer.currentPageNumber = pageNumber
+  viewer.currentPageNumber = pageNumber
 }
 
 function handleCoverPageChange(value: number | null) {
@@ -743,6 +1291,7 @@ function handleCoverPageChange(value: number | null) {
     ...book.value,
     coverOffset: nextCoverOffset,
   }
+  syncActiveFastContextFromRefs()
   scheduleReadingSave({ coverOffset: nextCoverOffset })
 }
 
@@ -756,6 +1305,7 @@ function handlePreferCorrectedChange(value: boolean) {
     preferCorrectedPageJump: value,
   }
   jumpInput.value = value ? Math.max(currentPage.value - book.value.coverOffset, 1) : currentPage.value
+  syncActiveFastContextFromRefs()
   scheduleReadingSave({ preferCorrectedPageJump: value })
 }
 
@@ -763,38 +1313,58 @@ function scheduleReadingSave(patch: {
   currentPage?: number
   coverOffset?: number
   preferCorrectedPageJump?: boolean
-}) {
-  if (!book.value) {
+}, slot: BookshelfReadingSlot = readingSlot.value, sourceBook: BookshelfBookRecord | null = book.value) {
+  if (!sourceBook) {
     return
   }
 
   const payload = {
-    currentPage: patch.currentPage ?? book.value.currentPage,
-    coverOffset: patch.coverOffset ?? book.value.coverOffset,
-    preferCorrectedPageJump: patch.preferCorrectedPageJump ?? book.value.preferCorrectedPageJump,
+    currentPage: patch.currentPage ?? sourceBook.currentPage,
+    coverOffset: patch.coverOffset ?? sourceBook.coverOffset,
+    preferCorrectedPageJump: patch.preferCorrectedPageJump ?? sourceBook.preferCorrectedPageJump,
   }
-  const targetSlot = readingSlot.value
+  const targetSlot = slot
 
-  book.value = {
-    ...book.value,
+  const nextBook = {
+    ...sourceBook,
     currentPage: payload.currentPage,
     coverOffset: payload.coverOffset,
     preferCorrectedPageJump: payload.preferCorrectedPageJump,
   }
 
-  if (saveTimer.value) {
-    window.clearTimeout(saveTimer.value)
+  if (targetSlot === readingSlot.value) {
+    book.value = nextBook
   }
 
-  saveTimer.value = window.setTimeout(async () => {
-    if (!book.value) {
+  if (dockStore.fastSwitchEnabled) {
+    fastViewerContexts[targetSlot].book = nextBook
+    fastViewerContexts[targetSlot].currentPage = payload.currentPage
+  }
+
+  if (saveTimers[targetSlot]) {
+    window.clearTimeout(saveTimers[targetSlot]!)
+  }
+
+  saveTimers[targetSlot] = window.setTimeout(async () => {
+    const targetBook = dockStore.fastSwitchEnabled
+      ? fastViewerContexts[targetSlot].book
+      : book.value
+    if (!targetBook) {
       return
     }
 
     try {
-      book.value = await updateBookshelfBookReading(book.value.id, payload, targetSlot)
+      const savedBook = await updateBookshelfBookReading(targetBook.id, payload, targetSlot)
+      if (dockStore.fastSwitchEnabled) {
+        fastViewerContexts[targetSlot].book = savedBook
+      }
+      if (targetSlot === readingSlot.value) {
+        book.value = savedBook
+      }
     } catch (error) {
       message.error(getErrorMessage(error, '保存阅读状态失败。'))
+    } finally {
+      saveTimers[targetSlot] = null
     }
   }, patch.currentPage != null ? 360 : 120)
 }
@@ -831,9 +1401,20 @@ function invalidateReaderLoad() {
   return readerLoadSequence
 }
 
+function invalidateFastReaderLoad() {
+  fastReaderLoadSequence += 1
+  return fastReaderLoadSequence
+}
+
 function ensureActiveReaderLoad(loadSequence: number) {
   if (loadSequence !== readerLoadSequence) {
     throw new Error('BOOKSHELF_PDF_LOAD_SUPERSEDED')
+  }
+}
+
+function ensureActiveFastReaderLoad(loadSequence: number) {
+  if (loadSequence !== fastReaderLoadSequence) {
+    throw new Error('BOOKSHELF_FAST_PDF_LOAD_SUPERSEDED')
   }
 }
 
@@ -847,6 +1428,20 @@ function isPdfLoadInterrupted(error: unknown, loadSequence: number) {
   }
 
   return error.message === 'BOOKSHELF_PDF_LOAD_SUPERSEDED'
+    || error.name === 'AbortException'
+    || error.name === 'RenderingCancelledException'
+}
+
+function isFastPdfLoadInterrupted(error: unknown, loadSequence: number) {
+  if (loadSequence !== fastReaderLoadSequence) {
+    return true
+  }
+
+  if (!(error instanceof Error)) {
+    return false
+  }
+
+  return error.message === 'BOOKSHELF_FAST_PDF_LOAD_SUPERSEDED'
     || error.name === 'AbortException'
     || error.name === 'RenderingCancelledException'
 }
@@ -894,6 +1489,74 @@ function destroyViewer() {
   if (pdfLoadingTask) {
     void pdfLoadingTask.destroy()
     pdfLoadingTask = null
+  }
+}
+
+function destroyFastViewers() {
+  destroyFastViewer('main')
+  destroyFastViewer('copy')
+}
+
+function destroyFastViewer(slot: BookshelfReadingSlot) {
+  const context = fastViewerContexts[slot]
+
+  if (context.container) {
+    context.container.removeEventListener('wheel', handleViewerWheel)
+  }
+
+  context.pendingInitialPageNumber = null
+  context.initialRenderTargetPage = null
+  context.initialRenderPromise = null
+  context.resolveInitialRender = null
+  context.jumpRenderTargetPage = null
+  context.jumpRenderStartedAt = null
+
+  if (context.eventBus) {
+    context.eventBus = null
+  }
+
+  if (context.pdfViewer) {
+    context.pdfViewer.cleanup()
+    context.pdfViewer.setDocument(null as never)
+    context.pdfViewer = null
+  }
+
+  if (context.linkService) {
+    context.linkService.setDocument(null)
+    context.linkService.setViewer(null as never)
+    context.linkService = null
+  }
+
+  if (context.findController) {
+    context.findController.setDocument(null as never)
+    context.findController = null
+  }
+
+  if (context.pdfDocument) {
+    void context.pdfDocument.destroy()
+    context.pdfDocument = null
+  }
+
+  if (context.pdfLoadingTask) {
+    void context.pdfLoadingTask.destroy()
+    context.pdfLoadingTask = null
+  }
+
+  context.book = null
+  context.outlineItems = []
+  context.outlineMap = new Map()
+  context.outlineLoading = false
+  context.findQuery = ''
+  context.findMatchesCurrent = 0
+  context.findMatchesTotal = 0
+  context.findPending = false
+  context.activeFindQuery = ''
+  context.currentPage = 1
+  context.currentScale = 1
+  context.isManualScale = false
+
+  if (slot === readingSlot.value) {
+    isDragging.value = false
   }
 }
 </script>
@@ -967,11 +1630,23 @@ function destroyViewer() {
   text-align: center;
 }
 
+.reader-viewer-stage {
+  position: absolute;
+  inset: 0;
+}
+
 .reader-scroll {
   position: absolute;
   inset: 0;
   overflow: auto;
   padding: 12px 0 36px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.reader-scroll--active {
+  visibility: visible;
+  pointer-events: auto;
 }
 
 .reader-scroll--pannable {
