@@ -166,8 +166,8 @@ function buildAiSourceMaterials(
   dateRangeEnd: string,
 ) {
   const items = mode === 'point'
-    ? listMathPoints({ keyword: '', tagIds, dateRangeStart, dateRangeEnd })
-    : listMathMistakes({ keyword: '', tagIds, dateRangeStart, dateRangeEnd })
+    ? listMathPoints({ keyword: '', tagIds, dateRangeStart, dateRangeEnd }).items
+    : listMathMistakes({ keyword: '', tagIds, dateRangeStart, dateRangeEnd }).items
 
   const selected = pickRandomItems(items, 5)
 

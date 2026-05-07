@@ -86,7 +86,7 @@
     <section class="panel list-panel">
       <div class="panel-header">
         <h3 class="panel-title">{{ activeModeLabel }}</h3>
-        <span class="panel-count">{{ items.length }} 条</span>
+        <span class="panel-count">{{ total }} 条</span>
       </div>
 
       <div v-if="loading" class="loading-state">
@@ -137,6 +137,18 @@
             </n-popconfirm>
           </div>
         </article>
+      </div>
+
+      <div class="pagination-wrap">
+        <n-pagination
+          :page="page"
+          :page-size="pageSize"
+          :item-count="total"
+          show-size-picker
+          :page-sizes="[10, 20, 30]"
+          @update:page="handlePageChange"
+          @update:page-size="handlePageSizeChange"
+        />
       </div>
     </section>
 
@@ -250,6 +262,7 @@ import {
   NFormItem,
   NInput,
   NModal,
+  NPagination,
   NPopconfirm,
   NSpace,
   NSpin,
@@ -304,6 +317,9 @@ const items = ref<MathItemRecord[]>([])
 const loading = ref(false)
 const deletingId = ref('')
 const errorMessage = ref('')
+const page = ref(1)
+const pageSize = ref(10)
+const total = ref(0)
 
 const showEditModal = ref(false)
 const savingEdit = ref(false)
@@ -375,12 +391,14 @@ async function loadItems() {
   const [dateRangeStart, dateRangeEnd] = resolveDateRangeParams()
 
   try {
-    items.value = activeMode.value === 'mistakes'
+    const data = activeMode.value === 'mistakes'
       ? await fetchMathMistakes({
           keyword: keyword.value,
           tagIds: selectedTagIds.value,
           dateRangeStart,
           dateRangeEnd,
+          page: page.value,
+          pageSize: pageSize.value,
           includeFavorites: true,
         })
       : await fetchMathPoints({
@@ -388,7 +406,14 @@ async function loadItems() {
           tagIds: selectedTagIds.value,
           dateRangeStart,
           dateRangeEnd,
+          page: page.value,
+          pageSize: pageSize.value,
         })
+
+    items.value = data.items
+    total.value = data.total
+    page.value = data.page
+    pageSize.value = data.pageSize
   } catch (error) {
     errorMessage.value = getErrorMessage(error, '读取列表失败。')
   } finally {
@@ -397,6 +422,7 @@ async function loadItems() {
 }
 
 function handleModeChange(mode: SummaryMode) {
+  page.value = 1
   void router.push(mode === 'mistakes' ? '/math/mistakes-book' : '/math/points-book')
 }
 
@@ -413,10 +439,12 @@ function handleReset() {
   selectedTagIds.value = []
   dateRange.value = null
   activeDateShortcut.value = ''
+  page.value = 1
   void loadItems()
 }
 
 function handleSearch() {
+  page.value = 1
   void loadItems()
 }
 
@@ -428,6 +456,18 @@ function handleDateRangeChange(value: number | [number, number] | null) {
 function handleDateShortcut(shortcut: Exclude<DateShortcut, ''>) {
   activeDateShortcut.value = shortcut
   dateRange.value = buildShortcutRange(shortcut)
+  page.value = 1
+  void loadItems()
+}
+
+function handlePageChange(value: number) {
+  page.value = value
+  void loadItems()
+}
+
+function handlePageSizeChange(value: number) {
+  pageSize.value = value
+  page.value = 1
   void loadItems()
 }
 
@@ -695,6 +735,12 @@ function endOfDay(date: Date) {
   display: flex;
   flex-direction: column;
   gap: 0;
+}
+
+.pagination-wrap {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 20px;
 }
 
 .item-card {

@@ -25,6 +25,13 @@ export type MathItemRecord = {
   updatedAt: string
 }
 
+export type MathItemListResult = {
+  items: MathItemRecord[]
+  total: number
+  page: number
+  pageSize: number
+}
+
 export type MathReviewStatsRecord = {
   itemId: string
   repetitions: number
@@ -201,14 +208,18 @@ export async function fetchMathMistakes(params: {
   tagIds?: string[]
   dateRangeStart?: string
   dateRangeEnd?: string
+  page?: number
+  pageSize?: number
   includeFavorites?: boolean
 } = {}) {
-  const response = await apiClient.get<{ items: MathItemRecord[] }>('/math/mistakes', {
+  const response = await apiClient.get<MathItemListResult>('/math/mistakes', {
     params: {
       keyword: params.keyword ?? '',
       tagIds: params.tagIds ?? [],
       dateRangeStart: params.dateRangeStart ?? '',
       dateRangeEnd: params.dateRangeEnd ?? '',
+      page: params.page ?? 1,
+      pageSize: params.pageSize ?? 10,
       includeFavorites: params.includeFavorites ?? false,
     },
     paramsSerializer: {
@@ -216,7 +227,7 @@ export async function fetchMathMistakes(params: {
     },
   })
 
-  return response.data.items
+  return response.data
 }
 
 export async function fetchMathPoints(params: {
@@ -224,20 +235,24 @@ export async function fetchMathPoints(params: {
   tagIds?: string[]
   dateRangeStart?: string
   dateRangeEnd?: string
+  page?: number
+  pageSize?: number
 } = {}) {
-  const response = await apiClient.get<{ items: MathItemRecord[] }>('/math/points', {
+  const response = await apiClient.get<MathItemListResult>('/math/points', {
     params: {
       keyword: params.keyword ?? '',
       tagIds: params.tagIds ?? [],
       dateRangeStart: params.dateRangeStart ?? '',
       dateRangeEnd: params.dateRangeEnd ?? '',
+      page: params.page ?? 1,
+      pageSize: params.pageSize ?? 10,
     },
     paramsSerializer: {
       indexes: null,
     },
   })
 
-  return response.data.items
+  return response.data
 }
 
 export async function deleteMathMistake(id: string) {

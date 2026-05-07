@@ -243,6 +243,8 @@ export const mathCatalogRoutes: FastifyPluginAsync = async (app) => {
           keyword: { type: 'string' },
           dateRangeStart: { type: 'string' },
           dateRangeEnd: { type: 'string' },
+          page: { type: 'number' },
+          pageSize: { type: 'number' },
           tagIds: {
             anyOf: [
               { type: 'array', items: { type: 'string' } },
@@ -260,8 +262,11 @@ export const mathCatalogRoutes: FastifyPluginAsync = async (app) => {
               type: 'array',
               items: mathItemSchema,
             },
+            total: { type: 'number' },
+            page: { type: 'number' },
+            pageSize: { type: 'number' },
           },
-          required: ['items'],
+          required: ['items', 'total', 'page', 'pageSize'],
         },
         400: errorSchema,
       },
@@ -269,10 +274,9 @@ export const mathCatalogRoutes: FastifyPluginAsync = async (app) => {
   }, async (request, reply) => {
     try {
       const query = normalizeMathItemQuery(normalizeQueryTagIds(request.query))
+      const data = query.includeFavorites ? listMathMistakeBookItems(query) : listMathMistakes(query)
 
-      return {
-        items: query.includeFavorites ? listMathMistakeBookItems(query) : listMathMistakes(query),
-      }
+      return data
     } catch (error) {
       reply.code(400)
 
@@ -448,6 +452,8 @@ export const mathCatalogRoutes: FastifyPluginAsync = async (app) => {
           keyword: { type: 'string' },
           dateRangeStart: { type: 'string' },
           dateRangeEnd: { type: 'string' },
+          page: { type: 'number' },
+          pageSize: { type: 'number' },
           tagIds: {
             anyOf: [
               { type: 'array', items: { type: 'string' } },
@@ -464,17 +470,18 @@ export const mathCatalogRoutes: FastifyPluginAsync = async (app) => {
               type: 'array',
               items: mathItemSchema,
             },
+            total: { type: 'number' },
+            page: { type: 'number' },
+            pageSize: { type: 'number' },
           },
-          required: ['items'],
+          required: ['items', 'total', 'page', 'pageSize'],
         },
         400: errorSchema,
       },
     },
   }, async (request, reply) => {
     try {
-      return {
-        items: listMathPoints(normalizeMathItemQuery(normalizeQueryTagIds(request.query))),
-      }
+      return listMathPoints(normalizeMathItemQuery(normalizeQueryTagIds(request.query)))
     } catch (error) {
       reply.code(400)
 

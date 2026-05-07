@@ -33,6 +33,13 @@ export type MathItemRecord = {
   updatedAt: string
 }
 
+export type MathItemListResult = {
+  items: MathItemRecord[]
+  total: number
+  page: number
+  pageSize: number
+}
+
 export type MathPracticeItemRecord = MathItemRecord & {
   reviewStats: MathReviewStatsRecord
 }
@@ -66,9 +73,11 @@ type MathItemRow = {
   updated_at: string
 }
 
-type MathItemFilter = MathItemQuery & {
+type MathItemFilter = Omit<MathItemQuery, 'page' | 'pageSize'> & {
   dateRangeStart?: string
   dateRangeEnd?: string
+  page?: number
+  pageSize?: number
 }
 
 type MathReviewStatsRow = {
@@ -280,12 +289,13 @@ export function getMathItemById(id: string) {
 }
 
 export function pickMathPracticeMistake(tagIds: string[]) {
-  const items = listMathItemsByTypes(['mistake'], {
+  const result = listMathItemsByTypes(['mistake'], {
     keyword: '',
     tagIds,
     dateRangeStart: '',
     dateRangeEnd: '',
   })
+  const items = result.items
 
   if (items.length === 0) {
     return null
@@ -611,9 +621,14 @@ function updateMathItem(id: string, input: {
   return getMathItemById(id)
 }
 
-function listMathItemsByTypes(types: Array<'mistake' | 'point' | 'generated_favorite'>, query: MathItemFilter) {
+function listMathItemsByTypes(types: Array<'mistake' | 'point' | 'generated_favorite'>, query: MathItemFilter): MathItemListResult {
   if (types.length === 0) {
-    return []
+    return {
+      items: [],
+      total: 0,
+      page: query.page ?? 1,
+      pageSize: query.pageSize ?? 0,
+    }
   }
 
   const db = getDatabase()
@@ -652,6 +667,18 @@ function listMathItemsByTypes(types: Array<'mistake' | 'point' | 'generated_favo
     params.push(query.dateRangeEnd)
   }
 
+  const countRow = db
+    .prepare(
+      `
+        SELECT COUNT(*) AS count
+        FROM math_items mi
+        WHERE ${whereParts.join(' AND ')}
+      `,
+    )
+    .get(...params) as { count: number }
+  const page = query.page ?? 1
+  const pageSize = query.pageSize ?? Math.max(countRow.count, 1)
+  const offset = (page - 1) * pageSize
   const rows = db
     .prepare(
       `
@@ -659,11 +686,17 @@ function listMathItemsByTypes(types: Array<'mistake' | 'point' | 'generated_favo
         FROM math_items mi
         WHERE ${whereParts.join(' AND ')}
         ORDER BY mi.recorded_at DESC, mi.created_at DESC, mi.id DESC
+        LIMIT ? OFFSET ?
       `,
     )
-    .all(...params) as MathItemRow[]
+    .all(...params, pageSize, offset) as MathItemRow[]
 
-  return rows.map(mapMathItemRow)
+  return {
+    items: rows.map(mapMathItemRow),
+    total: countRow.count,
+    page,
+    pageSize,
+  }
 }
 
 function mapMathTagRow(row: MathTagRow): MathTagRecord {

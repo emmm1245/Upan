@@ -123,7 +123,7 @@ function pickSourcePoints(preset: MathSensitivityPreset) {
     tagIds: [],
     dateRangeStart: '',
     dateRangeEnd: '',
-  })
+  }).items
 
   if (preset === 'random-3') {
     return toSourcePoints(pickRandomItems(allPoints, 3))

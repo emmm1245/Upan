@@ -28,6 +28,8 @@ export type MathItemQuery = {
   tagIds: string[]
   dateRangeStart: string
   dateRangeEnd: string
+  page: number
+  pageSize: number
   includeFavorites?: boolean
 }
 
@@ -124,6 +126,8 @@ export function normalizeMathItemQuery(input: unknown): MathItemQuery {
     tagIds: normalizeTagIdList(record.tagIds),
     dateRangeStart: readOptionalDateTimeString(record.dateRangeStart),
     dateRangeEnd: readOptionalDateTimeString(record.dateRangeEnd),
+    page: normalizePositiveInteger(record.page, 1),
+    pageSize: normalizePageSize(record.pageSize, 10),
     includeFavorites: normalizeBoolean(record.includeFavorites),
   }
 }
@@ -279,6 +283,22 @@ function normalizeBoolean(value: unknown) {
   }
 
   return false
+}
+
+function normalizePositiveInteger(value: unknown, fallback: number) {
+  const parsed = Number(value)
+
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    return fallback
+  }
+
+  return parsed
+}
+
+function normalizePageSize(value: unknown, fallback: number) {
+  const pageSize = normalizePositiveInteger(value, fallback)
+
+  return Math.min(pageSize, 100)
 }
 
 function readRequiredDateTimeString(value: unknown, message: string) {
