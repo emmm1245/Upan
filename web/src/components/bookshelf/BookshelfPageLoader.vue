@@ -25,19 +25,16 @@ import { computed } from 'vue'
 const props = withDefaults(defineProps<{
   title?: string
   description?: string
-  overlay?: boolean
   fullPage?: boolean
   size?: string
 }>(), {
   title: '正在加载 PDF',
   description: '正在准备阅读器。',
-  overlay: false,
   fullPage: false,
   size: '1rem',
 })
 
 const containerClass = computed(() => ({
-  'book-loader--overlay': props.overlay,
   'book-loader--full-page': props.fullPage,
 }))
 
@@ -63,14 +60,6 @@ const sceneStyle = computed(() => ({
 
 .book-loader--full-page {
   min-height: 100vh;
-}
-
-.book-loader--overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  background: rgba(241, 239, 232, 0.88);
-  backdrop-filter: blur(10px);
 }
 
 .book-loader__scene {

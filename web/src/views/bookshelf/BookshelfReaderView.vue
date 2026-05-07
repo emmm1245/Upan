@@ -115,13 +115,6 @@
         </div>
       </div>
 
-      <BookshelfPageLoader
-        v-if="loading"
-        overlay
-        title="正在加载 PDF"
-        description="会等到第一页真正渲染出来后再显示阅读器。"
-      />
-
       <div v-if="showOutline" class="overlay-mask" @click="showOutline = false"></div>
       <aside v-if="showOutline" class="overlay-panel overlay-panel-left">
         <div class="overlay-header">
@@ -202,12 +195,12 @@
       />
     </template>
 
-    <BookshelfPageLoader
-      v-else-if="loading"
-      full-page
-      title="正在加载 PDF"
-      description="正在准备阅读器。"
-    />
+    <div v-if="loading" class="reader-loading-cover">
+      <BookshelfPageLoader
+        title="正在加载 PDF"
+        description="正在准备阅读器。"
+      />
+    </div>
   </BookshelfWorkspaceShell>
 </template>
 
@@ -303,6 +296,7 @@ type ReaderViewerContext = {
   currentPage: number
   currentScale: number
   isManualScale: boolean
+  loadPromise: Promise<void> | null
 }
 
 let pdfDocument: PDFDocumentProxy | null = null
@@ -323,7 +317,10 @@ let jumpRenderTargetPage: number | null = null
 let jumpRenderStartedAt: number | null = null
 let readerLoadSequence = 0
 let activeFindQuery = ''
-let fastReaderLoadSequence = 0
+const fastReaderLoadSequences: Record<BookshelfReadingSlot, number> = {
+  main: 0,
+  copy: 0,
+}
 const saveTimers: Record<BookshelfReadingSlot, number | null> = {
   main: null,
   copy: null,
@@ -400,7 +397,7 @@ onBeforeUnmount(() => {
   }
 
   invalidateReaderLoad()
-  invalidateFastReaderLoad()
+  invalidateFastReaderLoads()
   destroyViewer()
   destroyFastViewers()
 })
@@ -442,6 +439,7 @@ function createReaderViewerContext(slot: BookshelfReadingSlot): ReaderViewerCont
     currentPage: 1,
     currentScale: 1,
     isManualScale: false,
+    loadPromise: null,
   }
 }
 
@@ -523,6 +521,24 @@ function syncActiveFastContextFromRefs() {
 }
 
 async function loadFastReader(slot: BookshelfReadingSlot) {
+  return loadFastReaderSlot(slot, { background: false })
+}
+
+async function preloadCopyReader() {
+  if (!dockStore.fastSwitchEnabled || readingSlot.value !== 'main') {
+    return
+  }
+
+  const context = fastViewerContexts.copy
+  const bookId = String(route.params.bookId ?? '')
+  if (!bookId || context.pdfViewer || context.pdfLoadingTask) {
+    return
+  }
+
+  await loadFastReaderSlot('copy', { background: true })
+}
+
+async function loadFastReaderSlot(slot: BookshelfReadingSlot, options: { background: boolean }) {
   const bookId = String(route.params.bookId ?? '')
 
   if (!bookId) {
@@ -530,20 +546,48 @@ async function loadFastReader(slot: BookshelfReadingSlot) {
   }
 
   const context = fastViewerContexts[slot]
-  const loadSequence = invalidateFastReaderLoad()
+  if (!options.background && context.loadPromise) {
+    loading.value = true
+    resetSharedReaderState()
+    try {
+      await context.loadPromise
+      if (context.pdfViewer && context.book?.id === bookId) {
+        visibleReadingSlot.value = slot
+        applyFastContextState(context)
+        dockStore.syncBookSession({
+          bookId: context.book.id,
+          bookName: context.book.name,
+          readerFullPath: route.fullPath,
+        })
+      }
+    } catch (error) {
+      errorMessage.value = getErrorMessage(error, '打开书籍失败。')
+    } finally {
+      loading.value = false
+    }
+    return
+  }
+
+  const loadSequence = invalidateFastReaderLoad(slot)
   const loadStartedAt = performance.now()
-  loading.value = true
-  resetSharedReaderState()
+  if (!options.background) {
+    loading.value = true
+    resetSharedReaderState()
+  }
 
   if (context.pdfViewer && context.book?.id === bookId) {
-    visibleReadingSlot.value = slot
-    applyFastContextState(context)
-    dockStore.syncBookSession({
-      bookId: context.book.id,
-      bookName: context.book.name,
-      readerFullPath: route.fullPath,
-    })
-    loading.value = false
+    if (!options.background) {
+      visibleReadingSlot.value = slot
+      applyFastContextState(context)
+      dockStore.syncBookSession({
+        bookId: context.book.id,
+        bookName: context.book.name,
+        readerFullPath: route.fullPath,
+      })
+    }
+    if (!options.background) {
+      loading.value = false
+    }
     return
   }
 
@@ -551,38 +595,52 @@ async function loadFastReader(slot: BookshelfReadingSlot) {
 
   let loadingTask: PDFDocumentLoadingTask | null = null
 
-  try {
+  const loadPromise = (async () => {
     const nextBook = await fetchBookshelfBook(bookId, slot)
-    ensureActiveFastReaderLoad(loadSequence)
+    ensureActiveFastReaderLoad(slot, loadSequence)
 
     context.book = nextBook
     context.currentPage = nextBook.currentPage
     context.currentScale = 1
     context.isManualScale = false
-    applyFastContextState(context)
+    if (!options.background) {
+      applyFastContextState(context)
 
-    dockStore.syncBookSession({
-      bookId: nextBook.id,
-      bookName: nextBook.name,
-      readerFullPath: route.fullPath,
-    })
+      dockStore.syncBookSession({
+        bookId: nextBook.id,
+        bookName: nextBook.name,
+        readerFullPath: route.fullPath,
+      })
+    }
 
     await nextTick()
     loadingTask = createPdfDocumentTask(nextBook.pdfUrl)
     context.pdfLoadingTask = loadingTask
     const document = await loadingTask.promise
-    ensureActiveFastReaderLoad(loadSequence)
+    ensureActiveFastReaderLoad(slot, loadSequence)
     logPdfPerf(`${slot} document loaded`, loadStartedAt)
 
     await initFastOfficialViewer(context, document, nextBook)
-    ensureActiveFastReaderLoad(loadSequence)
-    visibleReadingSlot.value = slot
-    applyFastContextState(context)
+    ensureActiveFastReaderLoad(slot, loadSequence)
+    if (!options.background) {
+      visibleReadingSlot.value = slot
+      applyFastContextState(context)
+    }
     scheduleFastOutlineLoad(context, document)
     logPdfPerf(`${slot} viewer first page rendered`, loadStartedAt)
-    loading.value = false
+    if (!options.background && slot === 'main') {
+      void preloadCopyReader()
+    }
+  })()
+  context.loadPromise = loadPromise
+
+  try {
+    await loadPromise
+    if (!options.background) {
+      loading.value = false
+    }
   } catch (error) {
-    if (isFastPdfLoadInterrupted(error, loadSequence)) {
+    if (isFastPdfLoadInterrupted(error, slot, loadSequence)) {
       return
     }
 
@@ -592,13 +650,22 @@ async function loadFastReader(slot: BookshelfReadingSlot) {
       loadSequence,
       error,
     })
-    errorMessage.value = getErrorMessage(error, '打开书籍失败。')
-    if (dockStore.bookId === bookId) {
-      dockStore.clearSession()
+    if (!options.background) {
+      errorMessage.value = getErrorMessage(error, '打开书籍失败。')
+      if (dockStore.bookId === bookId) {
+        dockStore.clearSession()
+      }
+      loading.value = false
     }
-    loading.value = false
   } finally {
-    if (loadingTask && context.pdfLoadingTask === loadingTask && loadSequence === fastReaderLoadSequence) {
+    if (context.loadPromise === loadPromise) {
+      context.loadPromise = null
+    }
+    if (
+      loadingTask
+      && context.pdfLoadingTask === loadingTask
+      && loadSequence === fastReaderLoadSequences[slot]
+    ) {
       context.pdfLoadingTask = null
     }
   }
@@ -1401,9 +1468,14 @@ function invalidateReaderLoad() {
   return readerLoadSequence
 }
 
-function invalidateFastReaderLoad() {
-  fastReaderLoadSequence += 1
-  return fastReaderLoadSequence
+function invalidateFastReaderLoad(slot: BookshelfReadingSlot) {
+  fastReaderLoadSequences[slot] += 1
+  return fastReaderLoadSequences[slot]
+}
+
+function invalidateFastReaderLoads() {
+  invalidateFastReaderLoad('main')
+  invalidateFastReaderLoad('copy')
 }
 
 function ensureActiveReaderLoad(loadSequence: number) {
@@ -1412,8 +1484,8 @@ function ensureActiveReaderLoad(loadSequence: number) {
   }
 }
 
-function ensureActiveFastReaderLoad(loadSequence: number) {
-  if (loadSequence !== fastReaderLoadSequence) {
+function ensureActiveFastReaderLoad(slot: BookshelfReadingSlot, loadSequence: number) {
+  if (loadSequence !== fastReaderLoadSequences[slot]) {
     throw new Error('BOOKSHELF_FAST_PDF_LOAD_SUPERSEDED')
   }
 }
@@ -1432,8 +1504,8 @@ function isPdfLoadInterrupted(error: unknown, loadSequence: number) {
     || error.name === 'RenderingCancelledException'
 }
 
-function isFastPdfLoadInterrupted(error: unknown, loadSequence: number) {
-  if (loadSequence !== fastReaderLoadSequence) {
+function isFastPdfLoadInterrupted(error: unknown, slot: BookshelfReadingSlot, loadSequence: number) {
+  if (loadSequence !== fastReaderLoadSequences[slot]) {
     return true
   }
 
@@ -1554,6 +1626,7 @@ function destroyFastViewer(slot: BookshelfReadingSlot) {
   context.currentPage = 1
   context.currentScale = 1
   context.isManualScale = false
+  context.loadPromise = null
 
   if (slot === readingSlot.value) {
     isDragging.value = false
@@ -1633,6 +1706,17 @@ function destroyFastViewer(slot: BookshelfReadingSlot) {
 .reader-viewer-stage {
   position: absolute;
   inset: 0;
+}
+
+.reader-loading-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    linear-gradient(180deg, var(--upan-page-bg-gradient-start) 0%, var(--upan-page-bg-gradient-end) 100%);
 }
 
 .reader-scroll {

@@ -14,7 +14,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onActivated, onMounted, ref } from 'vue'
 import { NAlert, NSpin } from 'naive-ui'
 import { useRouter } from 'vue-router'
 
@@ -54,6 +54,10 @@ onMounted(() => {
   void loadStats()
 })
 
+onActivated(() => {
+  void refreshStats()
+})
+
 async function loadStats() {
   loading.value = true
   errorMessage.value = ''
@@ -65,6 +69,12 @@ async function loadStats() {
   } finally {
     loading.value = false
   }
+}
+
+async function refreshStats() {
+  try {
+    stats.value = await fetchEnglishOverviewStats()
+  } catch {}
 }
 
 function handleEnter(path: string) {
