@@ -11,7 +11,7 @@ import {
   writeEnglishHighFrequencyWordSiderEnabled,
 } from '../utils/english-high-frequency-word'
 
-const ROTATION_INTERVAL_MS = 15_000
+const ROTATION_INTERVAL_MS = 10_000
 const COUNT_THRESHOLDS = [4, 3, 2, 1] as const
 
 export const useEnglishHighFrequencyWordStore = defineStore('english-high-frequency-word', () => {
