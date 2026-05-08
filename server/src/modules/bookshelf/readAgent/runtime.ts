@@ -13,6 +13,7 @@ import { getBookshelfMineruJob } from '../mineru-repository'
 import { createReadAgent } from './agent'
 import { buildReadAgentSystemPrompt } from './prompt'
 import { getReadAgentTools, readAgentToolMetas } from './tools'
+import { omitMineruImagePlaceholders } from './image-placeholders'
 import type { MineruPagesJson } from './types'
 
 const READ_AGENT_FEATURE_KEY = 'bookshelf.pdf-reader-assistant'
@@ -123,7 +124,7 @@ function buildPagesContext(pagesJson: MineruPagesJson, currentPage: number, cont
       }
 
       const pageTitle = pageNumber === currentPage ? `【第 ${pageNumber} 页（当前页）】` : `【第 ${pageNumber} 页】`
-      return `${pageTitle}\n${content}`
+      return `${pageTitle}\n${omitMineruImagePlaceholders(content)}`
     })
     .filter(Boolean)
     .join('\n\n')

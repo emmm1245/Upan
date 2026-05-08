@@ -421,6 +421,9 @@ export function ensureBookshelfMineruTables(db: Database.Database) {
       page_end INTEGER NOT NULL,
       state TEXT NOT NULL,
       batch_id TEXT NOT NULL DEFAULT '',
+      upload_url TEXT NOT NULL DEFAULT '',
+      upload_url_expires_at TEXT NOT NULL DEFAULT '',
+      full_zip_url TEXT NOT NULL DEFAULT '',
       error_message TEXT NOT NULL DEFAULT '',
       extracted_pages INTEGER NOT NULL DEFAULT 0,
       total_pages INTEGER NOT NULL DEFAULT 0,
@@ -429,6 +432,21 @@ export function ensureBookshelfMineruTables(db: Database.Database) {
       UNIQUE (book_id, chunk_index)
     );
   `)
+
+  const columns = db.prepare('PRAGMA table_info(bookshelf_mineru_job_chunks)').all() as Array<{ name: string }>
+  const columnNames = new Set(columns.map((column) => column.name))
+
+  if (!columnNames.has('upload_url')) {
+    db.exec("ALTER TABLE bookshelf_mineru_job_chunks ADD COLUMN upload_url TEXT NOT NULL DEFAULT ''")
+  }
+
+  if (!columnNames.has('upload_url_expires_at')) {
+    db.exec("ALTER TABLE bookshelf_mineru_job_chunks ADD COLUMN upload_url_expires_at TEXT NOT NULL DEFAULT ''")
+  }
+
+  if (!columnNames.has('full_zip_url')) {
+    db.exec("ALTER TABLE bookshelf_mineru_job_chunks ADD COLUMN full_zip_url TEXT NOT NULL DEFAULT ''")
+  }
 }
 
 export function ensureBookshelfNotebookColumns(db: Database.Database) {

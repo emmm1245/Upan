@@ -6,6 +6,7 @@ export type BookshelfMineruJobState =
   | 'uploading'
   | 'waiting-file'
   | 'pending'
+  | 'converting'
   | 'running'
   | 'downloading'
   | 'post-processing'
@@ -34,6 +35,9 @@ export type BookshelfMineruJobChunkRecord = {
   pageEnd: number
   state: BookshelfMineruJobState
   batchId: string
+  uploadUrl: string
+  uploadUrlExpiresAt: string
+  fullZipUrl: string
   errorMessage: string
   extractedPages: number
   totalPages: number
@@ -66,6 +70,9 @@ type ChunkRow = {
   page_end: number
   state: BookshelfMineruJobState
   batch_id: string
+  upload_url: string
+  upload_url_expires_at: string
+  full_zip_url: string
   error_message: string
   extracted_pages: number
   total_pages: number
@@ -158,6 +165,9 @@ export function insertBookshelfMineruChunks(chunks: BookshelfMineruJobChunkRecor
       page_end,
       state,
       batch_id,
+      upload_url,
+      upload_url_expires_at,
+      full_zip_url,
       error_message,
       extracted_pages,
       total_pages,
@@ -171,6 +181,9 @@ export function insertBookshelfMineruChunks(chunks: BookshelfMineruJobChunkRecor
       @page_end,
       @state,
       @batch_id,
+      @upload_url,
+      @upload_url_expires_at,
+      @full_zip_url,
       @error_message,
       @extracted_pages,
       @total_pages,
@@ -232,6 +245,9 @@ export function updateBookshelfMineruJob(bookId: string, patch: Partial<{
 export function updateBookshelfMineruChunk(bookId: string, chunkIndex: number, patch: Partial<{
   state: BookshelfMineruJobState
   batchId: string
+  uploadUrl: string
+  uploadUrlExpiresAt: string
+  fullZipUrl: string
   errorMessage: string
   extractedPages: number
   totalPages: number
@@ -248,6 +264,9 @@ export function updateBookshelfMineruChunk(bookId: string, chunkIndex: number, p
     SET
       state = @state,
       batch_id = @batch_id,
+      upload_url = @upload_url,
+      upload_url_expires_at = @upload_url_expires_at,
+      full_zip_url = @full_zip_url,
       error_message = @error_message,
       extracted_pages = @extracted_pages,
       total_pages = @total_pages,
@@ -258,6 +277,9 @@ export function updateBookshelfMineruChunk(bookId: string, chunkIndex: number, p
     chunk_index: chunkIndex,
     state: patch.state ?? current.state,
     batch_id: patch.batchId ?? current.batchId,
+    upload_url: patch.uploadUrl ?? current.uploadUrl,
+    upload_url_expires_at: patch.uploadUrlExpiresAt ?? current.uploadUrlExpiresAt,
+    full_zip_url: patch.fullZipUrl ?? current.fullZipUrl,
     error_message: patch.errorMessage ?? current.errorMessage,
     extracted_pages: patch.extractedPages ?? current.extractedPages,
     total_pages: patch.totalPages ?? current.totalPages,
@@ -280,7 +302,7 @@ export function refreshBookshelfMineruJobProgress(bookId: string) {
     .reduce((sum, chunk) => sum + (chunk.pageEnd - chunk.pageStart + 1), 0)
   const failedChunk = job.chunks.find((chunk) => chunk.state === 'failed')
   const runningChunk = job.chunks.find((chunk) =>
-    ['uploading', 'waiting-file', 'pending', 'running', 'downloading', 'post-processing'].includes(chunk.state),
+    ['uploading', 'waiting-file', 'pending', 'converting', 'running', 'downloading', 'post-processing'].includes(chunk.state),
   )
   const state = failedChunk
     ? 'failed'
@@ -353,6 +375,9 @@ function mapChunkRow(row: ChunkRow): BookshelfMineruJobChunkRecord {
     pageEnd: row.page_end,
     state: row.state,
     batchId: row.batch_id,
+    uploadUrl: row.upload_url,
+    uploadUrlExpiresAt: row.upload_url_expires_at,
+    fullZipUrl: row.full_zip_url,
     errorMessage: row.error_message,
     extractedPages: row.extracted_pages,
     totalPages: row.total_pages,
@@ -369,6 +394,9 @@ function toChunkParams(item: BookshelfMineruJobChunkRecord) {
     page_end: item.pageEnd,
     state: item.state,
     batch_id: item.batchId,
+    upload_url: item.uploadUrl,
+    upload_url_expires_at: item.uploadUrlExpiresAt,
+    full_zip_url: item.fullZipUrl,
     error_message: item.errorMessage,
     extracted_pages: item.extractedPages,
     total_pages: item.totalPages,

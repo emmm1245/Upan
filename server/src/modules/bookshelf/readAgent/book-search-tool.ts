@@ -2,6 +2,7 @@
 import { tool } from 'ai'
 import { z } from 'zod'
 
+import { omitMineruImagePlaceholders } from './image-placeholders'
 import type { MineruPage, MineruPagesJson } from './types'
 
 const inputSchema = z.object({
@@ -101,7 +102,7 @@ function searchBookPages(input: {
 }
 
 function splitPageBlocks(page: MineruPage): SearchBlock[] {
-  const content = page.content.trim()
+  const content = omitMineruImagePlaceholders(page.content).trim()
 
   if (!content) {
     return []
@@ -230,4 +231,3 @@ function normalizeText(text: string) {
     .replace(/\s+/g, ' ')
     .trim()
 }
-

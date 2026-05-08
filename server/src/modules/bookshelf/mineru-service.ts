@@ -19,6 +19,7 @@ import {
   type BookshelfMineruJobChunkRecord,
   type BookshelfMineruJobSummary,
 } from './mineru-repository'
+import { splitPdfByPageRanges } from './qpdf-service'
 
 const MINERU_MAX_PAGES_PER_CHUNK = 200
 const MAX_PDF_SIZE_BYTES = 200 * 1024 * 1024
@@ -53,17 +54,18 @@ export async function startOrRetryBookshelfMineruJob(bookId: string) {
 
   const token = readMineruToken()
   const now = new Date().toISOString()
+  const chunkRanges = buildMineruChunks(book.pageCount)
 
   clearMineruTemporaryFiles(bookId)
   replaceBookshelfMineruJob({
     bookId,
     state: token ? 'pending' : 'failed',
     totalPages: book.pageCount,
-    totalChunks: buildMineruChunks(book.pageCount).length,
+    totalChunks: chunkRanges.length,
     startedAt: now,
   })
 
-  const chunks = buildMineruChunks(book.pageCount).map((chunk) => ({
+  const chunks = chunkRanges.map((chunk) => ({
     id: randomUUID(),
     bookId,
     chunkIndex: chunk.chunkIndex,
@@ -71,6 +73,9 @@ export async function startOrRetryBookshelfMineruJob(bookId: string) {
     pageEnd: chunk.pageEnd,
     state: token ? 'pending' : 'failed',
     batchId: '',
+    uploadUrl: '',
+    uploadUrlExpiresAt: '',
+    fullZipUrl: '',
     errorMessage: token ? '' : '未配置 MinerU Token，请先到设置里的其他API绑定配置 MinerU Token。',
     extractedPages: 0,
     totalPages: chunk.pageEnd - chunk.pageStart + 1,
@@ -93,6 +98,52 @@ export async function startOrRetryBookshelfMineruJob(bookId: string) {
   return getBookshelfMineruJob(bookId)
 }
 
+export async function retryBookshelfMineruChunk(bookId: string, chunkIndex: number) {
+  const book = getBookshelfBookById(bookId)
+
+  if (!book) {
+    throw new Error('书籍不存在。')
+  }
+
+  const token = readMineruToken()
+
+  if (!token) {
+    throw new Error('未配置 MinerU Token，请先到设置里的其他API绑定配置 MinerU Token。')
+  }
+
+  const job = getBookshelfMineruJob(bookId)
+  const chunk = job?.chunks.find((item) => item.chunkIndex === chunkIndex)
+
+  if (!job || !chunk) {
+    throw new Error('MinerU 分片任务不存在。')
+  }
+
+  if (!canResumeMineruJob(job, buildMineruChunks(book.pageCount))) {
+    throw new Error('当前分片记录与 PDF 页数不匹配，请使用重新解析。')
+  }
+
+  if (chunk.state === 'done') {
+    return refreshBookshelfMineruJobProgress(bookId)
+  }
+
+  const now = new Date().toISOString()
+  clearMineruWorkingFiles(bookId)
+  updateBookshelfMineruChunk(bookId, chunkIndex, {
+    state: 'pending',
+    errorMessage: '',
+    updatedAt: now,
+  })
+  updateBookshelfMineruJob(bookId, {
+    state: 'pending',
+    errorMessage: '',
+    updatedAt: now,
+    finishedAt: '',
+  })
+
+  runBookshelfMineruJobInBackground(bookId, chunkIndex)
+  return refreshBookshelfMineruJobProgress(bookId)
+}
+
 export async function refreshBookshelfMineruJob(bookId: string) {
   const job = getBookshelfMineruJob(bookId)
 
@@ -109,18 +160,18 @@ export function recoverBookshelfMineruJobs() {
   }
 }
 
-function runBookshelfMineruJobInBackground(bookId: string) {
+function runBookshelfMineruJobInBackground(bookId: string, onlyChunkIndex?: number) {
   if (activeJobs.has(bookId)) {
     return
   }
 
   activeJobs.add(bookId)
-  void processBookshelfMineruJob(bookId).finally(() => {
+  void processBookshelfMineruJob(bookId, onlyChunkIndex).finally(() => {
     activeJobs.delete(bookId)
   })
 }
 
-async function processBookshelfMineruJob(bookId: string) {
+async function processBookshelfMineruJob(bookId: string, onlyChunkIndex?: number) {
   const token = readMineruToken()
 
   if (!token) {
@@ -135,13 +186,6 @@ async function processBookshelfMineruJob(bookId: string) {
     return
   }
 
-  const stat = fs.statSync(assets.filePath)
-
-  if (stat.size > MAX_PDF_SIZE_BYTES) {
-    failJob(bookId, 'MinerU 精准解析单文件最大支持 200MB，当前 PDF 超出限制。')
-    return
-  }
-
   const job = getBookshelfMineruJob(bookId)
 
   if (!job) {
@@ -149,16 +193,29 @@ async function processBookshelfMineruJob(bookId: string) {
   }
 
   try {
+    const chunkFiles = await prepareMineruChunkFiles({
+      bookId,
+      originalFilePath: assets.filePath,
+      pageCount: job.totalPages,
+      chunks: job.chunks,
+    })
+
     for (const chunk of job.chunks) {
+      if (onlyChunkIndex !== undefined && chunk.chunkIndex !== onlyChunkIndex) {
+        continue
+      }
+
       if (chunk.state === 'done') {
         continue
       }
 
+      const chunkFilePath = chunkFiles.get(chunk.chunkIndex) ?? assets.filePath
+
       try {
         await processMineruChunk({
           bookId,
-          filePath: assets.filePath,
-          fileName: path.basename(assets.filePath),
+          filePath: chunkFilePath,
+          fileName: path.basename(chunkFilePath),
           token,
           chunk,
         })
@@ -168,15 +225,60 @@ async function processBookshelfMineruJob(bookId: string) {
           state: 'failed',
           errorMessage: message,
         })
-        throw error
+        refreshBookshelfMineruJobProgress(bookId)
+        return
       }
       refreshBookshelfMineruJobProgress(bookId)
     }
 
-    await writeMergedPagesJson(bookId)
+    if (isAllChunksDone(bookId)) {
+      await writeMergedPagesJson(bookId)
+    }
   } catch (error) {
     failJob(bookId, error instanceof Error ? error.message : 'MinerU 解析失败。')
   }
+}
+
+async function prepareMineruChunkFiles(input: {
+  bookId: string
+  originalFilePath: string
+  pageCount: number
+  chunks: BookshelfMineruJobChunkRecord[]
+}) {
+  const chunkFiles = new Map<number, string>()
+
+  if (input.pageCount <= MINERU_MAX_PAGES_PER_CHUNK) {
+    for (const chunk of input.chunks) {
+      chunkFiles.set(chunk.chunkIndex, input.originalFilePath)
+    }
+
+    return chunkFiles
+  }
+
+  const splitFiles = await splitPdfByPageRanges(
+    input.originalFilePath,
+    getQpdfSplitDir(input.bookId),
+    input.chunks.map((chunk) => ({
+      pageStart: chunk.pageStart,
+      pageEnd: chunk.pageEnd,
+    })),
+  )
+
+  if (splitFiles.length !== input.chunks.length) {
+    throw new Error(`qpdf 切分结果数量异常：预期 ${input.chunks.length} 个，实际 ${splitFiles.length} 个。`)
+  }
+
+  input.chunks.forEach((chunk, index) => {
+    const splitFile = splitFiles[index]
+
+    if (!splitFile) {
+      throw new Error(`qpdf 切分结果缺少第 ${chunk.chunkIndex + 1} 个 PDF 切片。`)
+    }
+
+    chunkFiles.set(chunk.chunkIndex, splitFile)
+  })
+
+  return chunkFiles
 }
 
 async function processMineruChunk(input: {
@@ -188,7 +290,7 @@ async function processMineruChunk(input: {
 }) {
   const { bookId, chunk, token, filePath, fileName } = input
   const resultBeforeDownload = chunk.batchId
-    ? await resumeMineruChunk(token, chunk, bookId)
+    ? await resumeMineruChunk({ token, chunk, bookId, filePath, fileName })
     : await uploadAndPollMineruChunk({ bookId, chunk, token, filePath, fileName })
 
   if (resultBeforeDownload.state !== 'done') {
@@ -199,6 +301,7 @@ async function processMineruChunk(input: {
     state: 'downloading',
     extractedPages: resultBeforeDownload.extractedPages,
     totalPages: resultBeforeDownload.totalPages,
+    fullZipUrl: resultBeforeDownload.fullZipUrl,
   })
 
   const chunkDir = getChunkTempDir(bookId, chunk.chunkIndex)
@@ -232,13 +335,45 @@ async function processMineruChunk(input: {
   return pages
 }
 
-async function resumeMineruChunk(token: string, chunk: BookshelfMineruJobChunkRecord, bookId: string) {
-  if (chunk.state === 'uploading') {
-    const current = await queryMineruBatch(token, chunk.batchId)
+async function resumeMineruChunk(input: {
+  token: string
+  chunk: BookshelfMineruJobChunkRecord
+  bookId: string
+  filePath: string
+  fileName: string
+}) {
+  const { token, chunk, bookId, filePath, fileName } = input
+  const current = await queryMineruBatch(token, chunk.batchId)
 
-    if (current.state === 'waiting-file') {
-      throw new Error('MinerU 仍在等待文件上传，请点击重试重新上传 PDF。')
+  if (current.state === 'waiting-file') {
+    if (chunk.uploadUrl && isFutureIsoTime(chunk.uploadUrlExpiresAt)) {
+      updateChunk(bookId, chunk.chunkIndex, { state: 'uploading', errorMessage: '' })
+      await uploadPdfToMineru(chunk.uploadUrl, filePath)
+      updateChunk(bookId, chunk.chunkIndex, { state: 'waiting-file' })
+      return pollMineruBatch(token, chunk.batchId, bookId, chunk.chunkIndex)
     }
+
+    updateChunk(bookId, chunk.chunkIndex, {
+      batchId: '',
+      uploadUrl: '',
+      uploadUrlExpiresAt: '',
+      fullZipUrl: '',
+      state: 'pending',
+      errorMessage: '',
+    })
+    return uploadAndPollMineruChunk({ bookId, chunk: { ...chunk, batchId: '' }, token, filePath, fileName })
+  }
+
+  if (current.state === 'failed') {
+    updateChunk(bookId, chunk.chunkIndex, {
+      batchId: '',
+      uploadUrl: '',
+      uploadUrlExpiresAt: '',
+      fullZipUrl: '',
+      state: 'pending',
+      errorMessage: '',
+    })
+    return uploadAndPollMineruChunk({ bookId, chunk: { ...chunk, batchId: '' }, token, filePath, fileName })
   }
 
   return pollMineruBatch(token, chunk.batchId, bookId, chunk.chunkIndex)
@@ -255,16 +390,24 @@ async function uploadAndPollMineruChunk(input: {
 
   updateChunk(bookId, chunk.chunkIndex, { state: 'uploading' })
 
+  const stat = fs.statSync(filePath)
+
+  if (stat.size > MAX_PDF_SIZE_BYTES) {
+    throw new Error(`MinerU 精准解析单文件最大支持 200MB，第 ${chunk.chunkIndex + 1} 个 PDF 切片仍超出限制。`)
+  }
+
   const uploadInfo = await applyMineruUploadUrl({
     token,
     fileName,
     dataId: `${bookId}-chunk-${chunk.chunkIndex}`,
-    pageRanges: `${chunk.pageStart}-${chunk.pageEnd}`,
   })
 
   updateChunk(bookId, chunk.chunkIndex, {
     state: 'uploading',
     batchId: uploadInfo.batchId,
+    uploadUrl: uploadInfo.fileUrl,
+    uploadUrlExpiresAt: uploadInfo.fileUrlExpiresAt,
+    fullZipUrl: '',
   })
 
   await uploadPdfToMineru(uploadInfo.fileUrl, filePath)
@@ -277,7 +420,6 @@ async function applyMineruUploadUrl(input: {
   token: string
   fileName: string
   dataId: string
-  pageRanges: string
 }) {
   const url = 'https://mineru.net/api/v4/file-urls/batch'
 
@@ -293,7 +435,6 @@ async function applyMineruUploadUrl(input: {
           {
             name: input.fileName,
             data_id: input.dataId,
-            page_ranges: input.pageRanges,
           },
         ],
         model_version: 'vlm',
@@ -315,6 +456,7 @@ async function applyMineruUploadUrl(input: {
     return {
       batchId: payload.data.batch_id,
       fileUrl: payload.data.file_urls[0],
+      fileUrlExpiresAt: new Date(Date.now() + 23 * 60 * 60 * 1000).toISOString(),
     }
   } catch (error) {
     throw wrapMineruNetworkError('申请 MinerU 上传 URL 失败', url, error)
@@ -561,16 +703,53 @@ async function writeMergedPagesJson(bookId: string) {
 
 function buildMineruChunks(pageCount: number) {
   const chunks: Array<{ chunkIndex: number; pageStart: number; pageEnd: number }> = []
+  const chunkCount = Math.ceil(pageCount / MINERU_MAX_PAGES_PER_CHUNK)
 
-  for (let pageStart = 1; pageStart <= pageCount; pageStart += MINERU_MAX_PAGES_PER_CHUNK) {
+  if (chunkCount <= 0) {
+    return chunks
+  }
+
+  const baseSize = Math.floor(pageCount / chunkCount)
+  const remainder = pageCount % chunkCount
+  let pageStart = 1
+
+  for (let chunkIndex = 0; chunkIndex < chunkCount; chunkIndex += 1) {
+    const chunkSize = baseSize + (chunkIndex < remainder ? 1 : 0)
+    const pageEnd = pageStart + chunkSize - 1
+
     chunks.push({
-      chunkIndex: chunks.length,
+      chunkIndex,
       pageStart,
-      pageEnd: Math.min(pageStart + MINERU_MAX_PAGES_PER_CHUNK - 1, pageCount),
+      pageEnd,
     })
+    pageStart = pageEnd + 1
   }
 
   return chunks
+}
+
+function canResumeMineruJob(
+  job: BookshelfMineruJobSummary,
+  chunks: Array<{ chunkIndex: number; pageStart: number; pageEnd: number }>,
+) {
+  if (job.state === 'done' || job.chunks.length !== chunks.length || job.totalPages <= 0) {
+    return false
+  }
+
+  return chunks.every((chunk) => {
+    const existingChunk = job.chunks[chunk.chunkIndex]
+
+    return existingChunk
+      && existingChunk.chunkIndex === chunk.chunkIndex
+      && existingChunk.pageStart === chunk.pageStart
+      && existingChunk.pageEnd === chunk.pageEnd
+  })
+}
+
+function isAllChunksDone(bookId: string) {
+  const job = getBookshelfMineruJob(bookId)
+
+  return Boolean(job && job.totalChunks > 0 && job.chunks.every((chunk) => chunk.state === 'done'))
 }
 
 function findContentListV2Json(rootDir: string): string {
@@ -583,7 +762,7 @@ function findContentListV2Json(rootDir: string): string {
   for (const entry of entries) {
     const absolutePath = path.join(rootDir, entry.name)
 
-    if (entry.isFile() && entry.name === 'content_list_v2.json') {
+    if (entry.isFile() && entry.name.endsWith('content_list_v2.json')) {
       return absolutePath
     }
 
@@ -667,7 +846,7 @@ function readErrorDetails(error: unknown) {
 }
 
 function normalizeMineruState(state: string) {
-  if (state === 'waiting-file' || state === 'pending' || state === 'running' || state === 'done' || state === 'failed') {
+  if (state === 'waiting-file' || state === 'pending' || state === 'converting' || state === 'running' || state === 'done' || state === 'failed') {
     return state
   }
 
@@ -694,8 +873,16 @@ function getChunkExtractDir(bookId: string, chunkIndex: number) {
   return path.join(getChunkTempDir(bookId, chunkIndex), 'extract')
 }
 
-function clearMineruTemporaryFiles(bookId: string) {
+function getQpdfSplitDir(bookId: string) {
+  return path.join(getBookMineruDir(bookId), 'tmp', 'qpdf-split')
+}
+
+function clearMineruWorkingFiles(bookId: string) {
   fs.rmSync(path.join(getBookMineruDir(bookId), 'tmp'), { recursive: true, force: true })
+}
+
+function clearMineruTemporaryFiles(bookId: string) {
+  clearMineruWorkingFiles(bookId)
   fs.rmSync(getChunkPagesDir(bookId), { recursive: true, force: true })
 }
 
@@ -724,4 +911,10 @@ function wait(ms: number) {
   return new Promise((resolve) => {
     setTimeout(resolve, ms)
   })
+}
+
+function isFutureIsoTime(value: string) {
+  const time = Date.parse(value)
+
+  return Number.isFinite(time) && time > Date.now()
 }

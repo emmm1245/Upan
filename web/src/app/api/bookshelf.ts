@@ -24,6 +24,7 @@ export type BookshelfMineruJobState =
   | 'uploading'
   | 'waiting-file'
   | 'pending'
+  | 'converting'
   | 'running'
   | 'downloading'
   | 'post-processing'
@@ -161,6 +162,14 @@ export async function fetchBookshelfMineruJob(bookId: string) {
 
 export async function startBookshelfMineruJob(bookId: string) {
   const response = await apiClient.post<{ item: BookshelfMineruJobRecord | null }>(`/bookshelf/books/${bookId}/mineru`)
+
+  return response.data.item
+}
+
+export async function retryBookshelfMineruChunk(bookId: string, chunkIndex: number) {
+  const response = await apiClient.post<{ item: BookshelfMineruJobRecord | null }>(
+    `/bookshelf/books/${bookId}/mineru/chunks/${chunkIndex}/retry`,
+  )
 
   return response.data.item
 }

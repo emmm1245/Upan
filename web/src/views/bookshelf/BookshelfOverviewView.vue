@@ -4,9 +4,15 @@
     <div class="page-toolbar">
       <h2 class="section-title">书架总览</h2>
 
-      <n-button type="primary" secondary :loading="importing" @click="startImportFlow">
-        导入 PDF
-      </n-button>
+      <div class="toolbar-actions">
+        <label class="forced-switch">
+          <span>隐藏图片</span>
+          <n-switch v-model:value="hideParsedImages" size="small" disabled />
+        </label>
+        <n-button type="primary" secondary :loading="importing" @click="startImportFlow">
+          导入 PDF
+        </n-button>
+      </div>
     </div>
 
     <n-alert v-if="errorMessage" type="error" :show-icon="false">
@@ -124,7 +130,7 @@
           <template v-else>
             <div class="mineru-progress-grid">
               <div>
-                <span>页数</span>
+                <span>可用页数</span>
                 <strong>{{ mineruJob.completedPages }} / {{ mineruJob.totalPages }}</strong>
               </div>
               <div>
@@ -151,6 +157,16 @@
                 <n-tag :type="getStateTag(chunk.state).type" size="small">
                   {{ getStateTag(chunk.state).label }}
                 </n-tag>
+                <n-button
+                  v-if="chunk.state === 'failed'"
+                  size="tiny"
+                  tertiary
+                  :loading="mineruRetryingChunkIndex === chunk.chunkIndex"
+                  :disabled="mineruStarting"
+                  @click="handleRetryMineruChunk(chunk.chunkIndex)"
+                >
+                  重试
+                </n-button>
               </div>
             </div>
           </template>
@@ -185,6 +201,7 @@ import {
   NModal,
   NProgress,
   NSpin,
+  NSwitch,
   NTag,
   useMessage,
   type DropdownOption,
@@ -196,6 +213,7 @@ import {
   fetchBookshelfMineruJob,
   importBookshelfBook,
   renameBookshelfBook,
+  retryBookshelfMineruChunk,
   startBookshelfMineruJob,
   type BookshelfBookRecord,
   type BookshelfMineruJobChunkRecord,
@@ -225,8 +243,10 @@ const mineruJob = ref<BookshelfMineruJobRecord | null>(null)
 const mineruInitialLoading = ref(false)
 const mineruRefreshing = ref(false)
 const mineruStarting = ref(false)
+const mineruRetryingChunkIndex = ref<number | null>(null)
 const mineruErrorMessage = ref('')
 const mineruPollTimer = ref<number | null>(null)
+const hideParsedImages = ref(true)
 const importForm = ref({
   name: '',
   enableMineru: false,
@@ -492,12 +512,38 @@ async function handleStartMineruJob() {
   }
 }
 
+async function handleRetryMineruChunk(chunkIndex: number) {
+  if (!mineruTargetBook.value || mineruRetryingChunkIndex.value !== null) {
+    return
+  }
+
+  mineruRetryingChunkIndex.value = chunkIndex
+  mineruErrorMessage.value = ''
+
+  try {
+    mineruJob.value = await retryBookshelfMineruChunk(mineruTargetBook.value.id, chunkIndex)
+    message.success('分片重试任务已提交。')
+  } catch (error) {
+    mineruErrorMessage.value = getErrorMessage(error, '重试分片失败。')
+  } finally {
+    mineruRetryingChunkIndex.value = null
+  }
+}
+
 function formatChunkProgress(chunk: BookshelfMineruJobChunkRecord) {
   if (chunk.totalPages <= 0) {
     return ''
   }
 
-  return `${chunk.extractedPages} / ${chunk.totalPages}`
+  return `可用 ${getChunkAvailablePages(chunk)} / ${chunk.totalPages} · 解析 ${getChunkExtractedPages(chunk)} / ${chunk.totalPages}`
+}
+
+function getChunkAvailablePages(chunk: BookshelfMineruJobChunkRecord) {
+  return chunk.state === 'done' ? chunk.totalPages : 0
+}
+
+function getChunkExtractedPages(chunk: BookshelfMineruJobChunkRecord) {
+  return Math.max(Math.min(chunk.extractedPages, chunk.totalPages), 0)
 }
 
 function getStateTag(state: BookshelfMineruJobState): { label: string; type: 'default' | 'success' | 'warning' | 'error' | 'info' } {
@@ -514,6 +560,8 @@ function getStateTag(state: BookshelfMineruJobState): { label: string; type: 'de
       return { label: '等待文件', type: 'warning' }
     case 'pending':
       return { label: '排队中', type: 'warning' }
+    case 'converting':
+      return { label: '转换中', type: 'info' }
     case 'running':
       return { label: '解析中', type: 'info' }
     case 'downloading':
@@ -538,6 +586,22 @@ function getStateTag(state: BookshelfMineruJobState): { label: string; type: 'de
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+}
+
+.toolbar-actions,
+.forced-switch {
+  display: flex;
+  align-items: center;
+}
+
+.toolbar-actions {
+  gap: 16px;
+}
+
+.forced-switch {
+  gap: 8px;
+  color: var(--upan-muted-text);
+  font-size: 13px;
 }
 
 .section-title {

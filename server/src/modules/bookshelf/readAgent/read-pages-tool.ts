@@ -2,6 +2,7 @@
 import { tool } from 'ai'
 import { z } from 'zod'
 
+import { omitMineruImagePlaceholders } from './image-placeholders'
 import type { MineruPagesJson } from './types'
 
 const inputSchema = z.object({
@@ -27,7 +28,7 @@ export function createReadBookPagesTool(input: {
         pages: uniquePages.map((page) => ({
           page,
           found: page >= 1 && page <= input.pagesJson.pageCount && Boolean(pageMap.get(page)?.trim()),
-          content: pageMap.get(page)?.trim() ?? '',
+          content: omitMineruImagePlaceholders(pageMap.get(page)?.trim() ?? ''),
         })),
       }
     },
@@ -39,4 +40,3 @@ export const readBookPagesToolDefinition = {
   displayName: '读取页码',
   description: '读取当前 PDF 书籍指定页码的完整解析内容。',
 }
-

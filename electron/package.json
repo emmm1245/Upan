@@ -63,6 +63,10 @@
       {
         "from": "build/icon.png",
         "to": "icon.png"
+      },
+      {
+        "from": "vendor/qpdf",
+        "to": "bin/qpdf"
       }
     ],
     "win": {

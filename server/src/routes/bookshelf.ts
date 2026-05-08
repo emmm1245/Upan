@@ -56,6 +56,7 @@ import {
 import {
   recoverBookshelfMineruJobs,
   refreshBookshelfMineruJob,
+  retryBookshelfMineruChunk,
   startOrRetryBookshelfMineruJob,
 } from '../modules/bookshelf/mineru-service'
 import {
@@ -1138,6 +1139,55 @@ export const bookshelfRoutes: FastifyPluginAsync<{ runtimeMode?: RuntimeMode }> 
       reply.code(error instanceof Error && error.message.includes('不存在') ? 404 : 400)
       return {
         message: error instanceof Error ? error.message : '启动 MinerU 解析失败。',
+      }
+    }
+  })
+
+  app.post('/books/:id/mineru/chunks/:chunkIndex/retry', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '重试单个 PDF MinerU 分片解析',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          chunkIndex: { type: 'string' },
+        },
+        required: ['id', 'chunkIndex'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: {
+              anyOf: [bookshelfMineruJobSchema, { type: 'null' }],
+            },
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const params = request.params as { id?: string; chunkIndex?: number | string }
+      const id = String(params.id ?? '')
+      const chunkIndex = Number(params.chunkIndex)
+      const item = id && Number.isInteger(chunkIndex)
+        ? await retryBookshelfMineruChunk(id, chunkIndex)
+        : null
+
+      if (!item) {
+        reply.code(404)
+        return { message: 'MinerU 分片任务不存在。' }
+      }
+
+      return { item }
+    } catch (error) {
+      reply.code(error instanceof Error && error.message.includes('不存在') ? 404 : 400)
+      return {
+        message: error instanceof Error ? error.message : '重试 MinerU 分片失败。',
       }
     }
   })
