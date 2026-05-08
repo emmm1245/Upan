@@ -12,55 +12,66 @@ import {
 } from '../utils/english-high-frequency-word'
 
 const ROTATION_INTERVAL_MS = 10_000
-const COUNT_THRESHOLDS = [4, 3, 2, 1] as const
+
+type WordPoolSection = 'available' | 'graveyard'
+
+type WordPool = {
+  available: string[]
+  graveyard: string[]
+}
+
+type WordPoolLocation = {
+  count: number
+  section: WordPoolSection
+}
 
 export const useEnglishHighFrequencyWordStore = defineStore('english-high-frequency-word', () => {
   const enabled = ref(readEnglishHighFrequencyWordSiderEnabled())
   const items = ref<EnglishHighFrequencyWord[]>([])
-  const currentIndex = ref(0)
+  const currentWordKey = ref('')
   const loading = ref(false)
   const errorMessage = ref('')
 
+  const pools = new Map<number, WordPool>()
+  const wordLocations = new Map<string, WordPoolLocation>()
   let intervalId: ReturnType<typeof setInterval> | null = null
   let requestId = 0
 
-  const candidateWords = computed(() => {
-    for (const threshold of COUNT_THRESHOLDS) {
-      const matchedItems = items.value.filter((item) => item.count >= threshold)
-
-      if (matchedItems.length > 0) {
-        return matchedItems
-      }
-    }
-
-    return []
-  })
+  const itemByWord = computed(() => new Map(items.value.map((item) => [item.word, item])))
+  const candidateWords = computed(() => items.value.filter((item) => item.count > 0))
 
   const currentWord = computed(() => {
-    if (!enabled.value || candidateWords.value.length === 0) {
+    if (!enabled.value || !currentWordKey.value) {
       return null
     }
 
-    return candidateWords.value[currentIndex.value % candidateWords.value.length] ?? null
+    return itemByWord.value.get(currentWordKey.value) ?? null
   })
 
   watch(enabled, (value) => {
     writeEnglishHighFrequencyWordSiderEnabled(value)
 
     if (value) {
+      syncPools()
+      rotateCurrentWord()
       void refreshHighFrequencyWords()
       syncRotation()
       return
     }
 
     clearRotation()
-    currentIndex.value = 0
+    currentWordKey.value = ''
   })
 
-  watch(candidateWords, () => {
-    currentIndex.value = 0
+  watch(items, () => {
+    syncPools()
+
+    if (!currentWord.value) {
+      rotateCurrentWord()
+    }
+
     syncRotation()
-  })
+  }, { deep: true })
 
   function activate() {
     if (enabled.value) {
@@ -114,7 +125,7 @@ export const useEnglishHighFrequencyWordStore = defineStore('english-high-freque
     }
 
     intervalId = setInterval(() => {
-      currentIndex.value = (currentIndex.value + 1) % candidateWords.value.length
+      rotateCurrentWord()
     }, ROTATION_INTERVAL_MS)
   }
 
@@ -125,6 +136,135 @@ export const useEnglishHighFrequencyWordStore = defineStore('english-high-freque
 
     clearInterval(intervalId)
     intervalId = null
+  }
+
+  function syncPools() {
+    const nextItems = itemByWord.value
+
+    for (const [word, location] of [...wordLocations]) {
+      const nextItem = nextItems.get(word)
+
+      if (!nextItem || nextItem.count <= 0 || nextItem.count !== location.count) {
+        removeWordFromPool(word, location)
+        wordLocations.delete(word)
+      }
+    }
+
+    for (const item of nextItems.values()) {
+      if (item.count <= 0 || wordLocations.has(item.word)) {
+        continue
+      }
+
+      addWordToPool(item.word, item.count)
+    }
+  }
+
+  function addWordToPool(word: string, count: number) {
+    const pool = getPool(count)
+
+    pool.available.push(word)
+    wordLocations.set(word, {
+      count,
+      section: 'available',
+    })
+  }
+
+  function removeWordFromPool(word: string, location: WordPoolLocation) {
+    const pool = pools.get(location.count)
+
+    if (!pool) {
+      return
+    }
+
+    const sectionWords = pool[location.section]
+    const wordIndex = sectionWords.indexOf(word)
+
+    if (wordIndex >= 0) {
+      sectionWords.splice(wordIndex, 1)
+    }
+
+    if (pool.available.length === 0 && pool.graveyard.length === 0) {
+      pools.delete(location.count)
+    }
+  }
+
+  function rotateCurrentWord() {
+    const pool = pickWeightedPool()
+
+    if (!pool) {
+      currentWordKey.value = ''
+      return
+    }
+
+    const wordIndex = Math.floor(Math.random() * pool.available.length)
+    const word = pool.available.splice(wordIndex, 1)[0]
+
+    if (!word) {
+      currentWordKey.value = ''
+      return
+    }
+
+    pool.graveyard.push(word)
+    currentWordKey.value = word
+
+    const location = wordLocations.get(word)
+
+    if (location) {
+      location.section = 'graveyard'
+    }
+
+    if (pool.available.length === 0) {
+      pool.available = pool.graveyard
+      pool.graveyard = []
+
+      for (const poolWord of pool.available) {
+        const poolLocation = wordLocations.get(poolWord)
+
+        if (poolLocation) {
+          poolLocation.section = 'available'
+        }
+      }
+    }
+  }
+
+  function pickWeightedPool() {
+    const selectablePools = [...pools.entries()].filter(([count, pool]) => (
+      count > 0 && pool.available.length > 0
+    ))
+    const totalWeight = selectablePools.reduce((total, [count]) => total + count ** 2, 0)
+
+    if (totalWeight <= 0) {
+      return null
+    }
+
+    let cursor = Math.random() * totalWeight
+
+    for (const [count, pool] of selectablePools) {
+      cursor -= count ** 2
+
+      if (cursor <= 0) {
+        return pool
+      }
+    }
+
+    return selectablePools.at(-1)?.[1] ?? null
+  }
+
+  function getPool(count: number) {
+    const existingPool = pools.get(count)
+
+    if (existingPool) {
+      return existingPool
+    }
+
+    const pool: WordPool = {
+      available: [],
+      graveyard: [],
+    }
+
+    pools.set(count, pool)
+
+    return pool
   }
 
   return {
