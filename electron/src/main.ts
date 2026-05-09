@@ -1,8 +1,10 @@
 // 这个文件用于启动 Electron 主进程并托管本地 server 与主窗口。
 import path from 'node:path'
 import fs from 'node:fs'
-import { app, BrowserWindow, ipcMain, shell, Menu, Notification } from 'electron'
+import { app, BrowserWindow, ipcMain, shell, Menu, Notification, dialog, session } from 'electron'
+import type { OpenDialogOptions, SaveDialogOptions } from 'electron'
 import { createRendererStateStore } from './renderer-state'
+import { exportDataMigrationZip, importDataMigrationZip } from './data-migration'
 
 app.setName('Upan')
 if (process.platform === 'win32') {
@@ -16,6 +18,7 @@ let mainWindow: BrowserWindow | null = null
 let localServer: LocalServerHandle | null = null
 let rendererStateStore: ReturnType<typeof createRendererStateStore> | null = null
 let startupLogPath: string | null = null
+let isDataMigrationImporting = false
 
 type LocalServerHandle = {
   app: {
@@ -118,6 +121,11 @@ async function bootstrap() {
 
 app.on('window-all-closed', () => {
   writeStartupLog('app:window-all-closed')
+  if (isDataMigrationImporting) {
+    writeDataMigrationLog('window-all-closed:skip-quit import-in-progress')
+    return
+  }
+
   if (process.platform !== 'darwin') {
     void app.quit()
   }
@@ -331,6 +339,120 @@ function registerDesktopIpc() {
         }
   })
 
+  ipcMain.handle('upan:export-data-migration', async () => {
+    writeDataMigrationLog('export:dialog:start')
+    const saveOptions: SaveDialogOptions = {
+      title: '导出 Upan 迁移包',
+      defaultPath: `Upan-Migration-${formatMigrationStamp()}.zip`,
+      filters: [
+        { name: 'Upan 迁移包', extensions: ['zip'] },
+      ],
+    }
+    const result = mainWindow
+      ? await dialog.showSaveDialog(mainWindow, saveOptions)
+      : await dialog.showSaveDialog(saveOptions)
+
+    if (result.canceled || !result.filePath) {
+      writeDataMigrationLog('export:dialog:canceled')
+      return { ok: false, message: '已取消导出。' }
+    }
+
+    try {
+      writeDataMigrationLog(`export:start target=${result.filePath}`)
+      await session.defaultSession.flushStorageData()
+      writeDataMigrationLog('export:session-flushed')
+      await stopEmbeddedServer()
+      writeDataMigrationLog('export:server-stopped')
+      const migrationResult = await exportDataMigrationZip(app.getPath('userData'), result.filePath)
+      writeDataMigrationLog(`export:zip-done target=${migrationResult.filePath ?? ''}`)
+      localServer = await startEmbeddedServer()
+      writeDataMigrationLog(`export:server-restarted host=${localServer.host} port=${localServer.port}`)
+
+      if (mainWindow) {
+        await mainWindow.loadURL(await resolveRendererEntryUrl())
+        writeDataMigrationLog('export:window-reloaded')
+      }
+
+      writeDataMigrationLog('export:done')
+      return migrationResult
+    } catch (error) {
+      writeDataMigrationLog(`export:error ${formatError(error)}`)
+      if (!localServer) {
+        localServer = await startEmbeddedServer()
+        writeDataMigrationLog(`export:server-restored host=${localServer.host} port=${localServer.port}`)
+        if (mainWindow) {
+          await mainWindow.loadURL(await resolveRendererEntryUrl())
+          writeDataMigrationLog('export:window-restored')
+        }
+      }
+
+      return {
+        ok: false,
+        message: error instanceof Error ? error.message : '导出迁移包失败。',
+      }
+    }
+  })
+
+  ipcMain.handle('upan:import-data-migration', async () => {
+    writeDataMigrationLog('import:dialog:start')
+    const openOptions: OpenDialogOptions = {
+      title: '导入 Upan 迁移包',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Upan 迁移包', extensions: ['zip'] },
+      ],
+    }
+    const result = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, openOptions)
+      : await dialog.showOpenDialog(openOptions)
+
+    if (result.canceled || result.filePaths.length === 0) {
+      writeDataMigrationLog('import:dialog:canceled')
+      return { ok: false, message: '已取消导入。' }
+    }
+
+    try {
+      writeDataMigrationLog(`import:start source=${result.filePaths[0]}`)
+      await session.defaultSession.flushStorageData()
+      writeDataMigrationLog('import:session-flushed')
+      const migrationResult = await importDataMigrationZip(app.getPath('userData'), result.filePaths[0], {
+        log: writeDataMigrationLog,
+        async beforeReplace() {
+          isDataMigrationImporting = true
+          writeDataMigrationLog('import:before-replace:start')
+          mainWindow?.destroy()
+          writeDataMigrationLog('import:window-destroyed')
+          await stopEmbeddedServer()
+          writeDataMigrationLog('import:server-stopped')
+        },
+      })
+
+      writeDataMigrationLog('import:done relaunching')
+      app.relaunch()
+      app.exit(0)
+
+      return migrationResult
+    } catch (error) {
+      writeDataMigrationLog(`import:error ${formatError(error)}`)
+      isDataMigrationImporting = false
+
+      if (!localServer) {
+        localServer = await startEmbeddedServer()
+        writeDataMigrationLog(`import:server-restored host=${localServer.host} port=${localServer.port}`)
+      }
+
+      if (!mainWindow) {
+        await createMainWindow()
+        writeDataMigrationLog('import:window-restored')
+      }
+
+      return {
+        ok: false,
+        message: error instanceof Error ? error.message : '导入迁移包失败。',
+      }
+    }
+  })
+
   ipcMain.handle('upan:show-notification', async (_event, payload: unknown) => {
     const title = typeof payload === 'object' && payload !== null && typeof (payload as { title?: unknown }).title === 'string'
       ? (payload as { title: string }).title.trim()
@@ -359,4 +481,18 @@ function registerDesktopIpc() {
     new Notification({ title, body, silent }).show()
     return { ok: true }
   })
+}
+
+function formatMigrationStamp() {
+  return new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '').replace('T', '-')
+}
+
+function writeDataMigrationLog(message: string) {
+  try {
+    const logFile = path.join(app.getPath('userData'), 'logs', 'data-migration.log')
+    fs.mkdirSync(path.dirname(logFile), { recursive: true })
+    fs.appendFileSync(logFile, `[${new Date().toISOString()}] ${message}\n`, 'utf8')
+  } catch (error) {
+    console.error('Failed to write data migration log:', error)
+  }
 }

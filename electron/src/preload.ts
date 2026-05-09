@@ -14,6 +14,16 @@ contextBridge.exposeInMainWorld('upanDesktop', {
     ok: boolean
     message?: string
   }>,
+  exportDataMigration: () => ipcRenderer.invoke('upan:export-data-migration') as Promise<{
+    ok: boolean
+    filePath?: string
+    message?: string
+  }>,
+  importDataMigration: () => ipcRenderer.invoke('upan:import-data-migration') as Promise<{
+    ok: boolean
+    filePath?: string
+    message?: string
+  }>,
   showNotification: (payload: { title: string, body?: string, silent?: boolean }) =>
     ipcRenderer.invoke('upan:show-notification', payload) as Promise<{
       ok: boolean

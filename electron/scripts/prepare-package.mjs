@@ -1,7 +1,9 @@
-// 这个文件用于在打包前整理 Electron 所需的 server/web 构建产物到 app-bundle 目录。
+// 这个文件用于在打包前整理 Electron 主进程与内置 server/web 所需的构建产物。
 import fs from 'node:fs'
 import path from 'node:path'
+import { createRequire } from 'node:module'
 
+const require = createRequire(import.meta.url)
 const electronRoot = path.resolve(import.meta.dirname, '..')
 const workspaceRoot = path.resolve(electronRoot, '..')
 const serverBundleFile = path.join(workspaceRoot, 'server', 'bundle', 'server.js')
@@ -10,6 +12,7 @@ const bundleRoot = path.join(electronRoot, 'app-bundle')
 const bundleServerDir = path.join(bundleRoot, 'server')
 const bundleWebDir = path.join(bundleRoot, 'web')
 const bundleServerNodeModulesDir = path.join(bundleServerDir, 'node_modules')
+const mainProcessNodeModulesDir = path.join(electronRoot, 'dist', 'node_modules')
 const dependencySearchRoots = [
   path.join(electronRoot, 'node_modules'),
   path.join(workspaceRoot, 'node_modules'),
@@ -17,19 +20,24 @@ const dependencySearchRoots = [
 const electronPackageFile = path.join(electronRoot, 'package.json')
 const electronPackage = JSON.parse(fs.readFileSync(electronPackageFile, 'utf8'))
 const runtimeDependencies = electronPackage.dependencies ?? {}
+const mainProcessRuntimeDependencies = ['extract-zip', 'yazl']
 
 assertExists(serverBundleFile, '缺少 server bundle，请先构建 server bundle。')
 assertExists(webDistDir, '缺少 web/dist，请先构建 web。')
+assertExists(path.join(electronRoot, 'dist'), '缺少 Electron dist，请先构建 Electron。')
 
 fs.rmSync(bundleRoot, { recursive: true, force: true })
+fs.rmSync(mainProcessNodeModulesDir, { recursive: true, force: true })
 fs.mkdirSync(bundleServerDir, { recursive: true })
 fs.mkdirSync(bundleWebDir, { recursive: true })
 fs.mkdirSync(bundleServerNodeModulesDir, { recursive: true })
+fs.mkdirSync(mainProcessNodeModulesDir, { recursive: true })
 
 fs.cpSync(serverBundleFile, path.join(bundleServerDir, 'server.js'))
 fs.cpSync(path.join(workspaceRoot, 'server', '考研英语.sql'), path.join(bundleServerDir, '考研英语.sql'))
 fs.cpSync(webDistDir, bundleWebDir, { recursive: true })
 copyRuntimeDependencies()
+copyMainProcessRuntimeDependencies()
 
 function assertExists(targetPath, message) {
   if (!fs.existsSync(targetPath)) {
@@ -47,8 +55,54 @@ function copyRuntimeDependencies() {
   }
 }
 
-function resolveRuntimeDependency(dependencyName) {
-  const versionRange = runtimeDependencies[dependencyName]
+function copyMainProcessRuntimeDependencies() {
+  const copiedDependencies = new Set()
+
+  for (const dependencyName of mainProcessRuntimeDependencies) {
+    copyDependencyTree(
+      dependencyName,
+      runtimeDependencies[dependencyName],
+      mainProcessNodeModulesDir,
+      electronRoot,
+      copiedDependencies,
+    )
+  }
+}
+
+function copyDependencyTree(dependencyName, versionRange, targetNodeModulesDir, issuerDir, copiedDependencies) {
+  const sourcePath = resolveRuntimeDependency(dependencyName, versionRange, issuerDir)
+  const resolvedSourcePath = fs.realpathSync(sourcePath)
+  const packageJson = readPackageJson(resolvedSourcePath)
+  const targetPath = path.join(targetNodeModulesDir, dependencyName)
+  const packageKey = `${resolvedSourcePath}->${targetPath}`
+
+  if (copiedDependencies.has(packageKey)) {
+    return
+  }
+
+  copiedDependencies.add(packageKey)
+
+  copyDependencyDirectory(resolvedSourcePath, targetPath)
+
+  for (const [childDependencyName, childVersionRange] of Object.entries(packageJson?.dependencies ?? {})) {
+    copyDependencyTree(
+      childDependencyName,
+      childVersionRange,
+      path.join(targetPath, 'node_modules'),
+      resolvedSourcePath,
+      copiedDependencies,
+    )
+  }
+}
+
+function resolveRuntimeDependency(dependencyName, versionRange = runtimeDependencies[dependencyName], issuerDir) {
+  const resolvedByNode = issuerDir
+    ? resolveRuntimeDependencyByNode(dependencyName, versionRange, issuerDir)
+    : null
+
+  if (resolvedByNode) {
+    return resolvedByNode
+  }
 
   for (const candidate of getRuntimeDependencyCandidates(dependencyName)) {
     const sourcePath = candidate.sourcePath
@@ -63,6 +117,37 @@ function resolveRuntimeDependency(dependencyName) {
   }
 
   throw new Error(`缺少运行时依赖：${dependencyName}。请先运行 pnpm install 同步 Electron 依赖。`)
+}
+
+function resolveRuntimeDependencyByNode(dependencyName, versionRange, issuerDir) {
+  try {
+    const packageRoot = findPackageRoot(require.resolve(dependencyName, { paths: [issuerDir] }), dependencyName)
+    const packageJson = readPackageJson(packageRoot)
+
+    return packageJson && satisfiesDeclaredRange(packageJson.version, versionRange)
+      ? packageRoot
+      : null
+  } catch {
+    return null
+  }
+}
+
+function findPackageRoot(resolvedModulePath, dependencyName) {
+  let currentDir = fs.statSync(resolvedModulePath).isDirectory()
+    ? resolvedModulePath
+    : path.dirname(resolvedModulePath)
+
+  while (currentDir !== path.dirname(currentDir)) {
+    const packageJson = readPackageJson(currentDir)
+
+    if (packageJson?.name === dependencyName) {
+      return currentDir
+    }
+
+    currentDir = path.dirname(currentDir)
+  }
+
+  throw new Error(`无法定位运行时依赖根目录：${dependencyName}`)
 }
 
 function getRuntimeDependencyCandidates(dependencyName) {
@@ -131,6 +216,33 @@ function satisfiesDeclaredRange(version, versionRange) {
       : true
   }
 
+  if (versionRange.startsWith('~')) {
+    const expected = parseVersion(versionRange.slice(1))
+    const actual = parseVersion(version)
+
+    return Boolean(expected && actual && actual.major === expected.major && actual.minor === expected.minor)
+  }
+
+  if (versionRange.startsWith('>=')) {
+    const expected = parseVersion(versionRange.slice(2))
+    const actual = parseVersion(version)
+
+    return Boolean(expected && actual && compareVersions(actual, expected) >= 0)
+  }
+
+  if (/^\d+$/.test(versionRange)) {
+    const actual = parseVersion(version)
+
+    return Boolean(actual && actual.major === Number(versionRange))
+  }
+
+  if (/^\d+\.\d+$/.test(versionRange)) {
+    const [major, minor] = versionRange.split('.').map(Number)
+    const actual = parseVersion(version)
+
+    return Boolean(actual && actual.major === major && actual.minor === minor)
+  }
+
   return version === versionRange
 }
 
@@ -139,6 +251,18 @@ function parseVersion(version) {
   return match
     ? { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) }
     : null
+}
+
+function compareVersions(actual, expected) {
+  if (actual.major !== expected.major) {
+    return actual.major - expected.major
+  }
+
+  if (actual.minor !== expected.minor) {
+    return actual.minor - expected.minor
+  }
+
+  return actual.patch - expected.patch
 }
 
 function copyDependencyDirectory(sourceDir, targetDir) {

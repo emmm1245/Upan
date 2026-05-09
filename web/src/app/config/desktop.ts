@@ -12,6 +12,16 @@ type DesktopBridge = {
     ok: boolean
     message?: string
   }>
+  exportDataMigration: () => Promise<{
+    ok: boolean
+    filePath?: string
+    message?: string
+  }>
+  importDataMigration: () => Promise<{
+    ok: boolean
+    filePath?: string
+    message?: string
+  }>
   showNotification: (payload: { title: string, body?: string, silent?: boolean }) => Promise<{
     ok: boolean
     message?: string
