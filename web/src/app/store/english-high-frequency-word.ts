@@ -11,7 +11,7 @@ import {
   writeEnglishHighFrequencyWordSiderEnabled,
 } from '../utils/english-high-frequency-word'
 
-const ROTATION_INTERVAL_MS = 10_000
+const ROTATION_INTERVAL_MS = 5_000
 
 type WordPoolSection = 'available' | 'graveyard'
 
