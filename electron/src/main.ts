@@ -359,12 +359,16 @@ function registerDesktopIpc() {
 
     try {
       writeDataMigrationLog(`export:start target=${result.filePath}`)
+      sendDataMigrationProgress('export', 'prepare', 10, '正在准备导出数据...')
       await session.defaultSession.flushStorageData()
       writeDataMigrationLog('export:session-flushed')
+      sendDataMigrationProgress('export', 'stop-server', 25, '正在暂停本地服务...')
       await stopEmbeddedServer()
       writeDataMigrationLog('export:server-stopped')
+      sendDataMigrationProgress('export', 'write-zip', 45, '正在写入迁移包...')
       const migrationResult = await exportDataMigrationZip(app.getPath('userData'), result.filePath)
       writeDataMigrationLog(`export:zip-done target=${migrationResult.filePath ?? ''}`)
+      sendDataMigrationProgress('export', 'restore', 85, '正在恢复应用...')
       localServer = await startEmbeddedServer()
       writeDataMigrationLog(`export:server-restarted host=${localServer.host} port=${localServer.port}`)
 
@@ -374,9 +378,11 @@ function registerDesktopIpc() {
       }
 
       writeDataMigrationLog('export:done')
+      sendDataMigrationProgress('export', 'done', 100, '迁移包导出完成。')
       return migrationResult
     } catch (error) {
       writeDataMigrationLog(`export:error ${formatError(error)}`)
+      sendDataMigrationProgress('export', 'error', 100, '导出迁移包失败。')
       if (!localServer) {
         localServer = await startEmbeddedServer()
         writeDataMigrationLog(`export:server-restored host=${localServer.host} port=${localServer.port}`)
@@ -413,12 +419,17 @@ function registerDesktopIpc() {
 
     try {
       writeDataMigrationLog(`import:start source=${result.filePaths[0]}`)
+      sendDataMigrationProgress('import', 'extract', 15, '正在解压迁移包...')
       await session.defaultSession.flushStorageData()
       writeDataMigrationLog('import:session-flushed')
       const migrationResult = await importDataMigrationZip(app.getPath('userData'), result.filePaths[0], {
-        log: writeDataMigrationLog,
+        log(message) {
+          writeDataMigrationLog(message)
+          sendImportProgressByLog(message)
+        },
         async beforeReplace() {
           isDataMigrationImporting = true
+          sendDataMigrationProgress('import', 'stop-server', 55, '正在暂停本地服务...')
           writeDataMigrationLog('import:before-replace:start')
           mainWindow?.destroy()
           writeDataMigrationLog('import:window-destroyed')
@@ -428,12 +439,14 @@ function registerDesktopIpc() {
       })
 
       writeDataMigrationLog('import:done relaunching')
+      sendDataMigrationProgress('import', 'done', 100, '导入完成，正在重启应用...')
       app.relaunch()
       app.exit(0)
 
       return migrationResult
     } catch (error) {
       writeDataMigrationLog(`import:error ${formatError(error)}`)
+      sendDataMigrationProgress('import', 'error', 100, '导入迁移包失败。')
       isDataMigrationImporting = false
 
       if (!localServer) {
@@ -494,5 +507,45 @@ function writeDataMigrationLog(message: string) {
     fs.appendFileSync(logFile, `[${new Date().toISOString()}] ${message}\n`, 'utf8')
   } catch (error) {
     console.error('Failed to write data migration log:', error)
+  }
+}
+
+function sendDataMigrationProgress(
+  operation: 'export' | 'import',
+  phase: string,
+  percent: number,
+  message: string,
+) {
+  mainWindow?.webContents.send('upan:data-migration-progress', {
+    operation,
+    phase,
+    percent,
+    message,
+  })
+}
+
+function sendImportProgressByLog(message: string) {
+  if (message === 'extract:done') {
+    sendDataMigrationProgress('import', 'validate', 40, '正在校验迁移包...')
+    return
+  }
+
+  if (message === 'validate:done') {
+    sendDataMigrationProgress('import', 'ready', 50, '迁移包校验完成，准备覆盖数据...')
+    return
+  }
+
+  if (message === 'replace:start') {
+    sendDataMigrationProgress('import', 'replace', 65, '正在覆盖核心数据...')
+    return
+  }
+
+  if (message.startsWith('replace:activate:done entry=data')) {
+    sendDataMigrationProgress('import', 'replace', 82, '核心数据已覆盖，正在处理本地状态...')
+    return
+  }
+
+  if (message === 'replace:done') {
+    sendDataMigrationProgress('import', 'restart', 95, '正在完成导入并准备重启...')
   }
 }

@@ -22,6 +22,12 @@ type DesktopBridge = {
     filePath?: string
     message?: string
   }>
+  onDataMigrationProgress: (listener: (payload: {
+    operation: 'export' | 'import'
+    phase: string
+    percent: number
+    message: string
+  }) => void) => () => void
   showNotification: (payload: { title: string, body?: string, silent?: boolean }) => Promise<{
     ok: boolean
     message?: string

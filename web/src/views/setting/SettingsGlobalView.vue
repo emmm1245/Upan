@@ -56,12 +56,25 @@
           导入迁移包
         </n-button>
       </div>
+
+      <div v-if="migrationProgress.visible" class="migration-progress">
+        <div class="migration-progress-copy">
+          <span>{{ migrationProgress.title }}</span>
+          <span>{{ migrationProgress.message }}</span>
+        </div>
+        <n-progress
+          type="line"
+          :percentage="migrationProgress.percent"
+          :processing="migrationProgress.processing"
+          :status="migrationProgress.status"
+        />
+      </div>
     </n-card>
   </section>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 import {
   NAlert,
   NButton,
@@ -69,6 +82,7 @@ import {
   NDivider,
   NList,
   NListItem,
+  NProgress,
   NSwitch,
   useDialog,
   useMessage,
@@ -82,9 +96,23 @@ const dialog = useDialog()
 const message = useMessage()
 const exporting = ref(false)
 const importing = ref(false)
+const migrationProgress = ref({
+  visible: false,
+  title: '',
+  message: '',
+  percent: 0,
+  processing: false,
+  status: 'default' as 'default' | 'success' | 'error',
+})
+const removeMigrationProgressListener = subscribeMigrationProgress()
+
+onBeforeUnmount(() => {
+  removeMigrationProgressListener()
+})
 
 async function handleExportData() {
   exporting.value = true
+  showMigrationProgress('正在导出迁移包', '请选择迁移包保存位置。')
 
   try {
     const result = await getDesktopBridge().exportDataMigration()
@@ -92,6 +120,9 @@ async function handleExportData() {
     if (!result.ok) {
       if (result.message && result.message !== '已取消导出。') {
         message.warning(result.message)
+      }
+      if (result.message === '已取消导出。') {
+        resetMigrationProgress()
       }
       return
     }
@@ -118,6 +149,7 @@ function handleImportData() {
 
 async function importData() {
   importing.value = true
+  showMigrationProgress('正在导入迁移包', '请选择要导入的迁移包。')
 
   try {
     const result = await getDesktopBridge().importDataMigration()
@@ -126,11 +158,53 @@ async function importData() {
       if (result.message && result.message !== '已取消导入。') {
         message.warning(result.message)
       }
+      if (result.message === '已取消导入。') {
+        resetMigrationProgress()
+      }
       importing.value = false
     }
   } catch (error) {
     importing.value = false
     message.error(error instanceof Error ? error.message : '导入迁移包失败。')
+  }
+}
+
+function showMigrationProgress(title: string, progressMessage: string) {
+  migrationProgress.value = {
+    visible: true,
+    title,
+    message: progressMessage,
+    percent: 5,
+    processing: true,
+    status: 'default',
+  }
+}
+
+function resetMigrationProgress() {
+  migrationProgress.value = {
+    visible: false,
+    title: '',
+    message: '',
+    percent: 0,
+    processing: false,
+    status: 'default',
+  }
+}
+
+function subscribeMigrationProgress() {
+  try {
+    return getDesktopBridge().onDataMigrationProgress((payload) => {
+      migrationProgress.value = {
+        visible: true,
+        title: payload.operation === 'export' ? '正在导出迁移包' : '正在导入迁移包',
+        message: payload.message,
+        percent: payload.percent,
+        processing: payload.phase !== 'done' && payload.phase !== 'error',
+        status: payload.phase === 'error' ? 'error' : payload.phase === 'done' ? 'success' : 'default',
+      }
+    })
+  } catch {
+    return () => {}
   }
 }
 </script>
@@ -187,5 +261,24 @@ async function importData() {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+}
+
+.migration-progress {
+  margin-top: 16px;
+}
+
+.migration-progress-copy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+  color: var(--upan-text-muted);
+  font-size: 13px;
+}
+
+.migration-progress-copy span:first-child {
+  color: var(--upan-text);
+  font-weight: 600;
 }
 </style>

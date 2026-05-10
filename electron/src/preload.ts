@@ -24,6 +24,27 @@ contextBridge.exposeInMainWorld('upanDesktop', {
     filePath?: string
     message?: string
   }>,
+  onDataMigrationProgress: (listener: (payload: {
+    operation: 'export' | 'import'
+    phase: string
+    percent: number
+    message: string
+  }) => void) => {
+    const wrappedListener = (_event: Electron.IpcRendererEvent, payload: {
+      operation: 'export' | 'import'
+      phase: string
+      percent: number
+      message: string
+    }) => {
+      listener(payload)
+    }
+
+    ipcRenderer.on('upan:data-migration-progress', wrappedListener)
+
+    return () => {
+      ipcRenderer.removeListener('upan:data-migration-progress', wrappedListener)
+    }
+  },
   showNotification: (payload: { title: string, body?: string, silent?: boolean }) =>
     ipcRenderer.invoke('upan:show-notification', payload) as Promise<{
       ok: boolean
