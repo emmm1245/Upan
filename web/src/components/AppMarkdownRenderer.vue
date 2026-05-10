@@ -1,185 +1,46 @@
-<!-- 这个文件用于统一渲染支持 latex 的 markdown 内容，并在 Markdown 解析前先抽离数学片段。 -->
+<!-- 这个文件用于统一渲染适合 AI 流式输出的 Markdown 内容。 -->
 <template>
   <div class="markdown-shell" :class="{ 'markdown-shell-empty': !hasContent }">
-    <div
+    <MarkdownRender
       v-if="hasContent"
       class="markdown-body"
-      v-html="renderedHtml"
-    ></div>
+      :content="normalizedContent"
+      :final="final"
+      :is-dark="uiStore.isDarkMode"
+      :viewport-priority="true"
+      :code-block-stream="true"
+      :render-code-blocks-as-pre="true"
+      :show-tooltips="false"
+      :max-live-nodes="0"
+      custom-id="upan-markdown"
+    />
     <p v-else class="markdown-empty">{{ emptyText }}</p>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import katex from 'katex'
-import MarkdownIt from 'markdown-it'
+import MarkdownRender, { enableKatex, enableMermaid } from 'markstream-vue'
+import 'markstream-vue/index.css'
 import 'katex/dist/katex.min.css'
+
+import { useUiStore } from '../app/store/ui'
+
+enableMermaid(() => import('mermaid'))
+enableKatex(() => import('katex'))
 
 const props = withDefaults(defineProps<{
   content: string
   emptyText?: string
+  final?: boolean
 }>(), {
   emptyText: '暂无内容。',
+  final: true,
 })
 
-const markdown = new MarkdownIt({
-  html: false,
-  breaks: true,
-  linkify: true,
-})
-
+const uiStore = useUiStore()
 const normalizedContent = computed(() => props.content.trim())
 const hasContent = computed(() => normalizedContent.value.length > 0)
-const renderedHtml = computed(() => renderMarkdownWithLatex(normalizedContent.value))
-
-function renderMarkdownWithLatex(content: string) {
-  if (!content) {
-    return ''
-  }
-
-  const { markdownText, placeholders } = extractMathPlaceholders(content)
-  let html = markdown.render(markdownText)
-
-  for (const [token, renderedMath] of placeholders) {
-    html = html.split(token).join(renderedMath)
-  }
-
-  return html
-}
-
-function extractMathPlaceholders(content: string) {
-  let markdownText = ''
-  const placeholders = new Map<string, string>()
-  let index = 0
-  let mathIndex = 0
-
-  while (index < content.length) {
-    const matched = readMathExpression(content, index)
-
-    if (!matched) {
-      markdownText += content[index]
-      index += 1
-      continue
-    }
-
-    const token = `UPAN_MATH_${mathIndex}_TOKEN`
-    placeholders.set(token, renderMath(matched.expression, matched.displayMode))
-    markdownText += token
-    index = matched.end
-    mathIndex += 1
-  }
-
-  return {
-    markdownText,
-    placeholders,
-  }
-}
-
-function readMathExpression(content: string, start: number) {
-  const dollarBlock = readDelimitedMath(content, start, '$$', '$$', true)
-
-  if (dollarBlock) {
-    return dollarBlock
-  }
-
-  const bracketBlock = readDelimitedMath(content, start, '\\[', '\\]', true)
-
-  if (bracketBlock) {
-    return bracketBlock
-  }
-
-  const bracketInline = readDelimitedMath(content, start, '\\(', '\\)', false)
-
-  if (bracketInline) {
-    return bracketInline
-  }
-
-  return readInlineDollarMath(content, start)
-}
-
-function readDelimitedMath(
-  content: string,
-  start: number,
-  open: string,
-  close: string,
-  displayMode: boolean,
-) {
-  if (!content.startsWith(open, start)) {
-    return null
-  }
-
-  const end = findClosingDelimiter(content, start + open.length, close)
-
-  if (end < 0) {
-    return null
-  }
-
-  return {
-    expression: content.slice(start + open.length, end).trim(),
-    displayMode,
-    end: end + close.length,
-  }
-}
-
-function readInlineDollarMath(content: string, start: number) {
-  if (content[start] !== '$' || content.startsWith('$$', start) || isEscaped(content, start)) {
-    return null
-  }
-
-  const end = findClosingDollar(content, start + 1)
-
-  if (end < 0) {
-    return null
-  }
-
-  return {
-    expression: content.slice(start + 1, end).trim(),
-    displayMode: false,
-    end: end + 1,
-  }
-}
-
-function findClosingDelimiter(content: string, from: number, delimiter: string) {
-  for (let index = from; index <= content.length - delimiter.length; index += 1) {
-    if (content.startsWith(delimiter, index) && !isEscaped(content, index)) {
-      return index
-    }
-  }
-
-  return -1
-}
-
-function findClosingDollar(content: string, from: number) {
-  for (let index = from; index < content.length; index += 1) {
-    if (content[index] !== '$' || content.startsWith('$$', index) || isEscaped(content, index)) {
-      continue
-    }
-
-    return index
-  }
-
-  return -1
-}
-
-function isEscaped(content: string, index: number) {
-  let backslashCount = 0
-  let cursor = index - 1
-
-  while (cursor >= 0 && content[cursor] === '\\') {
-    backslashCount += 1
-    cursor -= 1
-  }
-
-  return backslashCount % 2 === 1
-}
-
-function renderMath(expression: string, displayMode: boolean) {
-  return katex.renderToString(expression, {
-    displayMode,
-    throwOnError: false,
-  })
-}
 </script>
 
 <style scoped>
@@ -202,6 +63,12 @@ function renderMath(expression: string, displayMode: boolean) {
 .markdown-body {
   color: var(--upan-strong-text);
   line-height: 1.8;
+}
+
+.markdown-body:deep(.markstream-vue) {
+  color: inherit;
+  font-family: inherit;
+  line-height: inherit;
 }
 
 .markdown-body:deep(h1),

@@ -3,22 +3,22 @@
   <div class="ai-response">
     <slot name="prefix"></slot>
 
-    <div v-if="streaming" class="ai-response-stream-shell" :class="{ 'ai-response-stream-shell-empty': !normalizedContent }">
-      <span v-if="normalizedContent" class="ai-response-stream">{{ normalizedContent }}</span>
-      <span class="ai-response-cursor" aria-hidden="true">
+    <div class="ai-response-content" :class="{ 'ai-response-content-streaming': streaming }">
+      <app-markdown-renderer :content="renderedText" :empty-text="emptyText" :final="!streaming" />
+      <span v-if="streaming" class="ai-response-cursor" aria-hidden="true">
         <span class="ai-response-cursor-dot" />
       </span>
     </div>
-    <app-markdown-renderer v-else :content="content" :empty-text="emptyText" />
 
     <slot name="suffix"></slot>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, toRef } from 'vue'
 
 import AppMarkdownRenderer from '../AppMarkdownRenderer.vue'
+import { useTypewriterText } from './useTypewriterText'
 
 const props = withDefaults(defineProps<{
   content: string
@@ -29,7 +29,9 @@ const props = withDefaults(defineProps<{
   emptyText: '助手正在组织答案。',
 })
 
-const normalizedContent = computed(() => props.content.trim())
+const contentRef = toRef(props, 'content')
+const streamingRef = computed(() => props.streaming)
+const { renderedText } = useTypewriterText(contentRef, streamingRef)
 </script>
 
 <style scoped>
@@ -39,25 +41,13 @@ const normalizedContent = computed(() => props.content.trim())
   max-width: 78ch;
 }
 
-.ai-response-stream {
-  display: inline;
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: var(--upan-strong-text);
-  line-height: 1.9;
-  font-family: inherit;
-}
-
-.ai-response-stream-shell {
-  display: inline;
+.ai-response-content {
   min-height: 1.9em;
   max-width: 78ch;
-  color: var(--upan-strong-text);
 }
 
-.ai-response-stream-shell-empty {
-  display: inline-flex;
-  align-items: center;
+.ai-response-content-streaming {
+  position: relative;
 }
 
 .ai-response-cursor {
@@ -67,7 +57,7 @@ const normalizedContent = computed(() => props.content.trim())
   width: 12px;
   min-width: 12px;
   height: 1.9em;
-  vertical-align: middle;
+  margin-top: 2px;
 }
 
 .ai-response-cursor-dot {

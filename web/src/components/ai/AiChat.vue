@@ -186,6 +186,7 @@ const canSubmit = computed(() => {
   return inputValue.value.trim().length > 0 || uploadedFileCount > 0
 })
 const showScrollToBottomButton = computed(() => chat.messages.length > 0 && !nearBottom.value)
+let typewriterScrollFrameId: number | null = null
 
 watch(() => props.disabledReason, (value) => {
   localError.value = value
@@ -213,7 +214,11 @@ watch(inputValue, (value) => {
 }, { immediate: true })
 
 watch(
-  () => ({ messages: chat.messages.length, status: chat.status }),
+  () => ({
+    messages: chat.messages.length,
+    status: chat.status,
+    streamingTextLength: readStreamingAssistantTextLength(),
+  }),
   async ({ messages, status }, { messages: oldMessages }) => {
     await nextTick()
 
@@ -237,8 +242,22 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  stopTypewriterScrollLoop()
   revokePendingPreviewUrls()
 })
+
+watch(
+  () => chat.status,
+  (status) => {
+    if (status === 'streaming' || status === 'submitted') {
+      startTypewriterScrollLoop()
+      return
+    }
+
+    stopTypewriterScrollLoop()
+  },
+  { immediate: true },
+)
 
 async function handleSubmit() {
   if (props.disabled || !canSubmit.value) {
@@ -345,6 +364,22 @@ function isStreamingAssistantMessage(message: UIMessage) {
   return lastMessage?.role === 'assistant' && lastMessage.id === message.id
 }
 
+function readStreamingAssistantTextLength() {
+  if (chat.status !== 'streaming' && chat.status !== 'submitted') {
+    return 0
+  }
+
+  const lastMessage = chat.messages[chat.messages.length - 1]
+
+  if (lastMessage?.role !== 'assistant') {
+    return 0
+  }
+
+  return lastMessage.parts
+    .filter((part): part is Extract<UIMessage['parts'][number], { type: 'text' }> => part.type === 'text')
+    .reduce((total, part) => total + part.text.length, 0)
+}
+
 function readDraftValue() {
   if (!props.draftStorageKey) {
     return ''
@@ -367,6 +402,37 @@ function handleScrollToBottom() {
   shouldStickToBottom.value = true
   nearBottom.value = true
   conversationRef.value?.scrollToBottom('smooth')
+}
+
+function startTypewriterScrollLoop() {
+  if (typewriterScrollFrameId !== null) {
+    return
+  }
+
+  typewriterScrollFrameId = window.requestAnimationFrame(syncTypewriterScroll)
+}
+
+function syncTypewriterScroll() {
+  typewriterScrollFrameId = null
+
+  if (chat.status !== 'streaming' && chat.status !== 'submitted') {
+    return
+  }
+
+  if (shouldStickToBottom.value || readIsNearBottom()) {
+    conversationRef.value?.scrollToBottom('auto')
+  }
+
+  startTypewriterScrollLoop()
+}
+
+function stopTypewriterScrollLoop() {
+  if (typewriterScrollFrameId === null) {
+    return
+  }
+
+  window.cancelAnimationFrame(typewriterScrollFrameId)
+  typewriterScrollFrameId = null
 }
 </script>
 
