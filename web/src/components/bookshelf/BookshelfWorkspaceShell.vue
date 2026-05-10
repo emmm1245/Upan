@@ -18,7 +18,7 @@
 <style scoped>
 .workspace-page {
   position: relative;
-  min-height: 100vh;
+  min-height: var(--upan-app-viewport-height);
   background:
     linear-gradient(180deg, var(--upan-page-bg-gradient-start) 0%, var(--upan-page-bg-gradient-end) 100%);
 }
@@ -40,7 +40,7 @@
 
 .workspace-main {
   position: relative;
-  height: calc(100vh - 88px);
+  height: calc(var(--upan-app-viewport-height) - 88px);
 }
 
 @media (max-width: 1100px) {

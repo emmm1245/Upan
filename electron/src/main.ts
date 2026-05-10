@@ -19,6 +19,7 @@ let localServer: LocalServerHandle | null = null
 let rendererStateStore: ReturnType<typeof createRendererStateStore> | null = null
 let startupLogPath: string | null = null
 let isDataMigrationImporting = false
+const titleBarOverlayHeight = 40
 
 type LocalServerHandle = {
   app: {
@@ -45,6 +46,8 @@ async function createMainWindow() {
     minHeight: 760,
     icon: iconPath,
     show: false,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: getTitleBarOverlayOptions(false),
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,
@@ -325,6 +328,16 @@ function registerDesktopIpc() {
     event.returnValue = null
   })
 
+  ipcMain.handle('upan:set-title-bar-theme', (_event, payload: unknown) => {
+    const isDarkMode = typeof payload === 'object'
+      && payload !== null
+      && (payload as { isDarkMode?: unknown }).isDarkMode === true
+
+    mainWindow?.setTitleBarOverlay(getTitleBarOverlayOptions(isDarkMode))
+
+    return { ok: true }
+  })
+
   ipcMain.handle('upan:open-logs-directory', async () => {
     const targetPath = app.getPath('logs')
     const result = await shell.openPath(targetPath)
@@ -494,6 +507,14 @@ function registerDesktopIpc() {
     new Notification({ title, body, silent }).show()
     return { ok: true }
   })
+}
+
+function getTitleBarOverlayOptions(isDarkMode: boolean) {
+  return {
+    height: titleBarOverlayHeight,
+    color: isDarkMode ? '#141414' : '#f7f7f5',
+    symbolColor: isDarkMode ? '#f3efe6' : '#111111',
+  }
 }
 
 function formatMigrationStamp() {

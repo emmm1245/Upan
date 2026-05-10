@@ -1171,8 +1171,8 @@ function setCurrentChatLiveStatus(sessionId: string, status: 'streaming' | 'read
 
 <style scoped>
 .uagent-page {
-  min-height: 100vh;
-  height: 100vh;
+  min-height: var(--upan-app-viewport-height);
+  height: var(--upan-app-viewport-height);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   gap: 22px;

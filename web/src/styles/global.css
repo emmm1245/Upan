@@ -1,5 +1,7 @@
 /* 这个文件用于放置应用的全局基础样式。 */
 :root {
+  --upan-desktop-titlebar-height: 40px;
+  --upan-app-viewport-height: 100vh;
   --upan-page-text: #111111;
   --upan-page-bg: #f7f7f5;
   --upan-page-bg-gradient-start: #fbfbfa;

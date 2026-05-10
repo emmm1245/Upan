@@ -237,7 +237,7 @@ function formatMenuDuration(milliseconds: number) {
   display: grid;
   grid-template-columns: 196px minmax(0, 1fr);
   width: 100%;
-  height: 100vh;
+  height: var(--upan-app-viewport-height);
   overflow: hidden;
 }
 
@@ -255,7 +255,7 @@ function formatMenuDuration(milliseconds: number) {
 .main-layout {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: var(--upan-app-viewport-height);
   min-height: 0;
   background: transparent;
   overflow: hidden;

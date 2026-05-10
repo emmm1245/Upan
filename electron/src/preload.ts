@@ -50,6 +50,10 @@ contextBridge.exposeInMainWorld('upanDesktop', {
       ok: boolean
       message?: string
     }>,
+  setTitleBarTheme: (payload: { isDarkMode: boolean }) =>
+    ipcRenderer.invoke('upan:set-title-bar-theme', payload) as Promise<{
+      ok: boolean
+    }>,
   storageGet: (key: string) => ipcRenderer.sendSync('upan:storage-get-sync', key) as string | null,
   storageSet: (key: string, value: string) => {
     ipcRenderer.sendSync('upan:storage-set-sync', { key, value })

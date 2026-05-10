@@ -4,12 +4,17 @@
     <n-dialog-provider>
       <n-message-provider>
         <n-global-style />
-        <transition name="app-shell-switch" mode="out-in">
-          <router-view v-if="isImmersiveRoute" key="immersive-route" />
-          <app-layout v-else key="standard-layout" />
-        </transition>
-        <BookshelfReaderDock />
-        <PomodoroRuntime />
+        <div class="app-root-shell" :class="{ 'app-root-shell--desktop': isDesktop }">
+          <DesktopTitleBar v-if="isDesktop" />
+          <div class="app-root-body">
+            <transition name="app-shell-switch" mode="out-in">
+              <router-view v-if="isImmersiveRoute" key="immersive-route" />
+              <app-layout v-else key="standard-layout" />
+            </transition>
+          </div>
+          <BookshelfReaderDock />
+          <PomodoroRuntime />
+        </div>
       </n-message-provider>
     </n-dialog-provider>
   </n-config-provider>
@@ -29,6 +34,7 @@ import {
 
 import { useBookshelfReaderDockStore } from './app/store/bookshelf-reader-dock'
 import BookshelfReaderDock from './components/bookshelf/BookshelfReaderDock.vue'
+import DesktopTitleBar from './components/desktop/DesktopTitleBar.vue'
 import PomodoroRuntime from './components/pomodoro/PomodoroRuntime.vue'
 import { useUiStore } from './app/store/ui'
 import AppLayout from './layout/AppLayout.vue'
@@ -37,6 +43,7 @@ const route = useRoute()
 const router = useRouter()
 const uiStore = useUiStore()
 const dockStore = useBookshelfReaderDockStore()
+const isDesktop = computed(() => typeof window !== 'undefined' && window.upanDesktop?.isDesktop === true)
 const isImmersiveRoute = computed(() => (
   route.path.startsWith('/bookshelf/books/')
   || route.path.startsWith('/bookshelf/notebooks/')
@@ -135,6 +142,8 @@ watchEffect(() => {
   }
 
   document.documentElement.dataset.theme = uiStore.isDarkMode ? 'dark' : 'light'
+  document.documentElement.dataset.desktop = isDesktop.value ? 'true' : 'false'
+  void window.upanDesktop?.setTitleBarTheme({ isDarkMode: uiStore.isDarkMode })
 })
 
 const removeAfterEachHook = router.afterEach((to, from) => {
@@ -147,6 +156,27 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.app-root-shell {
+  width: 100%;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.app-root-shell--desktop {
+  --upan-app-viewport-height: calc(100vh - var(--upan-desktop-titlebar-height));
+  display: flex;
+  flex-direction: column;
+}
+
+.app-root-body {
+  min-height: 0;
+}
+
+.app-root-shell--desktop .app-root-body {
+  flex: 1;
+}
+
 .app-shell-switch-enter-active,
 .app-shell-switch-leave-active {
   transition: opacity 0.22s ease, transform 0.22s ease;

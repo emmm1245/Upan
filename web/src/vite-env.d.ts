@@ -39,6 +39,9 @@ declare global {
         ok: boolean
         message?: string
       }>
+      setTitleBarTheme: (payload: { isDarkMode: boolean }) => Promise<{
+        ok: boolean
+      }>
       storageGet: (key: string) => string | null
       storageSet: (key: string, value: string) => void
       storageRemove: (key: string) => void

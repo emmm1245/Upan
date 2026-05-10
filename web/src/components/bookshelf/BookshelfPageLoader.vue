@@ -59,7 +59,7 @@ const sceneStyle = computed(() => ({
 }
 
 .book-loader--full-page {
-  min-height: 100vh;
+  min-height: var(--upan-app-viewport-height);
 }
 
 .book-loader__scene {

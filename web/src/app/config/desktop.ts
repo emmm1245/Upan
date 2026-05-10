@@ -32,6 +32,9 @@ type DesktopBridge = {
     ok: boolean
     message?: string
   }>
+  setTitleBarTheme: (payload: { isDarkMode: boolean }) => Promise<{
+    ok: boolean
+  }>
 }
 
 export function getDesktopBridge(): DesktopBridge {
