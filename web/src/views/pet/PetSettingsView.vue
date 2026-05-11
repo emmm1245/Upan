@@ -3,7 +3,6 @@
   <section class="pet-settings-page">
     <div>
       <h2 class="section-title">宠物设置</h2>
-      <p class="section-copy">管理桌面宠物的功能开关。</p>
     </div>
 
     <n-card size="small" class="setting-panel" :bordered="false">
@@ -38,12 +37,6 @@ const petSettingsStore = usePetSettingsStore()
   margin: 0;
   font-size: 18px;
   font-weight: 600;
-}
-
-.section-copy {
-  margin: 8px 0 0;
-  color: var(--upan-muted-text);
-  line-height: 1.6;
 }
 
 .setting-panel {
