@@ -4,15 +4,23 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, watch } from 'vue'
+import { onBeforeUnmount, onMounted, watch } from 'vue'
 
 import { useHourlyReminderAdapter } from '../adapters/hourly-reminder-adapter'
+import { usePetSettingsStore } from '../settings/pet-settings-store'
 import { createPetController } from './pet-controller'
 import { onPetEvent } from './pet-event-bus'
 
 const controller = createPetController()
+const petSettingsStore = usePetSettingsStore()
 const removeListener = onPetEvent(controller.dispatch)
 useHourlyReminderAdapter()
+
+onMounted(() => {
+  if (petSettingsStore.desktopPetEnabled) {
+    void window.upanDesktop?.openPetWindow?.()
+  }
+})
 
 watch(
   () => [controller.animation.value, controller.bubbleText.value] as const,

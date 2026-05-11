@@ -2,14 +2,18 @@
 import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 
-const STORAGE_KEY = 'upan.pet.settings'
+import { readStorageValue, writeStorageValue } from '../../../app/utils/storage'
+
+const STORAGE_KEY = 'upan:pet-settings'
+const LEGACY_STORAGE_KEY = 'upan.pet.settings'
 
 type StoredPetSettings = {
+  desktopPetEnabled?: boolean
   hourlyReminderEnabled?: boolean
 }
 
 function readStoredSettings(): StoredPetSettings {
-  const raw = window.localStorage.getItem(STORAGE_KEY)
+  const raw = readStorageValue(STORAGE_KEY) ?? window.localStorage.getItem(LEGACY_STORAGE_KEY)
 
   if (!raw) {
     return {}
@@ -24,14 +28,16 @@ function readStoredSettings(): StoredPetSettings {
 
 export const usePetSettingsStore = defineStore('pet-settings', () => {
   const stored = readStoredSettings()
+  const desktopPetEnabled = ref(stored.desktopPetEnabled ?? false)
   const hourlyReminderEnabled = ref(stored.hourlyReminderEnabled ?? false)
 
   watch(
-    hourlyReminderEnabled,
+    [desktopPetEnabled, hourlyReminderEnabled],
     () => {
-      window.localStorage.setItem(
+      writeStorageValue(
         STORAGE_KEY,
         JSON.stringify({
+          desktopPetEnabled: desktopPetEnabled.value,
           hourlyReminderEnabled: hourlyReminderEnabled.value,
         }),
       )
@@ -40,6 +46,7 @@ export const usePetSettingsStore = defineStore('pet-settings', () => {
   )
 
   return {
+    desktopPetEnabled,
     hourlyReminderEnabled,
   }
 })

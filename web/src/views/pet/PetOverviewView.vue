@@ -11,9 +11,6 @@
         <n-button secondary @click="handleOpenPetWindow">
           打开桌面宠物
         </n-button>
-        <n-button secondary @click="handleHidePetWindow">
-          隐藏桌面宠物
-        </n-button>
         <n-button secondary @click="handleClosePetWindow">
           关闭桌面宠物
         </n-button>
@@ -117,8 +114,10 @@ import { getErrorMessage } from '../../app/utils/error'
 import { usePetStore } from '../../app/store/pet'
 import { PET_ANIMATION_OPTIONS, type PetAnimationId } from '../../modules/pet/core/animation'
 import PetPreview from '../../modules/pet/components/PetPreview.vue'
+import { usePetSettingsStore } from '../../modules/pet/settings/pet-settings-store'
 
 const petStore = usePetStore()
+const petSettingsStore = usePetSettingsStore()
 const message = useMessage()
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const errorMessage = ref('')
@@ -195,16 +194,10 @@ async function handleOpenPetWindow() {
 
   if (!result.ok) {
     message.error(result.message || '打开桌面宠物失败。')
-  }
-}
-
-async function handleHidePetWindow() {
-  if (!window.upanDesktop?.hidePetWindow) {
-    message.info('桌面宠物窗口只在 Electron 环境可用。')
     return
   }
 
-  await window.upanDesktop.hidePetWindow()
+  petSettingsStore.desktopPetEnabled = true
 }
 
 async function handleClosePetWindow() {
@@ -214,6 +207,7 @@ async function handleClosePetWindow() {
   }
 
   await window.upanDesktop.closePetWindow()
+  petSettingsStore.desktopPetEnabled = false
 }
 
 async function handleOpenPetAssetsDirectory() {
