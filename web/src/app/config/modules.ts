@@ -80,6 +80,14 @@ export const studyModules: StudyModule[] = [
     ],
   },
   {
+    key: 'pet',
+    label: '宠物',
+    path: '/pet',
+    tabs: [
+      { key: 'overview', label: '总览', description: '导入、扫描和预览本地宠物资源。' },
+    ],
+  },
+  {
     key: 'uagent',
     label: 'UAgent',
     path: '/uagent',

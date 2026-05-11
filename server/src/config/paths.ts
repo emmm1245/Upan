@@ -19,6 +19,8 @@ export type RuntimePaths = {
   bookshelfThumbnailsDir: string
   bookshelfNotebooksDir: string
   bookshelfMineruDir: string
+  petRootDir: string
+  petAssetsDir: string
   mathSolverRootDir: string
   mathSolverUploadsDir: string
   uagentRootDir: string
@@ -39,6 +41,7 @@ export function getRuntimePaths(): RuntimePaths {
   const resourceDir = runtimePathOptions.resourceDir ?? cwd
   const dataDir = runtimePathOptions.dataDir ?? path.resolve(cwd, 'data')
   const bookshelfRootDir = path.join(dataDir, 'bookshelf')
+  const petRootDir = path.join(dataDir, 'pets')
   const mathSolverRootDir = path.join(dataDir, 'math-solver')
   const uagentRootDir = path.join(dataDir, 'uagent')
 
@@ -54,6 +57,8 @@ export function getRuntimePaths(): RuntimePaths {
     bookshelfThumbnailsDir: path.join(bookshelfRootDir, 'thumbnails'),
     bookshelfNotebooksDir: path.join(bookshelfRootDir, 'notebooks'),
     bookshelfMineruDir: path.join(bookshelfRootDir, 'mineru'),
+    petRootDir,
+    petAssetsDir: path.join(petRootDir, 'assets'),
     mathSolverRootDir,
     mathSolverUploadsDir: path.join(mathSolverRootDir, 'uploads'),
     uagentRootDir,

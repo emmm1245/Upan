@@ -6,6 +6,8 @@ import BookshelfView from '../../views/bookshelf/BookshelfView.vue'
 import Cs408View from '../../views/cs408/Cs408View.vue'
 import EnglishView from '../../views/english/EnglishView.vue'
 import MathView from '../../views/math/MathView.vue'
+import PetView from '../../views/pet/PetView.vue'
+import PetWindowApp from '../../modules/pet/window/PetWindowApp.vue'
 import PomodoroView from '../../views/pomodoro/PomodoroView.vue'
 import PoliticsView from '../../views/politics/PoliticsView.vue'
 import UAgentWorkbenchView from '../../views/uagent/UAgentWorkbenchView.vue'
@@ -35,6 +37,8 @@ const router = createRouter({
     { path: '/bookshelf/books/:bookId', component: BookshelfView },
     { path: '/bookshelf/notebooks/:notebookId', component: BookshelfView },
     { path: '/pomodoro', component: PomodoroView },
+    { path: '/pet', component: PetView },
+    { path: '/pet-window', component: PetWindowApp },
     { path: '/politics', component: PoliticsView },
     { path: '/cs408', component: Cs408View },
     { path: '/uagent', component: UAgentWorkbenchView },

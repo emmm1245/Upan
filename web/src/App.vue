@@ -1,6 +1,7 @@
 <!-- 这个文件是前端应用的根组件。 -->
 <template>
-  <n-config-provider :theme="naiveTheme" :theme-overrides="themeOverrides">
+  <router-view v-if="isPetWindowRoute" />
+  <n-config-provider v-else :theme="naiveTheme" :theme-overrides="themeOverrides">
     <n-dialog-provider>
       <n-message-provider>
         <n-global-style />
@@ -14,6 +15,7 @@
           </div>
           <BookshelfReaderDock />
           <PomodoroRuntime />
+          <PetRuntime />
         </div>
       </n-message-provider>
     </n-dialog-provider>
@@ -36,6 +38,7 @@ import { useBookshelfReaderDockStore } from './app/store/bookshelf-reader-dock'
 import BookshelfReaderDock from './components/bookshelf/BookshelfReaderDock.vue'
 import DesktopTitleBar from './components/desktop/DesktopTitleBar.vue'
 import PomodoroRuntime from './components/pomodoro/PomodoroRuntime.vue'
+import PetRuntime from './modules/pet/runtime/PetRuntime.vue'
 import { useUiStore } from './app/store/ui'
 import AppLayout from './layout/AppLayout.vue'
 
@@ -44,6 +47,7 @@ const router = useRouter()
 const uiStore = useUiStore()
 const dockStore = useBookshelfReaderDockStore()
 const isDesktop = computed(() => typeof window !== 'undefined' && window.upanDesktop?.isDesktop === true)
+const isPetWindowRoute = computed(() => route.path.startsWith('/pet-window'))
 const isImmersiveRoute = computed(() => (
   route.path.startsWith('/bookshelf/books/')
   || route.path.startsWith('/bookshelf/notebooks/')
@@ -143,7 +147,11 @@ watchEffect(() => {
 
   document.documentElement.dataset.theme = uiStore.isDarkMode ? 'dark' : 'light'
   document.documentElement.dataset.desktop = isDesktop.value ? 'true' : 'false'
-  void window.upanDesktop?.setTitleBarTheme({ isDarkMode: uiStore.isDarkMode })
+  document.documentElement.dataset.petWindow = isPetWindowRoute.value ? 'true' : 'false'
+
+  if (!isPetWindowRoute.value) {
+    void window.upanDesktop?.setTitleBarTheme({ isDarkMode: uiStore.isDarkMode })
+  }
 })
 
 const removeAfterEachHook = router.afterEach((to, from) => {

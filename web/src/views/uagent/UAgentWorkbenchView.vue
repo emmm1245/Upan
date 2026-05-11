@@ -88,7 +88,7 @@
         <n-spin v-if="store.loadingCurrent" size="small" class="workspace-loading" />
 
         <template v-else-if="store.currentDetail && store.currentChat">
-          <div class="workspace-layout" :class="{ 'workspace-layout-with-sidebar': latestTodos.length > 0 }">
+          <div class="workspace-layout">
             <div class="workspace-chat">
               <AiChat
                 :key="store.currentDetail.session.id"
@@ -136,44 +136,6 @@
                 </template>
               </AiChat>
             </div>
-
-            <aside
-              v-if="latestTodos.length > 0"
-              class="todo-sidebar"
-              :class="{ 'todo-sidebar-collapsed': todoSidebarCollapsed }"
-            >
-              <button
-                type="button"
-                class="todo-sidebar-toggle"
-                @click="todoSidebarCollapsed = !todoSidebarCollapsed"
-              >
-                <span v-if="!todoSidebarCollapsed">任务</span>
-                <span v-else>任务</span>
-                <span v-if="!todoSidebarCollapsed" class="todo-sidebar-summary">{{ todoSummary }}</span>
-              </button>
-
-              <div v-if="!todoSidebarCollapsed" class="todo-sidebar-body">
-                <div class="todo-sidebar-head">
-                  <h3>任务清单</h3>
-                  <span>{{ latestTodos.length }} 项</span>
-                </div>
-
-                <ol class="todo-sidebar-list">
-                  <li
-                    v-for="(item, index) in latestTodos"
-                    :key="`${index}-${item.content}`"
-                    class="todo-sidebar-item"
-                    :class="`todo-sidebar-item-${item.status}`"
-                  >
-                    <span class="todo-sidebar-marker" />
-                    <div class="todo-sidebar-copy">
-                      <p class="todo-sidebar-content">{{ item.content }}</p>
-                      <p class="todo-sidebar-status">{{ getTodoStatusText(item.status, item.activeForm) }}</p>
-                    </div>
-                  </li>
-                </ol>
-              </div>
-            </aside>
           </div>
         </template>
 
@@ -200,6 +162,56 @@
       :items="contextMenuItems"
       @select="handleContextMenuSelect"
     />
+
+    <n-popover
+      v-if="displayTodos.length > 0"
+      trigger="manual"
+      placement="left-start"
+      :show="todoPanelVisible"
+      :width="300"
+      :show-arrow="false"
+      :overlap="false"
+      :content-style="{ padding: '0', borderRadius: '18px', overflow: 'hidden' }"
+    >
+      <template #trigger>
+        <div
+          class="todo-edge-zone"
+          aria-label="任务清单触发区"
+          @mouseenter="showTodoPanel"
+          @mouseleave="scheduleHideTodoPanel"
+        />
+      </template>
+
+      <section
+        class="todo-hover-panel"
+        aria-label="UAgent 任务清单"
+        @mouseenter="showTodoPanel"
+        @mouseleave="scheduleHideTodoPanel"
+      >
+        <div class="todo-sidebar-head">
+          <div>
+            <h3>进度</h3>
+            <p>{{ todoSummary }}</p>
+          </div>
+          <span>{{ displayTodos.length }} 项</span>
+        </div>
+
+        <ol class="todo-sidebar-list">
+          <li
+            v-for="(item, index) in displayTodos"
+            :key="`${index}-${item.content}`"
+            class="todo-sidebar-item"
+            :class="`todo-sidebar-item-${item.status}`"
+          >
+            <span class="todo-sidebar-marker" />
+            <div class="todo-sidebar-copy">
+              <p class="todo-sidebar-content">{{ item.content }}</p>
+              <p class="todo-sidebar-status">{{ getTodoStatusText(item.status, item.activeForm) }}</p>
+            </div>
+          </li>
+        </ol>
+      </section>
+    </n-popover>
 
     <n-drawer v-model:show="showTaskDrawer" placement="right" :width="600">
       <n-drawer-content title="定时任务" closable>
@@ -313,7 +325,7 @@
 <script setup lang="ts">
 import { readUIMessageStream, type UIMessage, type UIMessageChunk } from 'ai'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { NAlert, NButton, NDrawer, NDrawerContent, NForm, NFormItem, NInput, NSelect, NSpin, NSwitch, NTag, type SelectOption, useDialog, useMessage } from 'naive-ui'
+import { NAlert, NButton, NDrawer, NDrawerContent, NForm, NFormItem, NInput, NPopover, NSelect, NSpin, NSwitch, NTag, type SelectOption, useDialog, useMessage } from 'naive-ui'
 import { AddOutline } from '@vicons/ionicons5'
 import { useRouter } from 'vue-router'
 
@@ -372,7 +384,9 @@ const message = useMessage()
 const uiStore = useUiStore()
 const store = useUAgentStore()
 const sessionUsageMap = ref(new Map<string, number>())
-const todoSidebarCollapsed = ref(false)
+const todoSnapshotMap = ref(new Map<string, TodoItem[]>())
+const displayTodos = ref<TodoItem[]>([])
+const todoPanelVisible = ref(false)
 const showRenameModal = ref(false)
 const renameSessionId = ref('')
 const renameTitle = ref('')
@@ -388,6 +402,7 @@ const selectedTaskId = ref('')
 const taskDraft = ref<TaskDraft>(createEmptyTaskDraft())
 let taskEventAbortController: AbortController | null = null
 let taskEventReconnectTimer = 0
+let todoPanelHideTimer = 0
 const liveRunMap = new Map<string, LiveRunEntry>()
 const contextMenu = ref<ContextMenuState>({
   visible: false,
@@ -455,16 +470,35 @@ const latestTodos = computed<TodoItem[]>(() => {
         continue
       }
 
-      return normalizeTodoItems('output' in part ? part.output : undefined)
+      const todos = normalizeTodoItems('output' in part ? part.output : undefined)
+
+      if (todos.length > 0) {
+        return todos
+      }
     }
   }
 
   return normalizeTodoItems(store.currentDetail?.session.todos ?? [])
 })
+const currentPersistedTodos = computed(() => {
+  const sessionTodos = normalizeTodoItems(store.currentDetail?.session.todos ?? [])
+
+  if (sessionTodos.length > 0) {
+    return sessionTodos
+  }
+
+  const sessionId = store.currentSessionId
+
+  if (!sessionId) {
+    return []
+  }
+
+  return normalizeTodoItems(sessionMap.value.get(sessionId)?.todos ?? [])
+})
 const todoSummary = computed(() => {
-  const pendingCount = latestTodos.value.filter((item) => item.status === 'pending').length
-  const inProgressCount = latestTodos.value.filter((item) => item.status === 'in_progress').length
-  const completedCount = latestTodos.value.filter((item) => item.status === 'completed').length
+  const pendingCount = displayTodos.value.filter((item) => item.status === 'pending').length
+  const inProgressCount = displayTodos.value.filter((item) => item.status === 'in_progress').length
+  const completedCount = displayTodos.value.filter((item) => item.status === 'completed').length
 
   return `${inProgressCount} 进行中 · ${pendingCount} 待处理 · ${completedCount} 已完成`
 })
@@ -519,6 +553,35 @@ watch(
 
 watch(
   () => ({
+    sessionId: store.currentSessionId,
+    todos: latestTodos.value,
+    persistedTodos: currentPersistedTodos.value,
+  }),
+  (value, oldValue) => {
+    const nextTodos = value.todos.length > 0 ? value.todos : value.persistedTodos
+
+    if (value.sessionId !== oldValue?.sessionId) {
+      if (value.sessionId && nextTodos.length > 0) {
+        todoSnapshotMap.value.set(value.sessionId, nextTodos)
+      }
+
+      displayTodos.value = nextTodos.length > 0
+        ? nextTodos
+        : todoSnapshotMap.value.get(value.sessionId) ?? []
+      todoPanelVisible.value = false
+      return
+    }
+
+    if (value.sessionId && nextTodos.length > 0) {
+      todoSnapshotMap.value.set(value.sessionId, nextTodos)
+      displayTodos.value = nextTodos
+    }
+  },
+  { immediate: true },
+)
+
+watch(
+  () => ({
     sessionId: store.currentDetail?.session.id ?? '',
     inputTokens: store.currentDetail?.contextUsage.inputTokens ?? null,
   }),
@@ -543,6 +606,7 @@ onBeforeUnmount(() => {
   taskEventAbortController?.abort()
   taskEventAbortController = null
   window.clearTimeout(taskEventReconnectTimer)
+  window.clearTimeout(todoPanelHideTimer)
   for (const entry of liveRunMap.values()) {
     entry.controller?.close()
     entry.controller = null
@@ -794,11 +858,24 @@ function handleWindowClick() {
 function handleWindowKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     hideContextMenu()
+    todoPanelVisible.value = false
   }
 }
 
 function hideContextMenu() {
   contextMenu.value.visible = false
+}
+
+function showTodoPanel() {
+  window.clearTimeout(todoPanelHideTimer)
+  todoPanelVisible.value = true
+}
+
+function scheduleHideTodoPanel() {
+  window.clearTimeout(todoPanelHideTimer)
+  todoPanelHideTimer = window.setTimeout(() => {
+    todoPanelVisible.value = false
+  }, 180)
 }
 
 function openRenameModal(session: UAgentSessionRecord) {
@@ -947,8 +1024,8 @@ async function handleBack() {
 function normalizeTodoItems(input: unknown): TodoItem[] {
   const source = Array.isArray(input)
     ? input
-    : (typeof input === 'object' && input !== null && Array.isArray((input as Record<string, unknown>).newTodos)
-      ? (input as Record<string, unknown>).newTodos as unknown[]
+    : (typeof input === 'object' && input !== null
+      ? readTodoToolOutputItems(input as Record<string, unknown>)
       : [])
 
   return source.flatMap((item) => {
@@ -975,6 +1052,18 @@ function normalizeTodoItems(input: unknown): TodoItem[] {
       status,
     } satisfies TodoItem]
   })
+}
+
+function readTodoToolOutputItems(output: Record<string, unknown>) {
+  if (Array.isArray(output.newTodos) && output.newTodos.length > 0) {
+    return output.newTodos
+  }
+
+  if (Array.isArray(output.oldTodos) && output.oldTodos.length > 0) {
+    return output.oldTodos
+  }
+
+  return []
 }
 
 function getTodoStatusText(status: TodoItem['status'], activeForm: string) {
@@ -1346,10 +1435,6 @@ function setCurrentChatLiveStatus(sessionId: string, status: 'streaming' | 'read
   gap: 16px;
 }
 
-.workspace-layout-with-sidebar {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
 .workspace-chat {
   min-height: 0;
   height: 100%;
@@ -1380,61 +1465,43 @@ function setCurrentChatLiveStatus(sessionId: string, status: 'streaming' | 'read
   width: 136px;
 }
 
-.todo-sidebar {
-  min-height: 0;
-  height: 100%;
-  width: 300px;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 10px;
-  transition: width 0.18s ease;
+.todo-edge-zone {
+  position: fixed;
+  top: 122px;
+  right: 0;
+  bottom: 28px;
+  z-index: 20;
+  width: 10px;
+  background: transparent;
 }
 
-.todo-sidebar-collapsed {
-  width: 52px;
-}
-
-.todo-sidebar-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  min-height: 42px;
-  padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--n-border-color) 84%, transparent);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--n-card-color) 92%, black);
-  color: var(--upan-strong-text);
-  cursor: pointer;
-}
-
-.todo-sidebar-summary {
-  font-size: 12px;
-  color: var(--upan-muted-text);
-}
-
-.todo-sidebar-body {
-  min-height: 0;
+.todo-hover-panel {
+  max-height: min(720px, calc(var(--upan-app-viewport-height) - 164px));
   overflow: auto;
-  padding: 14px 14px 16px;
-  border: 1px solid color-mix(in srgb, var(--n-border-color) 84%, transparent);
-  border-radius: 18px;
-  background: color-mix(in srgb, var(--n-card-color) 88%, black);
+  padding: 20px 18px 22px;
+  border: 1px solid color-mix(in srgb, var(--n-border-color) 78%, transparent);
+  background: color-mix(in srgb, var(--n-card-color) 90%, black);
 }
 
 .todo-sidebar-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 
 .todo-sidebar-head h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: 16px;
   color: var(--upan-strong-text);
+}
+
+.todo-sidebar-head p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--upan-muted-text);
 }
 
 .todo-sidebar-head span {

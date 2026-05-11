@@ -1,0 +1,57 @@
+// 这个文件把宠物行为事件转换成当前动画与气泡状态。
+import { ref } from 'vue'
+
+import type { PetAnimationId } from '../core/animation'
+import type { PetRuntimeEvent } from '../core/event-types'
+import { getPetEventPriority } from '../core/priority'
+import { resolvePetAnimation } from '../core/state-map'
+
+export type PetRuntimeSnapshot = {
+  animation: PetAnimationId
+  bubbleText: string
+}
+
+const DEFAULT_ACTION_TTL_MS = 2600
+
+export function createPetController() {
+  const animation = ref<PetAnimationId>('idle')
+  const bubbleText = ref('')
+  let activePriority = 0
+  let resetTimer: number | undefined
+  let bubbleTimer: number | undefined
+
+  function dispatch(event: PetRuntimeEvent) {
+    const nextPriority = getPetEventPriority(event)
+
+    if (nextPriority < activePriority) {
+      return
+    }
+
+    activePriority = nextPriority
+    animation.value = resolvePetAnimation(event)
+
+    if (event.bubbleText) {
+      showBubble(event.bubbleText, event.ttlMs)
+    }
+
+    window.clearTimeout(resetTimer)
+    resetTimer = window.setTimeout(() => {
+      activePriority = 0
+      animation.value = 'idle'
+    }, event.ttlMs ?? DEFAULT_ACTION_TTL_MS)
+  }
+
+  function showBubble(text: string, ttlMs = 4200) {
+    bubbleText.value = text
+    window.clearTimeout(bubbleTimer)
+    bubbleTimer = window.setTimeout(() => {
+      bubbleText.value = ''
+    }, ttlMs)
+  }
+
+  return {
+    animation,
+    bubbleText,
+    dispatch,
+  }
+}

@@ -5,6 +5,19 @@ import { app, BrowserWindow, ipcMain, shell, Menu, Notification, dialog, session
 import type { OpenDialogOptions, SaveDialogOptions } from 'electron'
 import { createRendererStateStore } from './renderer-state'
 import { exportDataMigrationZip, importDataMigrationZip } from './data-migration'
+import {
+  closePetWindow,
+  getPetCursorSnapshot,
+  getPetWindowBounds,
+  hidePetWindow,
+  movePetWindow,
+  movePetWindowFast,
+  openPetWindow,
+  persistCurrentPetWindowBounds,
+  resizePetWindow,
+  sendPetWindowSnapshot,
+  setPetWindowMouseEventsIgnored,
+} from './pet/pet-window'
 
 app.setName('Upan')
 if (process.platform === 'win32') {
@@ -136,6 +149,7 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', async () => {
   writeStartupLog('app:before-quit')
+  closePetWindow()
   await stopEmbeddedServer()
 })
 
@@ -505,6 +519,143 @@ function registerDesktopIpc() {
     }
 
     new Notification({ title, body, silent }).show()
+    return { ok: true }
+  })
+
+  ipcMain.handle('upan:open-pet-window', async () => {
+    try {
+      await openPetWindow({
+        rendererUrl: await resolveRendererEntryUrl(),
+        preloadPath: path.join(__dirname, 'preload.js'),
+        iconPath: resolveAppIconPath(),
+        userDataDir: app.getPath('userData'),
+      })
+
+      return { ok: true }
+    } catch (error) {
+      return {
+        ok: false,
+        message: error instanceof Error ? error.message : '打开桌面宠物失败。',
+      }
+    }
+  })
+
+  ipcMain.handle('upan:hide-pet-window', async () => {
+    hidePetWindow()
+    return { ok: true }
+  })
+
+  ipcMain.handle('upan:close-pet-window', async () => {
+    closePetWindow()
+    return { ok: true }
+  })
+
+  ipcMain.handle('upan:get-pet-window-bounds', async () => ({
+    ok: true,
+    bounds: getPetWindowBounds(),
+  }))
+
+  ipcMain.handle('upan:move-pet-window', async (_event, payload: unknown) => {
+    const x = typeof payload === 'object' && payload !== null && typeof (payload as { x?: unknown }).x === 'number'
+      ? (payload as { x: number }).x
+      : NaN
+    const y = typeof payload === 'object' && payload !== null && typeof (payload as { y?: unknown }).y === 'number'
+      ? (payload as { y: number }).y
+      : NaN
+
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      return {
+        ok: false,
+        message: '宠物窗口坐标无效。',
+      }
+    }
+
+    return {
+      ok: true,
+      bounds: movePetWindow(x, y),
+    }
+  })
+
+  ipcMain.on('upan:move-pet-window-fast', (_event, payload: unknown) => {
+    const x = typeof payload === 'object' && payload !== null && typeof (payload as { x?: unknown }).x === 'number'
+      ? (payload as { x: number }).x
+      : NaN
+    const y = typeof payload === 'object' && payload !== null && typeof (payload as { y?: unknown }).y === 'number'
+      ? (payload as { y: number }).y
+      : NaN
+
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      return
+    }
+
+    movePetWindowFast(x, y)
+  })
+
+  ipcMain.on('upan:finish-pet-window-drag', () => {
+    persistCurrentPetWindowBounds()
+  })
+
+  ipcMain.handle('upan:resize-pet-window', async (_event, payload: unknown) => {
+    const width = typeof payload === 'object' && payload !== null && typeof (payload as { width?: unknown }).width === 'number'
+      ? (payload as { width: number }).width
+      : NaN
+    const height = typeof payload === 'object' && payload !== null && typeof (payload as { height?: unknown }).height === 'number'
+      ? (payload as { height: number }).height
+      : NaN
+
+    if (!Number.isFinite(width) || !Number.isFinite(height)) {
+      return {
+        ok: false,
+        message: '宠物窗口尺寸无效。',
+      }
+    }
+
+    return {
+      ok: true,
+      bounds: resizePetWindow(width, height),
+    }
+  })
+
+  ipcMain.handle('upan:set-pet-mouse-events-ignored', async (_event, payload: unknown) => {
+    const ignored = typeof payload === 'object'
+      && payload !== null
+      && (payload as { ignored?: unknown }).ignored === true
+
+    setPetWindowMouseEventsIgnored(ignored)
+
+    return { ok: true }
+  })
+
+  ipcMain.handle('upan:get-pet-cursor-snapshot', async () => ({
+    ok: true,
+    snapshot: getPetCursorSnapshot(),
+  }))
+
+  ipcMain.handle('upan:open-pet-assets-directory', async () => {
+    const targetPath = path.join(app.getPath('userData'), 'data', 'pets', 'assets')
+    fs.mkdirSync(targetPath, { recursive: true })
+    const result = await shell.openPath(targetPath)
+
+    return result
+      ? {
+          ok: false,
+          message: result,
+        }
+      : {
+          ok: true,
+        }
+  })
+
+  ipcMain.handle('upan:send-pet-snapshot', (_event, payload: unknown) => {
+    const animation = typeof payload === 'object' && payload !== null && typeof (payload as { animation?: unknown }).animation === 'string'
+      ? (payload as { animation: string }).animation
+      : 'idle'
+    const bubbleText = typeof payload === 'object' && payload !== null && typeof (payload as { bubbleText?: unknown }).bubbleText === 'string'
+      ? (payload as { bubbleText: string }).bubbleText
+      : ''
+
+    sendPetWindowSnapshot({ animation, bubbleText })
+
     return { ok: true }
   })
 }

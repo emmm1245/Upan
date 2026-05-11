@@ -191,8 +191,8 @@ importers:
         specifier: ^0.16.40
         version: 0.16.40
       markstream-vue:
-        specifier: 0.0.14-beta.6
-        version: 0.0.14-beta.6(katex@0.16.40)(mermaid@11.14.0)(vue@3.5.30(typescript@5.9.3))
+        specifier: file:D:/1second desktop/code/1github/AIAbout/markstream-vue/markstream-vue-0.0.14-beta.7.tgz
+        version: file:../1github/AIAbout/markstream-vue/markstream-vue-0.0.14-beta.7.tgz(katex@0.16.40)(mermaid@11.14.0)(vue@3.5.30(typescript@5.9.3))
       md-editor-v3:
         specifier: ^6.4.2
         version: 6.4.2(vue@3.5.30(typescript@5.9.3))
@@ -3002,8 +3002,12 @@ packages:
     engines: {node: '>= 20'}
     hasBin: true
 
-  markstream-vue@0.0.14-beta.6:
-    resolution: {integrity: sha512-y/UgsubHF1UnnAvMgf0fyZurYNIhLJdjgG+HbVN3XrLyZc4ZHmsBGC904AHViA3eRkd6UFNXOHe/2B6qXXe7qg==}
+  markstream-core@0.0.1:
+    resolution: {integrity: sha512-Ka4PUJPe3nyY+oUsdUs/qp7vQsd/53LuyLqeQci1h8ao7SRcTi6hgEfVRpPDDv5Y/cHz25TaYSLIE2dYvKtl4g==}
+
+  markstream-vue@file:../1github/AIAbout/markstream-vue/markstream-vue-0.0.14-beta.7.tgz:
+    resolution: {integrity: sha512-xdBigjVl+cEAkDXL/ByCNec4KBZMtVgln7dIG/pxuUa04ZJ9EzYZZFAQR9MP9LoWKlRcYmm4VFZajip/3lYBXQ==, tarball: file:../1github/AIAbout/markstream-vue/markstream-vue-0.0.14-beta.7.tgz}
+    version: 0.0.14-beta.7
     hasBin: true
     peerDependencies:
       '@antv/infographic': ^0.2.3
@@ -7259,10 +7263,13 @@ snapshots:
 
   marked@16.4.2: {}
 
-  markstream-vue@0.0.14-beta.6(katex@0.16.40)(mermaid@11.14.0)(vue@3.5.30(typescript@5.9.3)):
+  markstream-core@0.0.1: {}
+
+  markstream-vue@file:../1github/AIAbout/markstream-vue/markstream-vue-0.0.14-beta.7.tgz(katex@0.16.40)(mermaid@11.14.0)(vue@3.5.30(typescript@5.9.3)):
     dependencies:
       '@chenglou/pretext': 0.0.5
       '@floating-ui/dom': 1.7.6
+      markstream-core: 0.0.1
       stream-markdown-parser: 0.0.94
       vue: 3.5.30(typescript@5.9.3)
     optionalDependencies:

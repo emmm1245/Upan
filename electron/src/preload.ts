@@ -50,6 +50,68 @@ contextBridge.exposeInMainWorld('upanDesktop', {
       ok: boolean
       message?: string
     }>,
+  openPetWindow: () => ipcRenderer.invoke('upan:open-pet-window') as Promise<{
+    ok: boolean
+    message?: string
+  }>,
+  hidePetWindow: () => ipcRenderer.invoke('upan:hide-pet-window') as Promise<{
+    ok: boolean
+  }>,
+  closePetWindow: () => ipcRenderer.invoke('upan:close-pet-window') as Promise<{
+    ok: boolean
+  }>,
+  getPetWindowBounds: () => ipcRenderer.invoke('upan:get-pet-window-bounds') as Promise<{
+    ok: boolean
+    bounds: { x: number, y: number, width: number, height: number } | null
+  }>,
+  movePetWindow: (payload: { x: number, y: number }) =>
+    ipcRenderer.invoke('upan:move-pet-window', payload) as Promise<{
+      ok: boolean
+      message?: string
+      bounds?: { x: number, y: number, width: number, height: number } | null
+    }>,
+  movePetWindowFast: (payload: { x: number, y: number }) => {
+    ipcRenderer.send('upan:move-pet-window-fast', payload)
+  },
+  finishPetWindowDrag: () => {
+    ipcRenderer.send('upan:finish-pet-window-drag')
+  },
+  resizePetWindow: (payload: { width: number, height: number }) =>
+    ipcRenderer.invoke('upan:resize-pet-window', payload) as Promise<{
+      ok: boolean
+      message?: string
+      bounds?: { x: number, y: number, width: number, height: number } | null
+    }>,
+  setPetMouseEventsIgnored: (payload: { ignored: boolean }) =>
+    ipcRenderer.invoke('upan:set-pet-mouse-events-ignored', payload) as Promise<{
+      ok: boolean
+    }>,
+  getPetCursorSnapshot: () => ipcRenderer.invoke('upan:get-pet-cursor-snapshot') as Promise<{
+    ok: boolean
+    snapshot: {
+      cursor: { x: number, y: number }
+      bounds: { x: number, y: number, width: number, height: number }
+    } | null
+  }>,
+  openPetAssetsDirectory: () => ipcRenderer.invoke('upan:open-pet-assets-directory') as Promise<{
+    ok: boolean
+    message?: string
+  }>,
+  sendPetSnapshot: (payload: { animation: string, bubbleText: string }) =>
+    ipcRenderer.invoke('upan:send-pet-snapshot', payload) as Promise<{
+      ok: boolean
+    }>,
+  onPetSnapshot: (listener: (payload: { animation: string, bubbleText: string }) => void) => {
+    const wrappedListener = (_event: Electron.IpcRendererEvent, payload: { animation: string, bubbleText: string }) => {
+      listener(payload)
+    }
+
+    ipcRenderer.on('upan:pet-snapshot', wrappedListener)
+
+    return () => {
+      ipcRenderer.removeListener('upan:pet-snapshot', wrappedListener)
+    }
+  },
   setTitleBarTheme: (payload: { isDarkMode: boolean }) =>
     ipcRenderer.invoke('upan:set-title-bar-theme', payload) as Promise<{
       ok: boolean

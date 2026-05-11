@@ -15,7 +15,7 @@
     "ai": "^6.0.0",
     "axios": "^1.13.6",
     "katex": "^0.16.40",
-    "markstream-vue": "0.0.14-beta.6",
+    "markstream-vue": "file:D:/1second desktop/code/1github/AIAbout/markstream-vue/markstream-vue-0.0.14-beta.7.tgz",
     "md-editor-v3": "^6.4.2",
     "mermaid": "^11.14.0",
     "naive-ui": "^2.44.1",

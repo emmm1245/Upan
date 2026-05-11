@@ -31,6 +31,7 @@ function createDatabase() {
   fs.mkdirSync(runtimePaths.dataDir, { recursive: true })
   fs.mkdirSync(runtimePaths.bookshelfNotebooksDir, { recursive: true })
   fs.mkdirSync(runtimePaths.bookshelfMineruDir, { recursive: true })
+  fs.mkdirSync(runtimePaths.petAssetsDir, { recursive: true })
   fs.mkdirSync(runtimePaths.mathSolverUploadsDir, { recursive: true })
 
   const db = new Database(runtimePaths.databaseFile)
