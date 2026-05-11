@@ -57,7 +57,7 @@ type DragState = {
   animation: PetAnimationId
 }
 
-const petScale = 0.7
+const petScale = 0.6
 const bubbleReserveHeight = 112
 const shellPaddingX = 28
 const shellPaddingBottom = 18
