@@ -6,11 +6,13 @@
 <script setup lang="ts">
 import { onBeforeUnmount, watch } from 'vue'
 
+import { useHourlyReminderAdapter } from '../adapters/hourly-reminder-adapter'
 import { createPetController } from './pet-controller'
 import { onPetEvent } from './pet-event-bus'
 
 const controller = createPetController()
 const removeListener = onPetEvent(controller.dispatch)
+useHourlyReminderAdapter()
 
 watch(
   () => [controller.animation.value, controller.bubbleText.value] as const,

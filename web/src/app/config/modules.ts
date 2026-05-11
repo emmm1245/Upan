@@ -85,6 +85,7 @@ export const studyModules: StudyModule[] = [
     path: '/pet',
     tabs: [
       { key: 'overview', label: '总览', description: '导入、扫描和预览本地宠物资源。' },
+      { key: 'settings', label: '设置', description: '管理宠物功能开关。' },
     ],
   },
   {

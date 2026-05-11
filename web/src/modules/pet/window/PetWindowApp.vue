@@ -1,13 +1,20 @@
 <!-- 这个文件是 Electron 独立宠物窗口的透明渲染入口。 -->
 <template>
   <main class="pet-window-shell" :style="surfaceStyle">
-    <PetBubble class="pet-window-bubble" :text="bubbleText" />
+    <PetBubble
+      class="pet-window-bubble"
+      :class="`is-${bubblePlacement}`"
+      :style="bubbleStyle"
+      :text="bubbleText"
+      :placement="bubblePlacement"
+    />
 
     <button
       v-if="activePet"
       ref="hitTargetRef"
       type="button"
       class="pet-hit-target"
+      :style="hitTargetStyle"
       :aria-label="activePet.displayName"
       @click="handlePetClick"
       @contextmenu.prevent="openContextMenu"
@@ -59,8 +66,9 @@ type DragState = {
 
 const petScale = 0.6
 const bubbleReserveHeight = 112
+const bubbleAboveTop = 52
 const shellPaddingX = 28
-const shellPaddingBottom = 18
+const petGroundOffset = 24
 const dragStartDistancePx = 4
 const dragDirectionDistancePx = 3
 
@@ -68,6 +76,7 @@ const pets = ref<PetAssetRecord[]>([])
 const activePetId = ref('')
 const animation = ref<PetAnimationId>('idle')
 const bubbleText = ref('')
+const bubblePlacement = ref<'above' | 'below'>('above')
 const contextMenu = ref<{ x: number; y: number } | null>(null)
 const hitTargetRef = ref<HTMLElement | null>(null)
 const contextMenuRef = ref<HTMLElement | null>(null)
@@ -81,12 +90,20 @@ let mouseEventsIgnored: boolean | null = null
 const activePet = computed(() => pets.value.find((item) => item.id === activePetId.value) ?? pets.value[0] ?? null)
 const spriteSize = computed(() => getPetSpriteSize(petScale))
 const surfaceSize = computed(() => ({
-  width: Math.max(260, spriteSize.value.width + shellPaddingX * 2, bubbleText.value ? 360 : 0),
-  height: spriteSize.value.height + shellPaddingBottom + (bubbleText.value ? bubbleReserveHeight : 28),
+  width: Math.max(360, spriteSize.value.width + shellPaddingX * 2),
+  height: spriteSize.value.height + bubbleReserveHeight * 2 + petGroundOffset,
 }))
 const surfaceStyle = computed(() => ({
   width: `${surfaceSize.value.width}px`,
   height: `${surfaceSize.value.height}px`,
+}))
+const hitTargetStyle = computed(() => ({
+  top: `${bubbleReserveHeight}px`,
+}))
+const bubbleStyle = computed(() => ({
+  top: bubblePlacement.value === 'above'
+    ? `${bubbleAboveTop}px`
+    : `${bubbleReserveHeight + spriteSize.value.height + 10}px`,
 }))
 
 onMounted(() => {
@@ -94,6 +111,7 @@ onMounted(() => {
   removeSnapshotListener = window.upanDesktop?.onPetSnapshot?.((snapshot) => {
     animation.value = snapshot.animation
     bubbleText.value = snapshot.bubbleText
+    void updateBubblePlacement()
   })
   cursorPollTimer = window.setInterval(() => {
     void syncMousePassThrough()
@@ -119,10 +137,23 @@ async function loadPets() {
   activePetId.value = result.activePetId
   await nextTick()
   await requestWindowSize()
+  await updateBubblePlacement()
 }
 
 async function requestWindowSize() {
   await window.upanDesktop?.resizePetWindow?.(surfaceSize.value)
+  await updateBubblePlacement()
+}
+
+async function updateBubblePlacement() {
+  const result = await window.upanDesktop?.getPetWindowBounds?.()
+  const bounds = result?.bounds
+
+  if (!bounds) {
+    return
+  }
+
+  bubblePlacement.value = bounds.y < bubbleReserveHeight ? 'below' : 'above'
 }
 
 function handlePetClick() {
@@ -219,6 +250,7 @@ function finishDrag() {
   if (hadDragState) {
     animation.value = state?.moved ? 'idle' : state?.animation ?? animation.value
     window.upanDesktop?.finishPetWindowDrag?.()
+    void updateBubblePlacement()
   }
   void syncMousePassThrough()
 }
@@ -322,9 +354,6 @@ async function setMouseEventsIgnored(ignored: boolean) {
 <style scoped>
 .pet-window-shell {
   position: relative;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
   overflow: hidden;
   background: transparent;
   pointer-events: none;
@@ -333,15 +362,16 @@ async function setMouseEventsIgnored(ignored: boolean) {
 
 .pet-window-bubble {
   position: absolute;
-  top: 12px;
   left: 50%;
   z-index: 2;
   transform: translateX(-50%);
 }
 
 .pet-hit-target {
+  position: absolute;
+  left: 50%;
   display: block;
-  margin-bottom: 18px;
+  transform: translateX(-50%);
   border: 0;
   background: transparent;
   padding: 0;

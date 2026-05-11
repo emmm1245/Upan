@@ -1,0 +1,80 @@
+<!-- 这个文件用于渲染宠物模块的功能开关设置页。 -->
+<template>
+  <section class="pet-settings-page">
+    <div>
+      <h2 class="section-title">宠物设置</h2>
+      <p class="section-copy">管理桌面宠物的功能开关。</p>
+    </div>
+
+    <n-card size="small" class="setting-panel" :bordered="false">
+      <div class="setting-row">
+        <div>
+          <h3>准点气泡提醒</h3>
+          <p>每小时整点让宠物提示“xx点到了~”，5 秒后自动关闭。</p>
+        </div>
+
+        <n-switch v-model:value="petSettingsStore.hourlyReminderEnabled" />
+      </div>
+    </n-card>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { NCard, NSwitch } from 'naive-ui'
+
+import { usePetSettingsStore } from '../../modules/pet/settings/pet-settings-store'
+
+const petSettingsStore = usePetSettingsStore()
+</script>
+
+<style scoped>
+.pet-settings-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.section-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.section-copy {
+  margin: 8px 0 0;
+  color: var(--upan-muted-text);
+  line-height: 1.6;
+}
+
+.setting-panel {
+  border-radius: 18px;
+  background: var(--upan-panel-bg);
+  box-shadow: var(--upan-panel-shadow);
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.setting-row h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.setting-row p {
+  margin: 6px 0 0;
+  color: var(--upan-muted-text);
+  line-height: 1.5;
+}
+
+@media (max-width: 720px) {
+  .setting-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+</style>
