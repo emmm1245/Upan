@@ -17,6 +17,7 @@ export type ReadAgentToolContext = {
   tavilyApiKey: string
   pagesJson: MineruPagesJson
   currentPage: number
+  coverOffset: number
 }
 
 export const readAgentToolMetas: ReadAgentToolMeta[] = [
@@ -39,9 +40,11 @@ export function getReadAgentTools(context: ReadAgentToolContext): ToolSet {
     book_search_tool: createBookSearchTool({
       pagesJson: context.pagesJson,
       currentPage: context.currentPage,
+      coverOffset: context.coverOffset,
     }),
     read_book_pages_tool: createReadBookPagesTool({
       pagesJson: context.pagesJson,
+      coverOffset: context.coverOffset,
     }),
     web_search_tool: createWebSearchTool({
       tavilyApiKey: context.tavilyApiKey,

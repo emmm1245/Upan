@@ -47,7 +47,7 @@
           @keydown.enter.prevent="handleImport"
         />
         <n-checkbox v-model:checked="importForm.enableMineru">
-          用 MinerU 解析，启用 PDF AI 助手
+          解析pdf并启用AI阅读助手
         </n-checkbox>
         <n-button type="primary" :loading="importing" @click="handleImport">
           确认导入

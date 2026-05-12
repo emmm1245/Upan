@@ -14,6 +14,7 @@ import { createReadAgent } from './agent'
 import { buildReadAgentSystemPrompt } from './prompt'
 import { getReadAgentTools, readAgentToolMetas } from './tools'
 import { omitMineruImagePlaceholders } from './image-placeholders'
+import { COVER_OFFSET_PAGE_CONTENT, normalizeCoverOffset, toReaderPage, toReaderPageCount } from './page-mapping'
 import type { MineruPagesJson } from './types'
 
 const READ_AGENT_FEATURE_KEY = 'bookshelf.pdf-reader-assistant'
@@ -38,7 +39,8 @@ export async function prepareBookshelfReaderAssistantChat(input: {
   }
 
   const pagesJson = readMineruPagesJson(input.bookId)
-  const pagesContext = buildPagesContext(pagesJson, input.currentPage, input.contextMode)
+  const coverOffset = normalizeCoverOffset(book.coverOffset)
+  const pagesContext = buildPagesContext(pagesJson, input.currentPage, input.contextMode, coverOffset)
 
   if (!pagesContext) {
     throw new Error('当前页附近没有可用解析内容，请先确认解析已完成。')
@@ -51,6 +53,7 @@ export async function prepareBookshelfReaderAssistantChat(input: {
     tavilyApiKey: tavilyBinding?.apiKey ?? '',
     pagesJson,
     currentPage: input.currentPage,
+    coverOffset,
   })
   const agent = createReadAgent({
     template,
@@ -58,8 +61,8 @@ export async function prepareBookshelfReaderAssistantChat(input: {
     tools,
     instructions: buildReadAgentSystemPrompt({
       bookName: book.name,
-      currentPage: input.currentPage,
-      pageCount: pagesJson.pageCount,
+      currentPage: toReaderPage(input.currentPage, coverOffset),
+      pageCount: toReaderPageCount(pagesJson.pageCount, coverOffset),
       pagesContext,
       tools: readAgentToolMetas,
     }),
@@ -109,11 +112,20 @@ function readMineruPagesJson(bookId: string): MineruPagesJson {
   return JSON.parse(fs.readFileSync(pagesJsonPath, 'utf-8')) as MineruPagesJson
 }
 
-function buildPagesContext(pagesJson: MineruPagesJson, currentPage: number, contextMode: 'nearby' | 'deep') {
+function buildPagesContext(
+  pagesJson: MineruPagesJson,
+  currentPage: number,
+  contextMode: 'nearby' | 'deep',
+  coverOffset: number,
+) {
+  if (currentPage <= coverOffset) {
+    return `【第 0 页（当前页）】\n${COVER_OFFSET_PAGE_CONTENT}`
+  }
+
   const pageMap = new Map(pagesJson.pages.map((page) => [page.page, page.content]))
   const radius = contextMode === 'deep' ? 10 : 1
   const pageNumbers = Array.from({ length: radius * 2 + 1 }, (_, index) => currentPage - radius + index)
-    .filter((page) => page >= 1 && page <= pagesJson.pageCount)
+    .filter((page) => page > coverOffset && page <= pagesJson.pageCount)
 
   return pageNumbers
     .map((pageNumber) => {
@@ -123,7 +135,8 @@ function buildPagesContext(pagesJson: MineruPagesJson, currentPage: number, cont
         return ''
       }
 
-      const pageTitle = pageNumber === currentPage ? `【第 ${pageNumber} 页（当前页）】` : `【第 ${pageNumber} 页】`
+      const readerPage = toReaderPage(pageNumber, coverOffset)
+      const pageTitle = pageNumber === currentPage ? `【第 ${readerPage} 页（当前页）】` : `【第 ${readerPage} 页】`
       return `${pageTitle}\n${omitMineruImagePlaceholders(content)}`
     })
     .filter(Boolean)

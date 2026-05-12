@@ -11,7 +11,7 @@
     <section class="reader-assistant-panel" :style="panelStyle">
       <div class="assistant-window-bar" @mousedown="handleDragStart">
         <div class="assistant-title">
-          <strong>AI 助手</strong>
+          <strong>阅读助手</strong>
           <n-text depth="3">第 {{ currentPage }} 页</n-text>
         </div>
 

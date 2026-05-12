@@ -3,6 +3,7 @@ import { tool } from 'ai'
 import { z } from 'zod'
 
 import { omitMineruImagePlaceholders } from './image-placeholders'
+import { normalizeCoverOffset, toReaderPage, toReaderPageCount } from './page-mapping'
 import type { MineruPage, MineruPagesJson } from './types'
 
 const inputSchema = z.object({
@@ -26,10 +27,11 @@ type SearchCandidate = {
 export function createBookSearchTool(input: {
   pagesJson: MineruPagesJson
   currentPage: number
+  coverOffset: number
 }) {
   return tool({
     description: [
-      '搜索当前阅读书籍的解析全文，返回带页码的候选文本片段。',
+      '搜索当前阅读书籍的解析全文，返回带当前提示词显示页码的候选文本片段。',
       '当当前页上下文不足，需要在全书中定位概念、人物、术语、段落或证据位置时使用。',
       '如果结果过多，应根据返回片段继续缩小关键词；如果需要完整上下文，再使用 read_book_pages_tool 读取对应页。',
       '推荐和 read_book_pages_tool 结合使用，以获取更详细的内容。',
@@ -39,6 +41,7 @@ export function createBookSearchTool(input: {
       pages: input.pagesJson.pages,
       pageCount: input.pagesJson.pageCount,
       currentPage: input.currentPage,
+      coverOffset: input.coverOffset,
       query,
       maxResults: maxResults ?? 8,
     }),
@@ -55,13 +58,15 @@ function searchBookPages(input: {
   pages: MineruPage[]
   pageCount: number
   currentPage: number
+  coverOffset: number
   query: string
   maxResults: number
 }) {
   const query = input.query.trim()
+  const coverOffset = normalizeCoverOffset(input.coverOffset)
   const normalizedQuery = normalizeText(query)
   const terms = extractSearchTerms(query)
-  const blocks = input.pages.flatMap(splitPageBlocks)
+  const blocks = input.pages.filter((page) => page.page > coverOffset).flatMap(splitPageBlocks)
   const candidates = blocks
     .map((block) => scoreBlock({
       block,
@@ -92,12 +97,15 @@ function searchBookPages(input: {
 
   return {
     query,
-    pageCount: input.pageCount,
+    pageCount: toReaderPageCount(input.pageCount, coverOffset),
     totalMatches: candidates.length,
     returned: results.length,
     truncated: candidates.length > results.length,
     searchMode: resolveSearchMode(results),
-    results,
+    results: results.map((result) => ({
+      ...result,
+      page: toReaderPage(result.page, coverOffset),
+    })),
   }
 }
 

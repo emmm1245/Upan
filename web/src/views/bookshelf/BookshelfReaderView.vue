@@ -59,7 +59,7 @@
           </div>
 
           <n-button secondary @click="showOutline = true">目录</n-button>
-          <n-button secondary @click="showAssistant = true">AI 助手</n-button>
+          <n-button secondary @click="showAssistant = true">阅读助手</n-button>
           <n-button secondary @click="showSettings = true">设置</n-button>
           <n-button v-if="isCopyReader" secondary @click="returnToMainReader">
             返回原书
