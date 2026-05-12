@@ -1,0 +1,21 @@
+{
+  "name": "Upan",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "pnpm --filter electron-shell start",
+    "dev:desktop": "pnpm desktop:build && pnpm --filter electron-shell start",
+    "desktop:build": "pnpm --filter server build:bundle && pnpm --filter web build && pnpm --filter electron-shell build",
+    "desktop:dist": "pnpm desktop:build && pnpm --filter electron-shell dist",
+    "desktop:rebuild-native": "pnpm --filter electron-shell rebuild:native",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "GPL-3.0-or-later",
+  "packageManager": "pnpm@10.33.0",
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
