@@ -191,7 +191,7 @@
         :key="book.id"
         v-model:show="showAssistant"
         :book-id="book.id"
-        :current-page="currentPage"
+        :current-page="assistantCurrentPage"
       />
     </template>
 
@@ -267,6 +267,13 @@ const isDragging = ref(false)
 const isCopyReader = computed(() => route.query.copy === '1')
 const readingSlot = computed<BookshelfReadingSlot>(() => (isCopyReader.value ? 'copy' : 'main'))
 const visibleReadingSlot = ref<BookshelfReadingSlot>(readingSlot.value)
+const assistantCurrentPage = computed(() => {
+  if (!book.value) {
+    return 1
+  }
+  const correctedPage = currentPage.value - book.value.coverOffset
+  return Math.max(correctedPage, 0)
+})
 
 type ReaderViewerContext = {
   slot: BookshelfReadingSlot
