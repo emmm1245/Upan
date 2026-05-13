@@ -220,18 +220,6 @@
             </div>
           </div>
 
-          <div v-if="mode === 'mistake'" class="preview-block">
-            <div class="preview-title-row">
-              <span class="preview-label">易错</span>
-            </div>
-            <div class="preview-body">
-              <app-markdown-renderer
-                :content="chunk.pitfallMd"
-                empty-text="当前块没有填写易错。"
-              />
-            </div>
-          </div>
-
           <div class="preview-block">
             <div class="preview-title-row">
               <span class="preview-label">标签</span>
@@ -270,23 +258,17 @@
 若函数满足连续与可导条件，则存在某个 ξ ...</pre>
         </n-tab-pane>
         <n-tab-pane name="mistake" tab="错题导入">
-          <p class="guide-text">每个 chunk 都必须包含 `题目：`；`答案：`、`易错：` 可留空。中英文冒号都支持。</p>
+          <p class="guide-text">每个 chunk 都必须包含 `题目：` 和 `答案：`。中英文冒号都支持。</p>
           <pre class="guide-code">题目：
 设函数 f(x)=x^2e^{-x}，求其极值点。
 
 答案：
 先求导，再根据导数符号变化判断极值类型。
-
-易错：
-容易漏掉乘积求导后的整理。
 ---
 题目：
 ...
 
 答案：
-...
-
-易错：
 ...</pre>
         </n-tab-pane>
       </n-tabs>
@@ -339,7 +321,6 @@ type ParsedChunkContent = {
   rawText: string
   contentMd: string
   answerMd: string
-  pitfallMd: string
   recordedAt: string
 }
 
@@ -435,7 +416,7 @@ watch(
 const inputPlaceholder = computed(() => (
   mode.value === 'point'
     ? '每条知识点之间用 --- 分隔，例如：\n# 导数定义\n\n函数在一点的导数表示瞬时变化率。\n---\n# 微分中值定理\n\n若函数满足连续与可导条件，则存在某个 ξ ...'
-    : '每道错题之间用 --- 分隔，例如：\n题目：\n设函数 f(x)=x^2e^{-x}，求其极值点。\n\n答案：\n先求导，再根据导数符号变化判断极值类型。\n\n易错：\n容易漏掉乘积求导后的整理。\n\n也可以先把答案留空，后面再补。'
+    : '每道错题之间用 --- 分隔，例如：\n题目：\n设函数 f(x)=x^2e^{-x}，求其极值点。\n\n答案：\n先求导，再根据导数符号变化判断极值类型。'
 ))
 
 const summary = computed(() => ({
@@ -515,7 +496,6 @@ function parsePointChunks(text: string) {
     rawText,
     contentMd: rawText.trim(),
     answerMd: '',
-    pitfallMd: '',
     recordedAt: getBatchRecordedAtIso(),
   }))
 }
@@ -531,7 +511,6 @@ function parseMistakeChunks(text: string) {
         rawText,
         contentMd: content.contentMd,
         answerMd: content.answerMd,
-        pitfallMd: content.pitfallMd,
         recordedAt: getBatchRecordedAtIso(),
       })
     } catch (error) {
@@ -540,7 +519,6 @@ function parseMistakeChunks(text: string) {
         rawText,
         contentMd: rawText,
         answerMd: '',
-        pitfallMd: '',
         recordedAt: getBatchRecordedAtIso(),
       })
 
@@ -576,24 +554,19 @@ function parseMistakeChunk(rawText: string) {
     throw new Error('错题格式不正确：每一块都必须包含“答案：”。')
   }
 
-  const pitfallMatch = normalized.match(/\n易错[:：]/)
   const questionPrefixLength = getLabelPrefixLength(normalized, '题目')
   const answerPrefixLength = answerMatch[0].length
   const answerStart = answerMatch.index + answerPrefixLength
-  const answerEnd = pitfallMatch?.index ?? normalized.length
-  const pitfallPrefixLength = pitfallMatch?.[0].length ?? 0
-  const pitfallStart = pitfallMatch && typeof pitfallMatch.index === 'number'
-    ? pitfallMatch.index + pitfallPrefixLength
-    : normalized.length
+  const legacyPitfallMatch = normalized.match(/\n易错[:：]/)
+  const answerEnd = legacyPitfallMatch?.index ?? normalized.length
   const contentMd = normalized.slice(questionPrefixLength, answerMatch.index).trim()
   const answerMd = normalized.slice(answerStart, answerEnd).trim()
-  const pitfallMd = normalized.slice(pitfallStart).trim()
 
   if (!contentMd) {
     throw new Error('错题格式不正确：题目内容不能为空。')
   }
 
-  return { contentMd, answerMd, pitfallMd }
+  return { contentMd, answerMd }
 }
 
 function createChunkRecord(input: {
@@ -601,7 +574,6 @@ function createChunkRecord(input: {
   rawText: string
   contentMd: string
   answerMd: string
-  pitfallMd: string
   recordedAt: string
 }): { content: ParsedChunkContent; state: ParsedChunkState } {
   return {
@@ -611,7 +583,6 @@ function createChunkRecord(input: {
       rawText: input.rawText,
       contentMd: input.contentMd,
       answerMd: input.answerMd,
-      pitfallMd: input.pitfallMd,
       recordedAt: input.recordedAt,
     },
     state: {
@@ -813,7 +784,6 @@ async function importSingleChunk(index: number) {
       : await createMathMistake({
           contentMd: chunk.contentMd,
           answerMd: chunk.answerMd,
-          pitfallMd: chunk.pitfallMd,
           recordedAt: chunk.recordedAt,
           tagIds: state.resultTagIds,
           useAiTags: false,
@@ -1119,7 +1089,6 @@ function isParsedChunkContent(value: unknown): value is ParsedChunkContent {
     typeof item.rawText === 'string' &&
     typeof item.contentMd === 'string' &&
     typeof item.answerMd === 'string' &&
-    typeof item.pitfallMd === 'string' &&
     typeof item.recordedAt === 'string'
   )
 }

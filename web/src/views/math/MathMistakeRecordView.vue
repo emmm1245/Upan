@@ -32,16 +32,6 @@
             />
           </n-form-item>
 
-          <n-form-item label="易错">
-            <n-input
-              id="mistake-pitfall"
-              v-model:value="draftPitfall"
-              type="textarea"
-              :autosize="{ minRows: 4, maxRows: 8 }"
-              placeholder="可选填写这道题最容易踩的点。"
-            />
-          </n-form-item>
-
           <n-form-item label="记录时间">
             <n-date-picker
               v-model:value="draftRecordedAt"
@@ -106,16 +96,6 @@
         </section>
 
         <section class="preview-block">
-          <header class="preview-title">易错</header>
-          <div class="preview-body">
-            <app-markdown-renderer
-              :content="draftPitfall"
-              empty-text="如果你填写了易错点，会在这里渲染。"
-            />
-          </div>
-        </section>
-
-        <section class="preview-block">
           <header class="preview-title">已选标签</header>
           <div class="selected-tags">
             <n-tag v-for="tag in selectedTagRecords" :key="tag.id" size="small" round>{{ tag.name }}</n-tag>
@@ -151,7 +131,6 @@ const submitting = ref(false)
 
 const draftContent = ref('')
 const draftAnswer = ref('')
-const draftPitfall = ref('')
 const draftRecordedAt = ref<number | null>(Date.now())
 const selectedTags = ref<string[]>([])
 const useAiTags = ref(readBooleanPreference(AI_TAGS_STORAGE_KEY, false))
@@ -200,7 +179,6 @@ async function handleSubmit() {
     await createMathMistake({
       contentMd: draftContent.value,
       answerMd: draftAnswer.value,
-      pitfallMd: draftPitfall.value,
       recordedAt: toIsoDateTime(draftRecordedAt.value),
       tagIds: selectedTags.value,
       useAiTags: useAiTags.value,
@@ -217,7 +195,6 @@ async function handleSubmit() {
 function handleReset() {
   draftContent.value = ''
   draftAnswer.value = ''
-  draftPitfall.value = ''
   draftRecordedAt.value = Date.now()
   selectedTags.value = []
   useAiTags.value = readBooleanPreference(AI_TAGS_STORAGE_KEY, false)

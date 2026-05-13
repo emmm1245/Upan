@@ -10,7 +10,6 @@ export type MathTagQuery = {
 export type MathMistakeInput = {
   contentMd: string
   answerMd: string
-  pitfallMd: string
   recordedAt: string
   tagIds: string[]
   useAiTags: boolean
@@ -36,7 +35,6 @@ export type MathItemQuery = {
 export type MathMistakeUpdateInput = {
   contentMd: string
   answerMd: string
-  pitfallMd: string
   recordedAt: string
 }
 
@@ -98,7 +96,6 @@ export function normalizeMathMistakeInput(input: unknown): MathMistakeInput {
   return {
     contentMd: readRequiredString(input.contentMd, '题目正文不能为空。'),
     answerMd: readOptionalString(input.answerMd),
-    pitfallMd: readOptionalString(input.pitfallMd),
     recordedAt: readRequiredDateTimeString(input.recordedAt, '记录时间不能为空。'),
     tagIds: normalizeTagIdList(input.tagIds),
     useAiTags: Boolean(input.useAiTags),
@@ -140,7 +137,6 @@ export function normalizeMathMistakeUpdateInput(input: unknown): MathMistakeUpda
   return {
     contentMd: readRequiredString(input.contentMd, '题目正文不能为空。'),
     answerMd: readOptionalString(input.answerMd),
-    pitfallMd: readOptionalString(input.pitfallMd),
     recordedAt: readRequiredDateTimeString(input.recordedAt, '记录时间不能为空。'),
   }
 }

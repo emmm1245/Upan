@@ -17,7 +17,6 @@ export type MathItemRecord = {
   type: 'mistake' | 'point' | 'generated_favorite'
   contentMd: string
   answerMd: string
-  pitfallMd: string
   source: 'manual' | 'ai'
   recordedAt: string
   tags: MathTagRecord[]
@@ -51,7 +50,6 @@ export type MathAiPracticeReferenceRecord = {
   type: 'point' | 'mistake'
   contentMd: string
   answerMd: string
-  pitfallMd: string
   tagNames: string[]
 }
 
@@ -168,7 +166,6 @@ export async function deleteMathTag(id: string) {
 export async function createMathMistake(input: {
   contentMd: string
   answerMd: string
-  pitfallMd: string
   recordedAt: string
   tagIds: string[]
   useAiTags: boolean
@@ -270,7 +267,6 @@ export async function deleteMathGeneratedFavorite(id: string) {
 export async function updateMathMistake(id: string, input: {
   contentMd: string
   answerMd: string
-  pitfallMd: string
   recordedAt: string
 }) {
   const response = await apiClient.patch<{ item: MathItemRecord }>(`/math/mistakes/${id}`, input)

@@ -25,7 +25,6 @@ export const mathItemSchema = {
     type: { type: 'string' },
     contentMd: { type: 'string' },
     answerMd: { type: 'string' },
-    pitfallMd: { type: 'string' },
     source: { type: 'string' },
     recordedAt: { type: 'string' },
     tags: {
@@ -35,7 +34,7 @@ export const mathItemSchema = {
     createdAt: { type: 'string' },
     updatedAt: { type: 'string' },
   },
-  required: ['id', 'type', 'contentMd', 'answerMd', 'pitfallMd', 'source', 'recordedAt', 'tags', 'createdAt', 'updatedAt'],
+  required: ['id', 'type', 'contentMd', 'answerMd', 'source', 'recordedAt', 'tags', 'createdAt', 'updatedAt'],
 } as const
 
 export const mathReviewStatsSchema = {

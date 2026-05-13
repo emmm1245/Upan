@@ -25,7 +25,6 @@ export type MathItemRecord = {
   type: 'mistake' | 'point' | 'generated_favorite'
   contentMd: string
   answerMd: string
-  pitfallMd: string
   source: 'manual' | 'ai'
   recordedAt: string
   tags: MathTagRecord[]
@@ -66,7 +65,6 @@ type MathItemRow = {
   type: 'mistake' | 'point' | 'generated_favorite'
   content_md: string
   answer_md: string
-  pitfall_md: string
   source: 'manual' | 'ai'
   recorded_at: string
   created_at: string
@@ -225,7 +223,6 @@ export function createMathMistake(id: string, input: MathMistakeInput, createdAt
       type: 'mistake',
       contentMd: input.contentMd,
       answerMd: input.answerMd,
-      pitfallMd: input.pitfallMd,
       source: 'manual',
       recordedAt: input.recordedAt,
       tagIds: input.tagIds,
@@ -246,7 +243,6 @@ export function createMathPoint(id: string, input: MathPointInput, createdAt: st
       type: 'point',
       contentMd: input.contentMd,
       answerMd: '',
-      pitfallMd: '',
       source: 'manual',
       recordedAt: input.recordedAt,
       tagIds: input.tagIds,
@@ -263,7 +259,6 @@ export function createMathAiFavorite(id: string, input: MathAiFavoriteInput, cre
       type: 'generated_favorite',
       contentMd: input.contentMd,
       answerMd: input.answerMd,
-      pitfallMd: '',
       source: 'ai',
       recordedAt: createdAt,
       tagIds: input.tagIds,
@@ -278,7 +273,7 @@ export function getMathItemById(id: string) {
   const row = db
     .prepare(
       `
-        SELECT id, type, content_md, answer_md, pitfall_md, source, recorded_at, created_at, updated_at
+        SELECT id, type, content_md, answer_md, source, recorded_at, created_at, updated_at
         FROM math_items
         WHERE id = ?
       `,
@@ -397,7 +392,6 @@ export function updateMathMistake(id: string, input: MathMistakeUpdateInput, upd
   return updateMathItem(id, {
     contentMd: input.contentMd,
     answerMd: input.answerMd,
-    pitfallMd: input.pitfallMd,
     recordedAt: input.recordedAt,
     updatedAt,
   })
@@ -439,7 +433,7 @@ export function findMathItemByContent(contentMd: string) {
   const row = db
     .prepare(
       `
-        SELECT id, type, content_md, answer_md, pitfall_md, source, recorded_at, created_at, updated_at
+        SELECT id, type, content_md, answer_md, source, recorded_at, created_at, updated_at
         FROM math_items
         WHERE content_md = ?
         LIMIT 1
@@ -455,7 +449,6 @@ function createMathItem(input: {
   type: 'mistake' | 'point' | 'generated_favorite'
   contentMd: string
   answerMd: string
-  pitfallMd: string
   source: 'manual' | 'ai'
   recordedAt: string
   tagIds: string[]
@@ -465,8 +458,8 @@ function createMathItem(input: {
   const db = getDatabase()
   const insertItem = db.prepare(
     `
-      INSERT INTO math_items (id, type, content_md, answer_md, pitfall_md, source, recorded_at, created_at, updated_at)
-      VALUES (@id, @type, @content_md, @answer_md, @pitfall_md, @source, @recorded_at, @created_at, @updated_at)
+      INSERT INTO math_items (id, type, content_md, answer_md, source, recorded_at, created_at, updated_at)
+      VALUES (@id, @type, @content_md, @answer_md, @source, @recorded_at, @created_at, @updated_at)
     `,
   )
   const insertTag = db.prepare(
@@ -482,7 +475,6 @@ function createMathItem(input: {
       type: input.type,
       content_md: input.contentMd,
       answer_md: input.answerMd,
-      pitfall_md: input.pitfallMd,
       source: input.source,
       recorded_at: input.recordedAt,
       created_at: input.createdAt,
@@ -580,7 +572,6 @@ function pickByWeight<T extends { weight: number }>(items: T[]) {
 function updateMathItem(id: string, input: {
   contentMd?: string
   answerMd?: string
-  pitfallMd?: string
   recordedAt?: string
   updatedAt: string
 }) {
@@ -593,10 +584,6 @@ function updateMathItem(id: string, input: {
 
   if (input.answerMd != null) {
     updates.push('answer_md = @answer_md')
-  }
-
-  if (input.pitfallMd != null) {
-    updates.push('pitfall_md = @pitfall_md')
   }
 
   if (input.recordedAt != null) {
@@ -613,7 +600,6 @@ function updateMathItem(id: string, input: {
     id,
     content_md: input.contentMd,
     answer_md: input.answerMd,
-    pitfall_md: input.pitfallMd,
     recorded_at: input.recordedAt,
     updated_at: input.updatedAt,
   })
@@ -682,7 +668,7 @@ function listMathItemsByTypes(types: Array<'mistake' | 'point' | 'generated_favo
   const rows = db
     .prepare(
       `
-        SELECT mi.id, mi.type, mi.content_md, mi.answer_md, mi.pitfall_md, mi.source, mi.recorded_at, mi.created_at, mi.updated_at
+        SELECT mi.id, mi.type, mi.content_md, mi.answer_md, mi.source, mi.recorded_at, mi.created_at, mi.updated_at
         FROM math_items mi
         WHERE ${whereParts.join(' AND ')}
         ORDER BY mi.recorded_at DESC, mi.created_at DESC, mi.id DESC
@@ -714,7 +700,6 @@ function mapMathItemRow(row: MathItemRow): MathItemRecord {
     type: row.type,
     contentMd: row.content_md,
     answerMd: row.answer_md,
-    pitfallMd: row.pitfall_md,
     source: row.source,
     recordedAt: row.recorded_at,
     tags: listTagsByItemId(row.id),

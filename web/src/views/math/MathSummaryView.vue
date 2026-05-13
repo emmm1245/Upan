@@ -119,12 +119,6 @@
               </div>
             </div>
 
-            <div v-if="showPitfallBlock(item)" class="item-answer">
-              <span class="answer-label">易错</span>
-              <div class="item-content item-content--secondary">
-                <app-markdown-renderer :content="item.pitfallMd" empty-text="暂无易错。" />
-              </div>
-            </div>
           </div>
 
           <div class="item-actions">
@@ -190,15 +184,6 @@
               />
             </n-form-item>
 
-            <n-form-item v-if="showPitfallField" label="易错">
-              <n-input
-                v-model:value="draftPitfall"
-                type="textarea"
-                :autosize="{ minRows: 4, maxRows: 8 }"
-                placeholder="可选填写这道题最容易踩的点。"
-              />
-            </n-form-item>
-
             <n-form-item label="标签">
               <div class="readonly-tags">
                 <n-tag size="small" :type="getTypeTagType(editingItem)" round>{{ getTypeLabel(editingItem) }}</n-tag>
@@ -221,13 +206,6 @@
             <header class="preview-title">答案预览</header>
             <div class="preview-body">
               <app-markdown-renderer :content="draftAnswer" empty-text="这里会显示答案预览。" />
-            </div>
-          </div>
-
-          <div v-if="showPitfallField" class="preview-block">
-            <header class="preview-title">易错预览</header>
-            <div class="preview-body">
-              <app-markdown-renderer :content="draftPitfall" empty-text="这里会显示易错预览。" />
             </div>
           </div>
 
@@ -326,7 +304,6 @@ const savingEdit = ref(false)
 const editingItem = ref<MathItemRecord | null>(null)
 const draftContent = ref('')
 const draftAnswer = ref('')
-const draftPitfall = ref('')
 const draftRecordedAt = ref<number | null>(Date.now())
 
 const activeModeLabel = computed(() => (
@@ -345,7 +322,6 @@ const showAnswerField = computed(() => (
   editingItem.value?.type === 'mistake' || editingItem.value?.type === 'generated_favorite'
 ))
 
-const showPitfallField = computed(() => editingItem.value?.type === 'mistake')
 const showRecordedAtField = computed(() => (
   editingItem.value?.type === 'mistake' || editingItem.value?.type === 'point'
 ))
@@ -475,7 +451,6 @@ function handleEdit(item: MathItemRecord) {
   editingItem.value = item
   draftContent.value = item.contentMd
   draftAnswer.value = item.answerMd
-  draftPitfall.value = item.pitfallMd
   draftRecordedAt.value = item.recordedAt ? new Date(item.recordedAt).getTime() : Date.now()
   showEditModal.value = true
 }
@@ -485,7 +460,6 @@ function handleCancelEdit() {
   editingItem.value = null
   draftContent.value = ''
   draftAnswer.value = ''
-  draftPitfall.value = ''
   draftRecordedAt.value = Date.now()
 }
 
@@ -501,7 +475,6 @@ async function handleSaveEdit() {
       await updateMathMistake(editingItem.value.id, {
         contentMd: draftContent.value,
         answerMd: draftAnswer.value,
-        pitfallMd: draftPitfall.value,
         recordedAt: toIsoDateTime(draftRecordedAt.value),
       })
       message.success('错题已更新。')
@@ -557,10 +530,6 @@ async function handleDelete(item: MathItemRecord) {
 
 function showAnswerBlock(item: MathItemRecord) {
   return item.type === 'mistake' || item.type === 'generated_favorite'
-}
-
-function showPitfallBlock(item: MathItemRecord) {
-  return item.type === 'mistake' && Boolean(item.pitfallMd)
 }
 
 function getTypeLabel(item: MathItemRecord) {

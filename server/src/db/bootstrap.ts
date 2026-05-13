@@ -246,10 +246,6 @@ export function ensureMathItemColumns(db: Database.Database) {
   const columns = db.prepare('PRAGMA table_info(math_items)').all() as Array<{ name: string }>
   const columnNames = new Set(columns.map((column) => column.name))
 
-  if (!columnNames.has('pitfall_md')) {
-    db.exec("ALTER TABLE math_items ADD COLUMN pitfall_md TEXT NOT NULL DEFAULT ''")
-  }
-
   if (!columnNames.has('recorded_at')) {
     db.exec("ALTER TABLE math_items ADD COLUMN recorded_at TEXT NOT NULL DEFAULT ''")
   }

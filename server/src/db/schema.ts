@@ -91,7 +91,6 @@ export function createCoreTables(db: Database.Database) {
       type TEXT NOT NULL,
       content_md TEXT NOT NULL,
       answer_md TEXT NOT NULL DEFAULT '',
-      pitfall_md TEXT NOT NULL DEFAULT '',
       source TEXT NOT NULL,
       recorded_at TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL,

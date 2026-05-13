@@ -6,7 +6,6 @@ type MathSourceMaterial = {
   id: string
   contentMd: string
   answerMd: string
-  pitfallMd?: string
   tagNames: string[]
 }
 
@@ -50,7 +49,6 @@ export type MathProblemGenerateStreamEvent =
         type: 'point' | 'mistake'
         contentMd: string
         answerMd: string
-        pitfallMd: string
         tagNames: string[]
       }>
     }
@@ -67,7 +65,6 @@ export async function streamMathProblemByAi(
     type: input.mode,
     contentMd: material.contentMd,
     answerMd: material.answerMd,
-    pitfallMd: material.pitfallMd ?? '',
     tagNames: material.tagNames,
   }))
 
@@ -175,7 +172,6 @@ function buildAiSourceMaterials(
     id: item.id,
     contentMd: item.contentMd,
     answerMd: item.answerMd,
-    pitfallMd: item.pitfallMd,
     tagNames: item.tags.map((tag) => tag.name),
   }))
 }
@@ -259,7 +255,6 @@ function buildMathPromptMaterialSection(input: {
       '内容：',
       item.contentMd,
       item.answerMd ? `答案 / 解析：\n${item.answerMd}` : '',
-      item.pitfallMd ? `易错点：\n${item.pitfallMd}` : '',
     ].filter(Boolean).join('\n')).join('\n\n'),
   ].join('\n')
 }

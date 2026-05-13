@@ -224,14 +224,6 @@
               >
                 {{ expandedReferenceAnswerIds.includes(reference.id) ? '收起原解析' : '查看原解析' }}
               </n-button>
-              <n-button
-                v-if="reference.pitfallMd"
-                size="small"
-                secondary
-                @click="toggleReferencePitfall(reference.id)"
-              >
-                {{ expandedReferencePitfallIds.includes(reference.id) ? '收起易错点' : '查看易错点' }}
-              </n-button>
             </div>
 
             <div v-if="expandedReferenceAnswerIds.includes(reference.id)" class="reference-extra">
@@ -241,12 +233,6 @@
               </div>
             </div>
 
-            <div v-if="expandedReferencePitfallIds.includes(reference.id)" class="reference-extra">
-              <div class="reference-extra-title">易错点</div>
-              <div class="markdown-panel reference-markdown">
-                <app-markdown-renderer :content="reference.pitfallMd" />
-              </div>
-            </div>
           </section>
         </div>
       </article>
@@ -356,7 +342,6 @@ const showAnswer = ref(false)
 const currentItem = ref<MathPracticeItemRecord | null>(null)
 const currentReviewStats = ref<MathReviewStatsRecord | null>(null)
 const expandedReferenceAnswerIds = ref<string[]>([])
-const expandedReferencePitfallIds = ref<string[]>([])
 
 const currentAiItem = computed(() => mathPracticeStore.item)
 const isAiWorkspace = computed(() => practiceMode.value === 'ai' && mathPracticeStore.viewMode === 'workspace')
@@ -512,7 +497,6 @@ async function handleGenerate() {
         dateRangeEnd: getDateRangeEnd(),
       })
       expandedReferenceAnswerIds.value = []
-      expandedReferencePitfallIds.value = []
       currentItem.value = null
       currentReviewStats.value = null
       await mathPracticeStore.ensureGenerationRunning()
@@ -555,7 +539,6 @@ async function handleRetry() {
 function handleClearAiWorkspace() {
   mathPracticeStore.clearWorkflow()
   expandedReferenceAnswerIds.value = []
-  expandedReferencePitfallIds.value = []
 }
 
 async function handleReview(rating: ReviewRating) {
@@ -649,11 +632,6 @@ function toggleReferenceAnswer(referenceId: string) {
     : [...expandedReferenceAnswerIds.value, referenceId]
 }
 
-function toggleReferencePitfall(referenceId: string) {
-  expandedReferencePitfallIds.value = expandedReferencePitfallIds.value.includes(referenceId)
-    ? expandedReferencePitfallIds.value.filter((item) => item !== referenceId)
-    : [...expandedReferencePitfallIds.value, referenceId]
-}
 </script>
 
 <style scoped>

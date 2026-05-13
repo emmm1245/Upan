@@ -183,7 +183,6 @@ export const mathCatalogRoutes: FastifyPluginAsync = async (app) => {
         properties: {
           contentMd: { type: 'string' },
           answerMd: { type: 'string' },
-          pitfallMd: { type: 'string' },
           recordedAt: { type: 'string' },
           tagIds: {
             type: 'array',
@@ -343,7 +342,6 @@ export const mathCatalogRoutes: FastifyPluginAsync = async (app) => {
         properties: {
           contentMd: { type: 'string' },
           answerMd: { type: 'string' },
-          pitfallMd: { type: 'string' },
           recordedAt: { type: 'string' },
         },
         required: ['contentMd', 'recordedAt'],

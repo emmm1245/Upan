@@ -6,7 +6,7 @@ import Database from 'better-sqlite3'
 
 import type { RuntimePaths } from '../config/paths'
 
-export const LATEST_SCHEMA_VERSION = 4
+export const LATEST_SCHEMA_VERSION = 5
 
 export function applyDatabaseMigrations(db: Database.Database, runtimePaths: RuntimePaths) {
   const currentVersion = getSchemaVersion(db)
@@ -14,6 +14,11 @@ export function applyDatabaseMigrations(db: Database.Database, runtimePaths: Run
   if (currentVersion < 1) {
     migrateAssetPathsToRelativeStorage(db, runtimePaths)
     setSchemaVersion(db, 1)
+  }
+
+  if (getSchemaVersion(db) < 5) {
+    dropMathItemPitfallColumn(db, runtimePaths)
+    setSchemaVersion(db, 5)
   }
 
   if (getSchemaVersion(db) < LATEST_SCHEMA_VERSION) {
@@ -94,7 +99,7 @@ function migrateAssetPathsToRelativeStorage(db: Database.Database, runtimePaths:
     return
   }
 
-  backupDatabaseBeforeMigration(db, runtimePaths.backupDir)
+  backupDatabaseBeforeMigration(db, runtimePaths.backupDir, 'path-migration')
 
   const updateBookshelfBook = db.prepare(`
       UPDATE bookshelf_books
@@ -120,11 +125,69 @@ function migrateAssetPathsToRelativeStorage(db: Database.Database, runtimePaths:
   applyMigration()
 }
 
-function backupDatabaseBeforeMigration(db: Database.Database, backupDir: string) {
+function dropMathItemPitfallColumn(db: Database.Database, runtimePaths: RuntimePaths) {
+  const columns = db.prepare('PRAGMA table_info(math_items)').all() as Array<{ name: string }>
+
+  if (!columns.some((column) => column.name === 'pitfall_md')) {
+    return
+  }
+
+  backupDatabaseBeforeMigration(db, runtimePaths.backupDir, 'math-pitfall-drop')
+
+  const foreignKeysEnabled = db.pragma('foreign_keys', { simple: true }) === 1
+  db.pragma('foreign_keys = OFF')
+
+  try {
+    const applyMigration = db.transaction(() => {
+      db.exec(`
+        CREATE TABLE math_items_next (
+          id TEXT PRIMARY KEY,
+          type TEXT NOT NULL,
+          content_md TEXT NOT NULL,
+          answer_md TEXT NOT NULL DEFAULT '',
+          source TEXT NOT NULL,
+          recorded_at TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+
+        INSERT INTO math_items_next (
+          id,
+          type,
+          content_md,
+          answer_md,
+          source,
+          recorded_at,
+          created_at,
+          updated_at
+        )
+        SELECT
+          id,
+          type,
+          content_md,
+          answer_md,
+          source,
+          recorded_at,
+          created_at,
+          updated_at
+        FROM math_items;
+
+        DROP TABLE math_items;
+        ALTER TABLE math_items_next RENAME TO math_items;
+      `)
+    })
+
+    applyMigration()
+  } finally {
+    db.pragma(`foreign_keys = ${foreignKeysEnabled ? 'ON' : 'OFF'}`)
+  }
+}
+
+function backupDatabaseBeforeMigration(db: Database.Database, backupDir: string, label: string) {
   fs.mkdirSync(backupDir, { recursive: true })
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-  const backupFile = path.join(backupDir, `upan-pre-path-migration-${stamp}.db`)
+  const backupFile = path.join(backupDir, `upan-pre-${label}-${stamp}.db`)
   const escapedBackupFile = backupFile.replace(/'/g, "''")
 
   db.exec(`VACUUM INTO '${escapedBackupFile}'`)
