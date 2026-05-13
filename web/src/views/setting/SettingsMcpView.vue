@@ -53,7 +53,7 @@
             <h3 class="editor-title">{{ selectedId ? '编辑 MCP 服务' : '新建 MCP 服务' }}</h3>
             <p class="editor-hint">保存后会刷新工具列表；服务是否挂载给 UAgent，在左侧列表单独控制。</p>
           </div>
-          <span class="state-pill" :class="{ 'state-pill-active': draft.enabled }">
+          <span class="state-pill" :class="{ 'state-pill-success': draft.enabled, 'state-pill-warning': !draft.enabled }">
             {{ draft.enabled ? '启用中' : '未启用' }}
           </span>
         </header>
@@ -879,9 +879,12 @@ function normalizeServerName(input: string) {
   font-weight: 600;
 }
 
-.state-pill-active {
-  background: color-mix(in srgb, var(--upan-accent) 14%, transparent);
-  color: color-mix(in srgb, var(--upan-accent) 82%, var(--upan-strong-text));
+.state-pill-success {
+  color: var(--upan-state-success);
+}
+
+.state-pill-warning {
+  color: var(--upan-state-warning);
 }
 
 .tool-description-modal {

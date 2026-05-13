@@ -1223,7 +1223,7 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
 }
 
 .provider-status-empty {
-  color: #c24141;
+  color: var(--upan-state-error);
 }
 
 .empty-state,
@@ -1449,16 +1449,16 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
 }
 
 .save-state-saved {
-  color: #2c7a4b;
+  color: var(--upan-state-success);
 }
 
 .save-state-dirty,
 .save-state-saving {
-  color: #a16207;
+  color: var(--upan-state-warning);
 }
 
 .save-state-error {
-  color: #c24141;
+  color: var(--upan-state-error);
 }
 
 .setting-row {
@@ -1476,11 +1476,11 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
 }
 
 .capability-success {
-  color: #2c7a4b;
+  color: var(--upan-state-success);
 }
 
 .capability-error {
-  color: #c24141;
+  color: var(--upan-state-error);
 }
 
 .form-actions {

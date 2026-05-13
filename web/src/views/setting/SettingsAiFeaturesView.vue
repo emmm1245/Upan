@@ -84,7 +84,7 @@
 
                   <div class="feature-status">
                     <span v-if="isFeatureDirty(feature)" class="state-pill save-state-dirty">未保存</span>
-                    <span class="state-pill" :class="{ 'state-pill-active': feature.binding }">
+                    <span class="state-pill" :class="{ 'state-pill-success': feature.binding, 'state-pill-warning': !feature.binding }">
                       {{ feature.binding ? '已绑定' : '未绑定' }}
                     </span>
                   </div>
@@ -751,13 +751,16 @@ async function handleSave(featureKey: string) {
   font-weight: 600;
 }
 
-.state-pill-active {
-  background: color-mix(in srgb, var(--upan-accent) 14%, transparent);
-  color: color-mix(in srgb, var(--upan-accent) 82%, var(--upan-strong-text));
+.state-pill-success {
+  color: var(--upan-state-success);
+}
+
+.state-pill-warning {
+  color: var(--upan-state-warning);
 }
 
 .save-state-dirty {
-  color: #a16207;
+  color: var(--upan-state-warning);
 }
 
 @media (max-width: 960px) {

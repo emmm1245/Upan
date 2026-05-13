@@ -12,7 +12,7 @@
             <div class="binding-title">{{ item.name }}</div>
             <n-text depth="3">{{ item.description }}</n-text>
           </div>
-          <span class="state-pill" :class="{ 'state-pill-active': item.apiKey }">
+          <span class="state-pill" :class="{ 'state-pill-success': item.apiKey, 'state-pill-warning': !item.apiKey }">
             {{ item.apiKey ? '已配置' : '未配置' }}
           </span>
         </header>
@@ -205,9 +205,12 @@ async function handleSave(bindingKey: string) {
   font-weight: 600;
 }
 
-.state-pill-active {
-  background: color-mix(in srgb, var(--upan-accent) 14%, transparent);
-  color: color-mix(in srgb, var(--upan-accent) 82%, var(--upan-strong-text));
+.state-pill-success {
+  color: var(--upan-state-success);
+}
+
+.state-pill-warning {
+  color: var(--upan-state-warning);
 }
 
 @media (max-width: 768px) {

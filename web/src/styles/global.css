@@ -64,6 +64,10 @@
   --upan-ai-tool-bg-active: rgba(35, 33, 27, 0.07);
   --upan-selection-bg: #111111;
   --upan-selection-text: #ffffff;
+  --upan-state-success: #2c7a4b;
+  --upan-state-warning: #a16207;
+  --upan-state-error: #c24141;
+  --upan-state-info: #2563eb;
   color: #111111;
   background: #f7f7f5;
   font-family:
@@ -174,6 +178,10 @@ html[data-theme='dark'] {
   --upan-ai-tool-bg-active: rgba(243, 239, 230, 0.08);
   --upan-selection-bg: #ffffff;
   --upan-selection-text: #111111;
+  --upan-state-success: #34d399;
+  --upan-state-warning: #fbbf24;
+  --upan-state-error: #f87171;
+  --upan-state-info: #60a5fa;
   color: #f3efe6;
   background: #141414;
 }
