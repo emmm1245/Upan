@@ -4,6 +4,10 @@ import { randomUUID } from 'node:crypto'
 import type { FastifyPluginAsync } from 'fastify'
 
 import { buildStreamResponseHeaders, type RuntimeMode } from '../../config/runtime-mode'
+import {
+  normalizeMathPointSensitivityExplainChatInput,
+  prepareMathPointSensitivityExplainChat,
+} from '../../modules/math/ai-point-sensitivity-explain'
 import { streamMathPointSensitivityCards } from '../../modules/math/ai-point-sensitivity'
 import { streamMathProblemByAi } from '../../modules/math/ai-problem-generate'
 import { resolveMathTagSuggestionByAi } from '../../modules/math/ai-tag-suggest'
@@ -25,6 +29,7 @@ import {
   normalizeMathPracticeReviewInput,
 } from '../../modules/math/validation'
 import { writeSseEvent } from '../shared/sse'
+import { buildUiMessageStreamHeaders } from './helpers'
 import { errorSchema, mathItemSchema, mathPracticeItemSchema, mathReviewStatsSchema } from './schemas'
 
 export const mathPracticeRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = async (app, options) => {
@@ -176,6 +181,66 @@ export const mathPracticeRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }
 
       return {
         message: error instanceof Error ? error.message : '知识点敏感度测试生成失败。',
+      }
+    }
+  })
+
+  app.post('/sensitivity/explain/chat', {
+    schema: {
+      tags: ['Math'],
+      summary: '围绕敏感度测试来源知识点进行轻量 AI 讲解对话',
+      body: {
+        type: 'object',
+        properties: {
+          pointId: { type: 'string' },
+          pointContentMd: { type: 'string' },
+          tagNames: {
+            type: 'array',
+            items: { type: 'string' },
+          },
+          messages: {
+            type: 'array',
+            items: { type: 'object' },
+          },
+          message: { type: 'object' },
+        },
+        required: ['pointId', 'pointContentMd', 'messages', 'message'],
+      },
+      response: {
+        200: {
+          type: 'null',
+          description: '返回 AI SDK UI Message stream。',
+        },
+        400: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const input = await normalizeMathPointSensitivityExplainChatInput(request.body)
+      const prepared = await prepareMathPointSensitivityExplainChat(input)
+
+      reply.hijack()
+      prepared.result.pipeUIMessageStreamToResponse(reply.raw, {
+        headers: buildUiMessageStreamHeaders(
+          runtimeMode,
+          typeof request.headers.origin === 'string' ? request.headers.origin : undefined,
+        ),
+        originalMessages: prepared.originalMessages,
+        generateMessageId: () => randomUUID(),
+        sendReasoning: true,
+        onError: (error) => {
+          request.log.error({
+            pointId: input.pointId,
+            error,
+          }, 'math point sensitivity explain stream error')
+          return error instanceof Error ? error.message : '知识点讲解失败。'
+        },
+      })
+    } catch (error) {
+      reply.code(400)
+
+      return {
+        message: error instanceof Error ? error.message : '知识点讲解失败。',
       }
     }
   })

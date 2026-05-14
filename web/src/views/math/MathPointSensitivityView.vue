@@ -127,24 +127,78 @@
       />
     </section>
 
-    <n-modal v-model:show="showSourceModal" preset="card" class="source-modal" :bordered="false">
-      <div v-if="currentCard" class="source-modal-body">
-        <h3 class="source-modal-title">来源知识点</h3>
-        <div class="source-modal-content">
-          <app-markdown-renderer :content="currentCard.pointContentMd" />
-        </div>
-      </div>
+    <n-modal
+      v-model:show="showSourceModal"
+      :class="['source-modal', { 'source-modal--ai': sourceAiActive }]"
+      :auto-focus="false"
+      :trap-focus="false"
+      display-directive="show"
+    >
+      <section
+        v-if="currentCard"
+        class="source-dialog-card"
+        :class="{ 'source-dialog-card--ai': sourceAiActive }"
+      >
+        <header class="source-dialog-header">
+          <div class="source-dialog-title-group">
+            <h3 class="source-modal-title">来源知识点</h3>
+            <n-button
+              secondary
+              size="small"
+              class="source-ai-trigger"
+              :loading="sourceAiStarting"
+              :disabled="sourceAiBusy"
+              @click="handleAskSourceAi"
+            >
+              问问AI
+            </n-button>
+          </div>
+          <button type="button" class="source-dialog-close" aria-label="关闭" @click="showSourceModal = false">
+            ×
+          </button>
+        </header>
+
+        <section class="source-knowledge-panel">
+          <app-markdown-renderer class="source-modal-text" :content="currentCard.pointContentMd" />
+        </section>
+
+        <section v-if="sourceAiActive && sourceAiChat" class="source-ai-workspace">
+          <AiChat
+            class="source-ai-chat"
+            :chat-instance="sourceAiChat"
+            :chat-id="sourceAiChat.id"
+            :initial-messages="sourceAiChat.messages"
+            :transport="sourceAiTransport"
+            :disabled="sourceAiStarting"
+            :disabled-reason="sourceAiError"
+            :hidden-message-ids="[buildHiddenSourceAiMessageId(currentCard.pointId)]"
+            :show-composer="pointSensitivityStore.sourceAiInputVisible"
+            empty-text=""
+            input-placeholder="继续追问这个知识点，Ctrl+Enter 发送。"
+            assistant-empty-text="正在组织讲解。"
+            assistant-title="AI"
+            user-title="我"
+            @persisted="persistSourceAiMessages"
+          />
+        </section>
+      </section>
     </n-modal>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { DefaultChatTransport, type UIMessage } from 'ai'
+import { Chat } from '@ai-sdk/vue'
+import { computed, markRaw, onMounted, ref, shallowRef, watch } from 'vue'
 import { NAlert, NButton, NEmpty, NModal, NRadioButton, NRadioGroup, NSpin, NTag, useMessage } from 'naive-ui'
 
+import { getApiBaseUrl } from '../../app/config/runtime'
+import { apiClient } from '../../app/api/client'
 import AppMarkdownRenderer from '../../components/AppMarkdownRenderer.vue'
 import { type MathPointSensitivityPreset } from '../../app/api/math'
 import { useMathPointSensitivityStore } from '../../app/store/math-point-sensitivity'
+import { getErrorMessage } from '../../app/utils/error'
+import { AiChat } from '../../components/ai'
 
 const message = useMessage()
 const pointSensitivityStore = useMathPointSensitivityStore()
@@ -152,6 +206,10 @@ const retrying = ref(false)
 const preset = ref<MathPointSensitivityPreset>('yesterday')
 const showSourceModal = ref(false)
 const sourceUnlockedCardIds = ref<string[]>([])
+const sourceAiChat = shallowRef<Chat<UIMessage> | null>(null)
+const sourceAiError = ref('')
+const sourceAiStarting = ref(false)
+const sourceAiTransport = shallowRef<DefaultChatTransport<UIMessage>>(createSourceAiTransport(null))
 
 const presetOptions: Array<{
   value: MathPointSensitivityPreset
@@ -190,7 +248,15 @@ const canGoPrevious = computed(() => pointSensitivityStore.currentIndex > 0)
 const canGoNext = computed(() => pointSensitivityStore.currentIndex < pointSensitivityStore.cards.length - 1)
 const canTriggerNext = computed(() => hasAnyCard.value && (canGoNext.value || pointSensitivityStore.status === 'generating'))
 const showSourceButton = computed(() => (
-  !!currentCard.value && sourceUnlockedCardIds.value.includes(currentCard.value.id)
+  !!currentCard.value && (pointSensitivityStore.showAnswer || sourceUnlockedCardIds.value.includes(currentCard.value.id))
+))
+const sourceAiActive = computed(() => (
+  !!currentCard.value && pointSensitivityStore.sourceAiPointId === currentCard.value.pointId
+))
+const sourceAiBusy = computed(() => (
+  sourceAiStarting.value
+  || sourceAiChat.value?.status === 'submitted'
+  || sourceAiChat.value?.status === 'streaming'
 ))
 const presetLabelMap: Record<MathPointSensitivityPreset, string> = {
   yesterday: '昨日知识点',
@@ -299,7 +365,124 @@ function openSourceModal() {
   }
 
   showSourceModal.value = true
+
+  if (sourceAiActive.value) {
+    ensureSourceAiChat()
+  }
 }
+
+async function handleAskSourceAi() {
+  const card = currentCard.value
+
+  if (!card) {
+    return
+  }
+
+  sourceAiError.value = ''
+  sourceAiStarting.value = true
+  pointSensitivityStore.activateSourceAiSession(card.pointId)
+  const chat = createSourceAiChat(card, [])
+  sourceAiChat.value = chat
+  pointSensitivityStore.setSourceAiMessages([])
+  pointSensitivityStore.setSourceAiInputVisible(false)
+
+  try {
+    await chat.sendMessage({
+      id: buildHiddenSourceAiMessageId(card.pointId),
+      role: 'user',
+      parts: [
+        {
+          type: 'text',
+          text: '讲解该内容',
+        },
+      ],
+    })
+  } catch (error) {
+    sourceAiError.value = getErrorMessage(error, '知识点讲解失败。')
+  } finally {
+    sourceAiStarting.value = false
+    persistSourceAiMessages()
+  }
+}
+
+function ensureSourceAiChat() {
+  const card = currentCard.value
+
+  if (!card) {
+    sourceAiChat.value = null
+    return null
+  }
+
+  if (sourceAiChat.value?.id === card.pointId) {
+    return sourceAiChat.value
+  }
+
+  const messages = pointSensitivityStore.sourceAiPointId === card.pointId
+    ? pointSensitivityStore.sourceAiMessages
+    : []
+  const chat = createSourceAiChat(card, messages)
+  sourceAiChat.value = chat
+  return chat
+}
+
+function createSourceAiChat(card: NonNullable<typeof currentCard.value>, messages: UIMessage[]) {
+  sourceAiTransport.value = createSourceAiTransport(card)
+
+  return markRaw(new Chat<UIMessage>({
+    id: card.pointId,
+    messages,
+    transport: sourceAiTransport.value,
+    onFinish: ({ messages: nextMessages }) => {
+      sourceAiError.value = ''
+      pointSensitivityStore.setSourceAiMessages(nextMessages)
+      pointSensitivityStore.setSourceAiInputVisible(true)
+    },
+    onError: (error) => {
+      sourceAiError.value = getErrorMessage(error, '知识点讲解失败。')
+      persistSourceAiMessages()
+    },
+  }))
+}
+
+function createSourceAiTransport(card: NonNullable<typeof currentCard.value> | null) {
+  return markRaw(new DefaultChatTransport<UIMessage>({
+    api: `${String(apiClient.defaults.baseURL ?? getApiBaseUrl())}/math/sensitivity/explain/chat`,
+    prepareSendMessagesRequest: ({ messages: nextMessages }: { id: string; messages: UIMessage[] }) => ({
+      body: {
+        pointId: card?.pointId ?? '',
+        pointContentMd: card?.pointContentMd ?? '',
+        tagNames: card?.tagNames ?? [],
+        messages: nextMessages,
+        message: nextMessages[nextMessages.length - 1],
+      },
+    }),
+  }))
+}
+
+function persistSourceAiMessages() {
+  const chat = sourceAiChat.value
+
+  if (!chat || !sourceAiActive.value) {
+    return
+  }
+
+  pointSensitivityStore.setSourceAiMessages(chat.messages)
+}
+
+function buildHiddenSourceAiMessageId(pointId: string) {
+  return `math-point-sensitivity-source-ai-hidden-${pointId}`
+}
+
+watch(() => currentCard.value?.pointId ?? '', () => {
+  sourceAiChat.value = null
+  sourceAiError.value = ''
+  sourceAiStarting.value = false
+
+  if (sourceAiActive.value) {
+    ensureSourceAiChat()
+  }
+})
+
 </script>
 
 <style scoped>
@@ -501,13 +684,69 @@ function openSourceModal() {
 }
 
 .source-modal {
-  width: min(720px, calc(100vw - 32px));
+  width: min(760px, calc(100vw - 48px));
 }
 
-.source-modal-body {
-  display: flex;
-  flex-direction: column;
+.source-modal--ai {
+  width: min(1360px, calc(100vw - 40px));
+}
+
+.source-dialog-card {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto auto;
+  gap: 18px;
+  max-height: calc(100vh - 40px);
+  padding: 26px 30px 30px;
+  border: 1px solid var(--upan-panel-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--upan-panel-bg) 96%, white);
+  box-shadow: var(--upan-panel-shadow);
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.source-dialog-card--ai {
+  grid-template-rows: auto 150px minmax(0, 1fr) auto;
+  height: calc(100vh - 40px);
+  gap: 14px;
+}
+
+.source-dialog-header {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 16px;
+  min-width: 0;
+}
+
+.source-dialog-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.source-dialog-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  padding: 0 0 3px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--upan-muted-text);
+  font-size: 28px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.source-dialog-close:hover {
+  background: var(--upan-surface-bg);
+  color: var(--upan-strong-text);
 }
 
 .source-modal-title {
@@ -516,14 +755,50 @@ function openSourceModal() {
   font-weight: 600;
 }
 
-.source-modal-content {
+.source-knowledge-panel {
+  position: relative;
+  min-height: 0;
   max-height: min(60vh, 560px);
   overflow: auto;
-  padding: 18px;
+  padding: 18px 26px;
   border: 1px solid var(--upan-surface-border);
   border-radius: 16px;
   background: var(--upan-surface-bg);
   line-height: 1.8;
+}
+
+.source-dialog-card--ai .source-knowledge-panel {
+  max-height: none;
+}
+
+.source-modal-text {
+  min-width: 0;
+}
+
+.source-ai-trigger {
+  flex: 0 0 auto;
+}
+
+.source-ai-workspace {
+  position: relative;
+  z-index: 2;
+  min-height: 0;
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.source-ai-chat {
+  min-height: 0;
+  height: 100%;
+}
+
+.source-ai-chat :deep(.ai-conversation) {
+  border-radius: 16px;
+  box-shadow: none;
+}
+
+.source-ai-chat :deep(.ai-conversation-scroll) {
+  overscroll-behavior: contain;
 }
 
 @media (max-width: 960px) {

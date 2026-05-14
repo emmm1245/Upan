@@ -1,4 +1,5 @@
 // 这个文件用于管理数学知识点敏感度测试工作区、流式请求和本地草稿恢复。
+import type { UIMessage } from 'ai'
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
 
@@ -29,6 +30,9 @@ type MathPointSensitivityDraft = {
   skippedCount: number
   errorMessage: string
   showAnswer: boolean
+  sourceAiPointId: string
+  sourceAiMessages: UIMessage[]
+  sourceAiInputVisible: boolean
 }
 
 const DRAFT_STORAGE_KEY = 'upan.math.point-sensitivity.workspace-draft'
@@ -44,6 +48,9 @@ export const useMathPointSensitivityStore = defineStore('math-point-sensitivity'
   const skippedCount = ref(0)
   const errorMessage = ref('')
   const showAnswer = ref(false)
+  const sourceAiPointId = ref('')
+  const sourceAiMessages = ref<UIMessage[]>([])
+  const sourceAiInputVisible = ref(false)
 
   let currentController: AbortController | null = null
   let currentRunPromise: Promise<void> | null = null
@@ -66,6 +73,7 @@ export const useMathPointSensitivityStore = defineStore('math-point-sensitivity'
     status.value = 'generating'
     errorMessage.value = ''
     showAnswer.value = false
+    resetSourceAiSession()
     shouldRestartGeneration = false
     persistDraft()
   }
@@ -186,6 +194,7 @@ export const useMathPointSensitivityStore = defineStore('math-point-sensitivity'
 
     currentIndex.value += 1
     showAnswer.value = false
+    resetSourceAiSession()
     persistDraft()
     return true
   }
@@ -197,8 +206,36 @@ export const useMathPointSensitivityStore = defineStore('math-point-sensitivity'
 
     currentIndex.value -= 1
     showAnswer.value = false
+    resetSourceAiSession()
     persistDraft()
     return true
+  }
+
+  function activateSourceAiSession(pointId: string) {
+    if (sourceAiPointId.value === pointId) {
+      return
+    }
+
+    sourceAiPointId.value = pointId
+    sourceAiMessages.value = []
+    sourceAiInputVisible.value = false
+    persistDraft()
+  }
+
+  function setSourceAiMessages(messages: UIMessage[]) {
+    sourceAiMessages.value = messages.map(cloneUiMessage)
+    persistDraft()
+  }
+
+  function setSourceAiInputVisible(value: boolean) {
+    sourceAiInputVisible.value = value
+    persistDraft()
+  }
+
+  function resetSourceAiSession() {
+    sourceAiPointId.value = ''
+    sourceAiMessages.value = []
+    sourceAiInputVisible.value = false
   }
 
   function clearWorkflow() {
@@ -216,6 +253,7 @@ export const useMathPointSensitivityStore = defineStore('math-point-sensitivity'
     status.value = 'idle'
     errorMessage.value = ''
     showAnswer.value = false
+    resetSourceAiSession()
 
     clearDraft()
   }
@@ -240,6 +278,9 @@ export const useMathPointSensitivityStore = defineStore('math-point-sensitivity'
       skippedCount: skippedCount.value,
       errorMessage: errorMessage.value,
       showAnswer: showAnswer.value,
+      sourceAiPointId: sourceAiPointId.value,
+      sourceAiMessages: sourceAiMessages.value.map(cloneUiMessage),
+      sourceAiInputVisible: sourceAiInputVisible.value,
     }
 
     writeStorageValue(DRAFT_STORAGE_KEY, JSON.stringify(draft))
@@ -274,6 +315,9 @@ export const useMathPointSensitivityStore = defineStore('math-point-sensitivity'
       skippedCount.value = draft.skippedCount
       errorMessage.value = draft.errorMessage
       showAnswer.value = draft.showAnswer
+      sourceAiPointId.value = draft.sourceAiPointId ?? ''
+      sourceAiMessages.value = (draft.sourceAiMessages ?? []).map(cloneUiMessage)
+      sourceAiInputVisible.value = draft.sourceAiInputVisible ?? false
       shouldRestartGeneration = draft.status === 'generating'
     } catch {
       clearDraft()
@@ -296,6 +340,7 @@ export const useMathPointSensitivityStore = defineStore('math-point-sensitivity'
     skippedCount.value = 0
     errorMessage.value = ''
     showAnswer.value = false
+    resetSourceAiSession()
   }
 
   restoreDraft()
@@ -311,11 +356,18 @@ export const useMathPointSensitivityStore = defineStore('math-point-sensitivity'
     skippedCount,
     errorMessage,
     showAnswer,
+    sourceAiPointId,
+    sourceAiMessages,
+    sourceAiInputVisible,
     hydrateForm,
     startGenerationSession,
     ensureGenerationRunning,
     retryGeneration,
     setShowAnswer,
+    activateSourceAiSession,
+    setSourceAiMessages,
+    setSourceAiInputVisible,
+    resetSourceAiSession,
     goToNextCard,
     goToPreviousCard,
     restorePersistedState,
@@ -341,7 +393,10 @@ function isValidDraft(value: unknown): value is MathPointSensitivityDraft {
     typeof draft.generatedCount === 'number' &&
     typeof draft.skippedCount === 'number' &&
     typeof draft.errorMessage === 'string' &&
-    typeof draft.showAnswer === 'boolean'
+    typeof draft.showAnswer === 'boolean' &&
+    (draft.sourceAiPointId === undefined || typeof draft.sourceAiPointId === 'string') &&
+    (draft.sourceAiMessages === undefined || (Array.isArray(draft.sourceAiMessages) && draft.sourceAiMessages.every(isValidUiMessage))) &&
+    (draft.sourceAiInputVisible === undefined || typeof draft.sourceAiInputVisible === 'boolean')
   )
 }
 
@@ -380,4 +435,26 @@ function isValidCard(value: unknown): value is MathPointSensitivityCardRecord {
     Array.isArray(card.tagNames) &&
     card.tagNames.every((item) => typeof item === 'string')
   )
+}
+
+function isValidUiMessage(value: unknown): value is UIMessage {
+  if (typeof value !== 'object' || value === null) {
+    return false
+  }
+
+  const message = value as Partial<UIMessage>
+
+  return (
+    typeof message.id === 'string' &&
+    (message.role === 'system' || message.role === 'user' || message.role === 'assistant') &&
+    Array.isArray(message.parts) &&
+    message.parts.every((part) => typeof part === 'object' && part !== null && 'type' in part)
+  )
+}
+
+function cloneUiMessage(message: UIMessage): UIMessage {
+  return {
+    ...message,
+    parts: message.parts.map((part) => ({ ...part })),
+  }
 }

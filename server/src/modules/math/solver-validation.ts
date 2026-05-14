@@ -1,4 +1,8 @@
 // 这个文件用于处理数学解题助手会话与聊天接口的输入校验。
+import { validateUIMessages, type UIMessage } from 'ai'
+
+import type { AiReasoningEffort } from '../ai/reasoning-controls'
+
 type UnknownRecord = Record<string, unknown>
 
 export type MathSolverSessionCreateInput = {
@@ -11,17 +15,13 @@ export type MathSolverChatInput = {
     id: string
     role: 'user'
     parts: Array<
-      | {
-        type: 'text'
-        text: string
-      }
-      | {
-        type: 'file'
-        mediaType: string
-        filename?: string
-        url: string
-      }
+      | Extract<UIMessage['parts'][number], { type: 'text' }>
+      | Extract<UIMessage['parts'][number], { type: 'file' }>
     >
+  }
+  reasoning: {
+    enabled: boolean | null
+    effort: AiReasoningEffort | null
   }
 }
 
@@ -35,59 +35,53 @@ export function normalizeMathSolverSessionCreateInput(input: unknown): MathSolve
   }
 }
 
-export function normalizeMathSolverChatInput(input: unknown): MathSolverChatInput {
+export async function normalizeMathSolverChatInput(input: unknown): Promise<MathSolverChatInput> {
   if (!isRecord(input)) {
     throw new Error('解题助手请求数据格式不正确。')
   }
 
   const id = readRequiredString(input.id, '会话 id 无效。')
-  const message = normalizeUserMessage(input.message)
+  const message = await normalizeUserMessage(input.message)
 
   return {
     id,
     message,
+    reasoning: normalizeReasoning(input.reasoning),
   }
 }
 
-function normalizeUserMessage(value: unknown): MathSolverChatInput['message'] {
-  if (!isRecord(value)) {
+async function normalizeUserMessage(value: unknown): Promise<MathSolverChatInput['message']> {
+  const [message] = await validateUIMessages({
+    messages: [value],
+  })
+
+  if (!message) {
     throw new Error('消息内容格式不正确。')
   }
 
-  const id = readRequiredString(value.id, '消息 id 无效。')
-  const role = value.role
-
-  if (role !== 'user') {
+  if (message.role !== 'user') {
     throw new Error('当前只允许提交用户消息。')
   }
 
-  const parts = normalizeMessageParts(value.parts)
+  const parts = normalizeMessageParts(message.parts)
 
   if (parts.length === 0) {
     throw new Error('消息不能为空。')
   }
 
   return {
-    id,
+    id: message.id,
     role: 'user',
     parts,
   }
 }
 
-function normalizeMessageParts(value: unknown): MathSolverChatInput['message']['parts'] {
-  if (!Array.isArray(value)) {
-    throw new Error('消息内容格式不正确。')
-  }
-
+function normalizeMessageParts(value: UIMessage['parts']): MathSolverChatInput['message']['parts'] {
   const parts: MathSolverChatInput['message']['parts'] = []
 
   for (const item of value) {
-    if (!isRecord(item) || typeof item.type !== 'string') {
-      continue
-    }
-
     if (item.type === 'text') {
-      const text = typeof item.text === 'string' ? item.text : ''
+      const text = item.text
 
       if (text) {
         parts.push({
@@ -100,8 +94,8 @@ function normalizeMessageParts(value: unknown): MathSolverChatInput['message']['
     }
 
     if (item.type === 'file') {
-      const mediaType = typeof item.mediaType === 'string' ? item.mediaType.trim() : ''
-      const url = typeof item.url === 'string' ? item.url.trim() : ''
+      const mediaType = item.mediaType.trim()
+      const url = item.url.trim()
 
       if (!mediaType || !url) {
         continue
@@ -117,6 +111,24 @@ function normalizeMessageParts(value: unknown): MathSolverChatInput['message']['
   }
 
   return parts
+}
+
+function normalizeReasoning(input: unknown): MathSolverChatInput['reasoning'] {
+  if (!isRecord(input)) {
+    return {
+      enabled: null,
+      effort: null,
+    }
+  }
+
+  const effort = input.effort === 'minimal' || input.effort === 'low' || input.effort === 'medium' || input.effort === 'high'
+    ? input.effort
+    : null
+
+  return {
+    enabled: typeof input.enabled === 'boolean' ? input.enabled : null,
+    effort,
+  }
 }
 
 function readRequiredString(value: unknown, message: string) {

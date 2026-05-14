@@ -119,6 +119,33 @@ export const mathSolverRuntimeSchema = {
     templateId: { type: 'string' },
     templateName: { type: 'string' },
     model: { type: 'string' },
+    contextWindowTokens: { type: 'integer' },
+    providerType: { type: 'string' },
+    reasoningControl: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string' },
+        defaultEnabled: { type: 'boolean' },
+        defaultEffort: { type: 'string' },
+        efforts: {
+          type: 'array',
+          items: { type: 'string' },
+        },
+      },
+      required: ['mode'],
+    },
+    tools: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          displayName: { type: 'string' },
+          description: { type: 'string' },
+        },
+        required: ['name', 'displayName', 'description'],
+      },
+    },
   },
-  required: ['featureKey', 'templateId', 'templateName', 'model'],
+  required: ['featureKey', 'templateId', 'templateName', 'model', 'contextWindowTokens', 'providerType', 'reasoningControl', 'tools'],
 } as const

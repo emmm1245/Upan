@@ -1,8 +1,10 @@
 <!-- 这个文件负责按当前数学模块路由和标签渲染对应页面。 -->
 <template>
-  <KeepAlive>
-    <component :is="currentView" />
-  </KeepAlive>
+  <section class="math-route-host">
+    <KeepAlive>
+      <component :is="currentView" />
+    </KeepAlive>
+  </section>
 </template>
 
 <script setup lang="ts">
@@ -64,3 +66,17 @@ const currentView = computed(() => {
   return MathOverviewView
 })
 </script>
+
+<style scoped>
+.math-route-host {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.math-route-host :deep(> *) {
+  flex: 1;
+  min-height: 0;
+}
+</style>

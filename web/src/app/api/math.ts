@@ -106,6 +106,19 @@ export type MathSolverRuntimeRecord = {
   templateId: string
   templateName: string
   model: string
+  contextWindowTokens: number
+  providerType: string
+  reasoningControl: {
+    mode: 'none' | 'toggle' | 'effort'
+    defaultEnabled?: boolean
+    defaultEffort?: 'minimal' | 'low' | 'medium' | 'high'
+    efforts?: Array<'minimal' | 'low' | 'medium' | 'high'>
+  }
+  tools: Array<{
+    name: string
+    displayName: string
+    description: string
+  }>
 }
 
 export type MathSolverSessionRecord = {

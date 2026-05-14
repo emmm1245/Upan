@@ -9,12 +9,13 @@
       <AiThread
         ref="conversationRef"
         class="workspace-thread"
-        :empty="chat.messages.length === 0"
+        :class="{ 'workspace-thread--no-composer': !showComposer }"
+        :empty="visibleMessages.length === 0"
         :empty-text="emptyText"
         @near-bottom-change="handleNearBottomChange"
       >
         <AiMessageShell
-          v-for="message in chat.messages"
+          v-for="message in visibleMessages"
           :key="message.id"
           :role="message.role === 'assistant' ? 'assistant' : 'user'"
           :title="message.role === 'assistant' ? assistantTitle : userTitle"
@@ -31,7 +32,7 @@
         </AiMessageShell>
       </AiThread>
 
-      <div class="workspace-controls">
+      <div v-if="showComposer" class="workspace-controls">
         <button
           v-if="showScrollToBottomButton"
           type="button"
@@ -122,6 +123,8 @@ const props = withDefaults(defineProps<{
   autoCollapseIntermediateParts?: boolean
   acceptedFileTypes?: string
   attachmentTriggerTooltip?: string
+  hiddenMessageIds?: string[]
+  showComposer?: boolean
 }>(), {
   chatInstance: undefined,
   disabled: false,
@@ -138,6 +141,8 @@ const props = withDefaults(defineProps<{
   autoCollapseIntermediateParts: false,
   acceptedFileTypes: 'image/*',
   attachmentTriggerTooltip: '添加图片',
+  hiddenMessageIds: () => [],
+  showComposer: true,
 })
 
 const emit = defineEmits<{
@@ -181,11 +186,13 @@ const chat = props.chatInstance ?? new VueChat({
 
 const canUseFileInput = computed(() => Boolean(props.uploadFile || props.uploadImage))
 const disabled = computed(() => Boolean(props.disabled) || uploadingFiles.value)
+const hiddenMessageIdSet = computed(() => new Set(props.hiddenMessageIds))
+const visibleMessages = computed(() => chat.messages.filter((message) => !hiddenMessageIdSet.value.has(message.id)))
 const canSubmit = computed(() => {
   const uploadedFileCount = pendingFiles.value.filter((item) => item.uploadedUrl && !item.errorMessage).length
   return inputValue.value.trim().length > 0 || uploadedFileCount > 0
 })
-const showScrollToBottomButton = computed(() => chat.messages.length > 0 && !nearBottom.value)
+const showScrollToBottomButton = computed(() => visibleMessages.value.length > 0 && !nearBottom.value)
 let typewriterScrollFrameId: number | null = null
 
 watch(() => props.disabledReason, (value) => {
@@ -454,6 +461,10 @@ function stopTypewriterScrollLoop() {
   min-height: 0;
   height: 100%;
   padding-bottom: 116px;
+}
+
+.workspace-thread--no-composer {
+  padding-bottom: 0;
 }
 
 .workspace-controls {

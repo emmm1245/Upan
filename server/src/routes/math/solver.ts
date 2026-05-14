@@ -273,6 +273,13 @@ export const mathSolverRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> 
         type: 'object',
         properties: {
           id: { type: 'string' },
+          reasoning: {
+            type: 'object',
+            properties: {
+              enabled: { type: 'boolean' },
+              effort: { type: 'string' },
+            },
+          },
           message: {
             type: 'object',
             properties: {
@@ -299,7 +306,7 @@ export const mathSolverRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> 
     },
   }, async (request, reply) => {
     try {
-      const input = normalizeMathSolverChatInput(request.body)
+      const input = await normalizeMathSolverChatInput(request.body)
       request.log.info({
         sessionId: input.id,
         messageId: input.message.id,

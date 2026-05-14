@@ -8,6 +8,14 @@
     <div class="solver-workbench">
       <header class="workbench-toolbar">
         <div class="workbench-primary">
+          <AiContextMeter
+            v-if="contextStatus"
+            :model-id="displayModelId"
+            :used-percent="contextStatus.usedPercent"
+            :used-tokens-text="contextStatus.usedTokensText"
+            :total-tokens-text="contextStatus.windowTokensText"
+          />
+
           <AiModelSelector
             v-if="runtime && modelOptions.length > 0"
             :value="runtime.model"
@@ -55,7 +63,30 @@
           input-placeholder="Ctrl+Enter 发送，可附题目截图。"
           assistant-empty-text="助手正在组织答案。"
           @persisted="handleSessionPersisted"
-        />
+        >
+          <template #input-secondary>
+            <button
+              v-if="reasoningControl.mode === 'toggle'"
+              type="button"
+              class="reasoning-chip"
+              :class="{ 'reasoning-chip-active': reasoningEnabled }"
+              @click="handleToggleReasoning"
+            >
+              思考
+            </button>
+
+            <n-select
+              v-else-if="reasoningControl.mode === 'effort'"
+              class="reasoning-select"
+              size="small"
+              :value="selectedReasoningEffort"
+              :options="reasoningEffortOptions"
+              :consistent-menu-width="false"
+              :fallback-option="false"
+              @update:value="handleSelectReasoningEffort"
+            />
+          </template>
+        </AiChat>
         <section v-else class="empty-card">
           <span>还没有可用会话。</span>
         </section>
@@ -67,7 +98,7 @@
 <script setup lang="ts">
 import { DefaultChatTransport, type UIMessage } from 'ai'
 import { computed, onMounted, ref } from 'vue'
-import { NAlert, NButton, NSpin, useMessage } from 'naive-ui'
+import { NAlert, NButton, NSelect, NSpin, type SelectOption, useMessage } from 'naive-ui'
 
 import { getApiBaseUrl } from '../../app/config/runtime'
 import { fetchAiFeatures, saveAiFeatureBinding, type AiFeatureItem } from '../../app/api/ai'
@@ -86,7 +117,7 @@ import {
 import { formatDateTime } from '../../app/utils/date'
 import { getErrorMessage } from '../../app/utils/error'
 import { readStorageValue, removeStorageValue, writeStorageValue } from '../../app/utils/storage'
-import { AiChat, AiModelSelector, AiSessionMenu, type AISessionOption } from '../../components/ai'
+import { AiChat, AiContextMeter, AiModelSelector, AiSessionMenu, type AISessionOption } from '../../components/ai'
 
 const ACTIVE_SESSION_STORAGE_KEY = 'upan.math.solver.active-session-id'
 
@@ -106,15 +137,26 @@ const currentSessionId = ref('')
 const loadingCurrent = ref(false)
 const switchingModel = ref(false)
 const deletingSessionId = ref('')
+const composerReasoning = ref<{
+  enabled?: boolean
+  effort?: 'minimal' | 'low' | 'medium' | 'high'
+}>({})
 const chatTransport = new DefaultChatTransport({
   api: `${String(apiClient.defaults.baseURL ?? getApiBaseUrl())}/math/solver/chat`,
   prepareSendMessagesRequest: ({ id, messages }: { id: string; messages: UIMessage[] }) => ({
     body: {
       id,
       message: messages[messages.length - 1],
+      reasoning: composerReasoning.value,
     },
   }),
 })
+const reasoningEffortLabels = {
+  minimal: '不思考',
+  low: '低',
+  medium: '中',
+  high: '高',
+} as const
 
 const modelOptions = computed(() => {
   const templateId = runtime.value?.templateId ?? ''
@@ -135,6 +177,29 @@ const sessionOptions = computed<AISessionOption[]>(() =>
     deletable: item.id !== currentSessionId.value,
   })),
 )
+const reasoningControl = computed(() => runtime.value?.reasoningControl ?? { mode: 'none' as const })
+const reasoningEnabled = computed(() => Boolean(composerReasoning.value.enabled))
+const selectedReasoningEffort = computed(() => composerReasoning.value.effort ?? reasoningControl.value.defaultEffort ?? 'medium')
+const reasoningEffortOptions = computed<SelectOption[]>(() =>
+  (reasoningControl.value.efforts ?? []).map((effort) => ({
+    label: reasoningEffortLabels[effort],
+    value: effort,
+  })),
+)
+const contextStatus = computed(() => {
+  const contextWindowTokens = runtime.value?.contextWindowTokens ?? 0
+
+  if (!runtime.value || !contextWindowTokens) {
+    return null
+  }
+
+  return {
+    usedPercent: null,
+    usedTokensText: '--',
+    windowTokensText: formatTokenCount(contextWindowTokens),
+  }
+})
+const displayModelId = computed(() => runtime.value?.model ?? '')
 
 onMounted(() => {
   void initializePage()
@@ -165,9 +230,26 @@ async function loadRuntime() {
 
   try {
     runtime.value = await fetchMathSolverRuntime()
+    composerReasoning.value = buildDefaultReasoning(runtime.value)
   } catch (error) {
     runtime.value = null
     runtimeError.value = getErrorMessage(error, '数学解题助手还没有绑定模板和模型，请先去设置页配置 AI 功能绑定。')
+  }
+}
+
+function handleToggleReasoning() {
+  composerReasoning.value = {
+    enabled: !reasoningEnabled.value,
+  }
+}
+
+function handleSelectReasoningEffort(value: string | null) {
+  if (value !== 'minimal' && value !== 'low' && value !== 'medium' && value !== 'high') {
+    return
+  }
+
+  composerReasoning.value = {
+    effort: value,
   }
 }
 
@@ -326,6 +408,46 @@ function isCurrentSessionEmpty() {
 
   return detail.messages.length === 0 && detail.session.messageCount === 0
 }
+
+function buildDefaultReasoning(nextRuntime: MathSolverRuntimeRecord | null): typeof composerReasoning.value {
+  if (!nextRuntime) {
+    return {}
+  }
+
+  if (nextRuntime.reasoningControl.mode === 'toggle') {
+    return {
+      enabled: Boolean(nextRuntime.reasoningControl.defaultEnabled),
+    }
+  }
+
+  if (nextRuntime.reasoningControl.mode === 'effort') {
+    return {
+      effort: nextRuntime.reasoningControl.defaultEffort ?? 'medium',
+    }
+  }
+
+  return {}
+}
+
+function formatTokenCount(value: number) {
+  if (!Number.isFinite(value) || value <= 0) {
+    return '0'
+  }
+
+  if (value >= 1_000_000) {
+    return `${trimTrailingZeros((value / 1_000_000).toFixed(2))}M`
+  }
+
+  if (value >= 1_000) {
+    return `${trimTrailingZeros((value / 1_000).toFixed(1))}k`
+  }
+
+  return String(Math.round(value))
+}
+
+function trimTrailingZeros(value: string) {
+  return value.replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1')
+}
 </script>
 
 <style scoped>
@@ -356,6 +478,9 @@ function isCurrentSessionEmpty() {
 }
 
 .workbench-primary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
   flex: 1;
   max-width: 520px;
@@ -385,6 +510,31 @@ function isCurrentSessionEmpty() {
 .chat-workspace {
   min-height: 0;
   height: 100%;
+}
+
+.reasoning-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 60px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--n-border-color) 86%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--n-card-color) 92%, black);
+  color: var(--upan-muted-text);
+  cursor: pointer;
+  transition: border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease;
+}
+
+.reasoning-chip-active {
+  border-color: color-mix(in srgb, var(--n-primary-color) 72%, transparent);
+  background: color-mix(in srgb, var(--n-primary-color) 14%, transparent);
+  color: var(--n-primary-color);
+}
+
+.reasoning-select {
+  width: 136px;
 }
 
 .empty-card,
