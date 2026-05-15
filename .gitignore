@@ -52,3 +52,5 @@ electron/.devtools/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+/.tmp-rfdc-copy-test
