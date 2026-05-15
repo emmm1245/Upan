@@ -244,11 +244,13 @@ const featureItemSchema = {
     key: { type: 'string' },
     name: { type: 'string' },
     description: { type: 'string' },
+    moduleKey: { type: 'string' },
+    moduleLabel: { type: 'string' },
     binding: {
       anyOf: [featureBindingSchema, { type: 'null' }],
     },
   },
-  required: ['key', 'name', 'description', 'binding'],
+  required: ['key', 'name', 'description', 'moduleKey', 'moduleLabel', 'binding'],
 } as const
 
 const featureBindingInputSchema = {

@@ -105,6 +105,7 @@ import {
   type StudyModule,
 } from '../app/config/modules'
 import { usePomodoroStore } from '../app/store/pomodoro'
+import { useGenericModulesStore } from '../app/store/generic-modules'
 import { useGlobalSettingsStore } from '../app/store/global-settings'
 import { useEnglishHighFrequencyWordStore } from '../app/store/english-high-frequency-word'
 import { useUiStore } from '../app/store/ui'
@@ -114,6 +115,7 @@ const route = useRoute()
 const router = useRouter()
 const uiStore = useUiStore()
 const pomodoroStore = usePomodoroStore()
+const genericModulesStore = useGenericModulesStore()
 const globalSettingsStore = useGlobalSettingsStore()
 const highFrequencyWordStore = useEnglishHighFrequencyWordStore()
 const message = useMessage()
@@ -130,13 +132,19 @@ watch(
 
 onMounted(() => {
   highFrequencyWordStore.activate()
+  void genericModulesStore.loadModules()
 })
 
 onUnmounted(() => {
   highFrequencyWordStore.deactivate()
 })
 
-const currentModule = computed(() => uiStore.activeModule ?? findModuleByPath(route.path))
+const allModules = computed(() => [
+  ...studyModules,
+  ...genericModulesStore.runtimeModules,
+])
+
+const currentModule = computed(() => findRuntimeModuleByPath(route.path) ?? uiStore.activeModule ?? findModuleByPath(route.path))
 
 const currentTabs = computed(() => currentModule.value?.tabs ?? [])
 
@@ -150,13 +158,13 @@ const currentTabKey = computed(() => {
 
 const currentHighFrequencyWord = computed(() => highFrequencyWordStore.currentWord)
 
-const menuOptions = computed<MenuOption[]>(() => globalSettingsStore.visibleModules.map((module) => ({
+const menuOptions = computed<MenuOption[]>(() => allModules.value.filter((module) => globalSettingsStore.isModuleVisible(module.key)).map((module) => ({
   key: module.key,
   label: getModuleMenuLabel(module),
 })))
 
 function handleModuleChange(moduleKey: string) {
-  const targetModule = studyModules.find((module) => module.key === moduleKey)
+  const targetModule = allModules.value.find((module) => module.key === moduleKey)
 
   if (targetModule) {
     const defaultTabKey = getDefaultTabKey(targetModule)
@@ -176,6 +184,10 @@ function handleModuleChange(moduleKey: string) {
       query: { tab: defaultTabKey },
     })
   }
+}
+
+function findRuntimeModuleByPath(path: string) {
+  return genericModulesStore.findRuntimeModuleByPath(path)
 }
 
 function handleTabChange(tabKey: string) {

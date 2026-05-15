@@ -42,26 +42,6 @@ export const studyModules: StudyModule[] = [
     ],
   },
   {
-    key: 'cs408',
-    label: '408',
-    path: '/cs408',
-    tabs: [
-      { key: 'temp1', label: '占位', description: '占位' },
-      { key: 'temp2', label: '占位', description: '占位' },
-      { key: 'temp3', label: '占位', description: '占位' },
-    ],
-  },
-  {
-    key: 'politics',
-    label: '政治',
-    path: '/politics',
-    tabs: [
-      { key: 'temp1', label: '占位', description: '占位' },
-      { key: 'temp2', label: '占位', description: '占位' },
-      { key: 'temp3', label: '占位', description: '占位' },
-    ],
-  },
-  {
     key: 'bookshelf',
     label: '书架',
     path: '/bookshelf',

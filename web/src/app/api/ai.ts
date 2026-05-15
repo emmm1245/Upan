@@ -82,6 +82,8 @@ export type AiFeatureItem = {
   key: string
   name: string
   description: string
+  moduleKey: string
+  moduleLabel: string
   binding: AiFeatureBinding | null
 }
 

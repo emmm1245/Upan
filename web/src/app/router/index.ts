@@ -3,13 +3,12 @@ import { createRouter, createWebHistory } from 'vue-router'
 
 import { defaultModulePath, findModuleByPath, getDefaultTabKey } from '../config/modules'
 import BookshelfView from '../../views/bookshelf/BookshelfView.vue'
-import Cs408View from '../../views/cs408/Cs408View.vue'
 import EnglishView from '../../views/english/EnglishView.vue'
+import GenericModuleView from '../../views/generic/GenericModuleView.vue'
 import MathView from '../../views/math/MathView.vue'
 import PetView from '../../views/pet/PetView.vue'
 import PetWindowApp from '../../modules/pet/window/PetWindowApp.vue'
 import PomodoroView from '../../views/pomodoro/PomodoroView.vue'
-import PoliticsView from '../../views/politics/PoliticsView.vue'
 import UAgentWorkbenchView from '../../views/uagent/UAgentWorkbenchView.vue'
 import SettingsView from '../../views/setting/SettingsView.vue'
 import AboutView from '../../views/about/AboutView.vue'
@@ -39,8 +38,10 @@ const router = createRouter({
     { path: '/pomodoro', component: PomodoroView },
     { path: '/pet', component: PetView },
     { path: '/pet-window', component: PetWindowApp },
-    { path: '/politics', component: PoliticsView },
-    { path: '/cs408', component: Cs408View },
+    { path: '/generic/:moduleId', component: GenericModuleView },
+    { path: '/generic/:moduleId/mistakes-book', component: GenericModuleView },
+    { path: '/generic/:moduleId/points-book', component: GenericModuleView },
+    { path: '/generic/:moduleId/tags-manage', component: GenericModuleView },
     { path: '/uagent', component: UAgentWorkbenchView },
     { path: '/settings', component: SettingsView },
     { path: '/about', component: AboutView },
@@ -49,6 +50,24 @@ const router = createRouter({
 
 router.beforeEach((to) => {
   const currentModule = findModuleByPath(to.path)
+
+  if (to.path.startsWith('/generic/')) {
+    const tabKey = typeof to.query.tab === 'string' ? to.query.tab : null
+    const hasMatchedTab = ['overview', 'mistakes', 'points', 'batch'].includes(tabKey ?? '')
+
+    if (to.path.includes('/mistakes-book') || to.path.includes('/points-book') || to.path.includes('/tags-manage') || hasMatchedTab) {
+      return true
+    }
+
+    return {
+      path: to.path,
+      query: {
+        ...to.query,
+        tab: 'overview',
+      },
+      replace: true,
+    }
+  }
 
   if (!currentModule) {
     return true

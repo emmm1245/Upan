@@ -188,58 +188,19 @@ type TemplateOption = {
   defaultModel: string
 }
 
-type ModuleKey = 'all' | 'english' | 'math' | 'uagent' | 'cs408' | 'politics' | 'demo' | 'other'
 type FeatureStatusFilter = 'all' | 'bound' | 'unbound'
 
 type ModuleMeta = {
-  key: Exclude<ModuleKey, 'all'>
+  key: string
   label: string
   description: string
 }
 
 type FeatureSection = {
-  key: Exclude<ModuleKey, 'all'>
+  key: string
   label: string
   description: string
   items: AiFeatureItem[]
-}
-
-const moduleMetaMap: Record<Exclude<ModuleKey, 'all'>, ModuleMeta> = {
-  english: {
-    key: 'english',
-    label: '英语',
-    description: '英语相关的 AI 功能，比如文章生成、背诵例句。',
-  },
-  math: {
-    key: 'math',
-    label: '数学',
-    description: '数学相关的 AI 功能，比如标签推荐、题目生成。',
-  },
-  uagent: {
-    key: 'uagent',
-    label: 'UAgent',
-    description: 'UAgent 沉浸式工作台使用的主 Agent 能力与后续工具链绑定。',
-  },
-  cs408: {
-    key: 'cs408',
-    label: '408',
-    description: '408 学科相关的 AI 功能。',
-  },
-  politics: {
-    key: 'politics',
-    label: '政治',
-    description: '政治学科相关的 AI 功能。',
-  },
-  demo: {
-    key: 'demo',
-    label: '通用',
-    description: '不归属于某个学科的通用 AI 功能。',
-  },
-  other: {
-    key: 'other',
-    label: '其他',
-    description: '暂时无法识别模块前缀的功能。',
-  },
 }
 
 const statusOptions = [
@@ -254,7 +215,7 @@ const templates = ref<TemplateOption[]>([])
 const loading = ref(false)
 const errorMessage = ref('')
 const savingFeatureKey = ref('')
-const activeModuleKey = ref<ModuleKey>('all')
+const activeModuleKey = ref('all')
 const keyword = ref('')
 const statusFilter = ref<FeatureStatusFilter>('all')
 const drafts = reactive<
@@ -270,30 +231,29 @@ const templateOptions = computed(() =>
 
 const boundFeatureCount = computed(() => features.value.filter((feature) => feature.binding).length)
 
-const moduleCounts = computed(() => {
-  const counts: Record<Exclude<ModuleKey, 'all'>, number> = {
-    english: 0,
-    math: 0,
-    uagent: 0,
-    cs408: 0,
-    politics: 0,
-    demo: 0,
-    other: 0,
-  }
+const moduleMetas = computed(() => {
+  const metas = new Map<string, ModuleMeta>()
 
   for (const feature of features.value) {
-    counts[getModuleKeyByFeatureKey(feature.key)] += 1
+    if (metas.has(feature.moduleKey)) {
+      continue
+    }
+
+    metas.set(feature.moduleKey, {
+      key: feature.moduleKey,
+      label: feature.moduleLabel,
+      description: getModuleDescription(feature),
+    })
   }
 
-  return counts
+  return Array.from(metas.values())
 })
 
 const moduleTabOptions = computed(() => [
   { label: `全部功能 (${features.value.length})`, key: 'all' },
-  ...Object.values(moduleMetaMap)
-    .filter((module) => moduleCounts.value[module.key] > 0)
+  ...moduleMetas.value
     .map((module) => ({
-      label: `${module.label} (${moduleCounts.value[module.key]})`,
+      label: `${module.label} (${features.value.filter((feature) => feature.moduleKey === module.key).length})`,
       key: module.key,
     })),
 ])
@@ -302,7 +262,7 @@ const filteredSections = computed<FeatureSection[]>(() => {
   const normalizedKeyword = keyword.value.trim().toLowerCase()
   const matchedItems = features.value.filter((feature) => {
     const matchesModule =
-      activeModuleKey.value === 'all' || getModuleKeyByFeatureKey(feature.key) === activeModuleKey.value
+      activeModuleKey.value === 'all' || feature.moduleKey === activeModuleKey.value
     const matchesKeyword =
       !normalizedKeyword ||
       feature.name.toLowerCase().includes(normalizedKeyword) ||
@@ -317,9 +277,9 @@ const filteredSections = computed<FeatureSection[]>(() => {
   })
 
   if (activeModuleKey.value !== 'all') {
-    const module = moduleMetaMap[activeModuleKey.value]
+    const module = moduleMetas.value.find((item) => item.key === activeModuleKey.value)
 
-    return matchedItems.length
+    return module && matchedItems.length
       ? [
           {
             key: module.key,
@@ -331,12 +291,12 @@ const filteredSections = computed<FeatureSection[]>(() => {
       : []
   }
 
-  return Object.values(moduleMetaMap)
+  return moduleMetas.value
     .map((module) => ({
       key: module.key,
       label: module.label,
       description: module.description,
-      items: matchedItems.filter((feature) => getModuleKeyByFeatureKey(feature.key) === module.key),
+      items: matchedItems.filter((feature) => feature.moduleKey === module.key),
     }))
     .filter((section) => section.items.length > 0)
 })
@@ -370,7 +330,7 @@ async function loadFeatures() {
 }
 
 function handleModuleChange(value: string) {
-  activeModuleKey.value = isModuleKey(value) ? value : 'all'
+  activeModuleKey.value = value === 'all' || moduleMetas.value.some((module) => module.key === value) ? value : 'all'
 }
 
 function handleKeywordChange(value: string) {
@@ -456,20 +416,6 @@ function isFeatureDirty(feature: AiFeatureItem) {
   )
 }
 
-function getModuleKeyByFeatureKey(featureKey: string): Exclude<ModuleKey, 'all'> {
-  const prefix = featureKey.split('.')[0]
-
-  if (prefix === 'english' || prefix === 'math' || prefix === 'uagent' || prefix === 'cs408' || prefix === 'politics' || prefix === 'demo') {
-    return prefix
-  }
-
-  return 'other'
-}
-
-function isModuleKey(value: string): value is ModuleKey {
-  return value === 'all' || value in moduleMetaMap
-}
-
 async function handleSave(featureKey: string) {
   const draft = drafts[featureKey]
 
@@ -514,6 +460,27 @@ async function handleSave(featureKey: string) {
     message.error(getErrorMessage(error, '保存绑定失败。'))
   } finally {
     savingFeatureKey.value = ''
+  }
+}
+
+function getModuleDescription(feature: AiFeatureItem) {
+  if (feature.moduleKey.startsWith('generic:')) {
+    return `${feature.moduleLabel}模块的 AI 功能。`
+  }
+
+  switch (feature.moduleKey) {
+    case 'english':
+      return '英语相关的 AI 功能，比如文章生成、背诵例句。'
+    case 'math':
+      return '数学相关的 AI 功能，比如标签推荐、题目生成。'
+    case 'uagent':
+      return 'UAgent 沉浸式工作台使用的主 Agent 能力与后续工具链绑定。'
+    case 'bookshelf':
+      return '书架相关的 AI 功能。'
+    case 'demo':
+      return '不归属于某个学科的通用 AI 功能。'
+    default:
+      return '暂时无法识别模块前缀的功能。'
   }
 }
 

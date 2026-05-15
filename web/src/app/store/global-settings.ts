@@ -77,5 +77,5 @@ function writeSettings(settings: GlobalSettings) {
 function isKnownConfigurableModuleKey(moduleKey: unknown): moduleKey is StudyModule['key'] {
   return typeof moduleKey === 'string'
     && !LOCKED_MODULE_KEYS.has(moduleKey)
-    && studyModules.some((module) => module.key === moduleKey)
+    && (studyModules.some((module) => module.key === moduleKey) || moduleKey.startsWith('generic:'))
 }

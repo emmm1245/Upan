@@ -11,18 +11,55 @@
 
       <n-list class="module-list" hoverable clickable>
         <n-list-item
-          v-for="module in globalSettingsStore.configurableModules"
+          v-for="module in moduleDisplayEntries"
           :key="module.key"
         >
-          <div class="module-row">
+          <div class="module-row" :class="{ 'generic-module-row': module.kind === 'generic' }">
             <span>{{ module.label }}</span>
-            <n-switch
-              :value="globalSettingsStore.isModuleVisible(module.key)"
-              @update:value="(value) => globalSettingsStore.setModuleVisible(module.key, value)"
-            />
+            <div class="module-actions">
+              <n-button
+                v-if="module.kind === 'generic'"
+                tertiary
+                type="error"
+                :loading="deletingGenericModuleId === module.id"
+                @click="handleDeleteGenericModule(module.record)"
+              >
+                删除
+              </n-button>
+              <n-switch
+                :value="globalSettingsStore.isModuleVisible(module.key)"
+                @update:value="(value) => globalSettingsStore.setModuleVisible(module.key, value)"
+              />
+            </div>
           </div>
         </n-list-item>
       </n-list>
+
+      <n-divider />
+
+      <div class="panel-header">
+        <div>
+          <h2>通用模块</h2>
+          <p>输入模块名称后，会在左侧导航生成一个可删除的 DIY 模块。</p>
+        </div>
+      </div>
+
+      <div class="generic-module-create">
+        <n-input
+          v-model:value="draftGenericModuleName"
+          placeholder="例如：408、政治、专业课"
+          :disabled="creatingGenericModule"
+          @keyup.enter="handleCreateGenericModule"
+        />
+        <n-button
+          type="primary"
+          :loading="creatingGenericModule"
+          :disabled="!draftGenericModuleName.trim()"
+          @click="handleCreateGenericModule"
+        >
+          新增模块
+        </n-button>
+      </div>
 
       <n-divider />
 
@@ -74,12 +111,13 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import {
   NAlert,
   NButton,
   NCard,
   NDivider,
+  NInput,
   NList,
   NListItem,
   NProgress,
@@ -89,13 +127,19 @@ import {
 } from 'naive-ui'
 
 import { getDesktopBridge } from '../../app/config/desktop'
+import { type GenericModuleRecord } from '../../app/api/generic-modules'
+import { useGenericModulesStore } from '../../app/store/generic-modules'
 import { useGlobalSettingsStore } from '../../app/store/global-settings'
 
 const globalSettingsStore = useGlobalSettingsStore()
+const genericModulesStore = useGenericModulesStore()
 const dialog = useDialog()
 const message = useMessage()
 const exporting = ref(false)
 const importing = ref(false)
+const draftGenericModuleName = ref('')
+const creatingGenericModule = ref(false)
+const deletingGenericModuleId = ref('')
 const migrationProgress = ref({
   visible: false,
   title: '',
@@ -105,10 +149,86 @@ const migrationProgress = ref({
   status: 'default' as 'default' | 'success' | 'error',
 })
 const removeMigrationProgressListener = subscribeMigrationProgress()
+type ModuleDisplayEntry =
+  | {
+      key: string
+      label: string
+      kind: 'builtin'
+    }
+  | {
+      key: string
+      label: string
+      kind: 'generic'
+      id: string
+      record: GenericModuleRecord
+    }
+
+const moduleDisplayEntries = computed<ModuleDisplayEntry[]>(() => [
+  ...globalSettingsStore.configurableModules.map((module) => ({
+    key: module.key,
+    label: module.label,
+    kind: 'builtin' as const,
+  })),
+  ...genericModulesStore.modules.map((module) => ({
+    key: `generic:${module.id}`,
+    label: module.name,
+    kind: 'generic' as const,
+    id: module.id,
+    record: module,
+  })),
+])
 
 onBeforeUnmount(() => {
   removeMigrationProgressListener()
 })
+
+void genericModulesStore.loadModules()
+
+async function handleCreateGenericModule() {
+  const name = draftGenericModuleName.value.trim()
+
+  if (!name) {
+    message.warning('模块名称不能为空。')
+    return
+  }
+
+  creatingGenericModule.value = true
+
+  try {
+    await genericModulesStore.createModule(name)
+    draftGenericModuleName.value = ''
+    message.success('通用模块已新增。')
+  } catch (error) {
+    message.error(error instanceof Error ? error.message : '新增通用模块失败。')
+  } finally {
+    creatingGenericModule.value = false
+  }
+}
+
+function handleDeleteGenericModule(module: GenericModuleRecord) {
+  dialog.warning({
+    title: '确认删除通用模块',
+    content: `删除“${module.name}”会同时删除该模块下的错题、知识点、标签和 AI 标签推荐绑定。确认继续？`,
+    positiveText: '删除',
+    negativeText: '取消',
+    onPositiveClick: () => {
+      void deleteGenericModule(module)
+    },
+  })
+}
+
+async function deleteGenericModule(module: GenericModuleRecord) {
+  deletingGenericModuleId.value = module.id
+
+  try {
+    await genericModulesStore.deleteModule(module.id)
+    message.success(`已删除通用模块：${module.name}`)
+  } catch (error) {
+    message.error(error instanceof Error ? error.message : '删除通用模块失败。')
+  } finally {
+    deletingGenericModuleId.value = ''
+  }
+}
 
 async function handleExportData() {
   exporting.value = true
@@ -251,6 +371,23 @@ function subscribeMigrationProgress() {
   gap: 16px;
   min-height: 34px;
   font-size: 14px;
+}
+
+.generic-module-create {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.generic-module-row {
+  min-height: 38px;
+}
+
+.module-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .migration-alert {

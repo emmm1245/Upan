@@ -15,6 +15,7 @@ import { ensureDatabaseReady } from './db/database'
 import { aiRoutes } from './routes/ai'
 import { bookshelfRoutes } from './routes/bookshelf'
 import { englishRoutes } from './routes/english'
+import { genericModuleRoutes } from './routes/generic-modules'
 import { mathRoutes } from './routes/math'
 import { petRoutes } from './routes/pet'
 import { uagentRoutes } from './routes/uagent'
@@ -86,6 +87,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
           { name: 'System', description: '系统与健康检查接口。' },
           { name: 'AI', description: 'AI 模板管理与功能绑定接口。' },
           { name: 'English', description: '英语模块的词典、生词和文章相关接口。' },
+          { name: 'GenericModules', description: '用户自定义通用模块的标签、错题和知识点相关接口。' },
           { name: 'Math', description: '数学模块的标签、错题和知识点相关接口。' },
           { name: 'Pet', description: '宠物模块的资源导入、展示和激活接口。' },
           { name: 'UAgent', description: 'UAgent 沉浸式工作台的会话、运行与对话接口。' },
@@ -180,6 +182,10 @@ export async function buildApp(options: BuildAppOptions = {}) {
   await app.register(mathRoutes, {
     prefix: '/api/math',
     runtimeMode,
+  })
+
+  await app.register(genericModuleRoutes, {
+    prefix: '/api/generic-modules',
   })
 
   await app.register(petRoutes, {

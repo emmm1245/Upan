@@ -116,6 +116,51 @@ export function createCoreTables(db: Database.Database) {
       FOREIGN KEY (item_id) REFERENCES math_items(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS study_modules (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      kind TEXT NOT NULL DEFAULT 'generic',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS generic_tags (
+      id TEXT PRIMARY KEY,
+      module_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      sort INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      UNIQUE (module_id, name),
+      FOREIGN KEY (module_id) REFERENCES study_modules(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS generic_items (
+      id TEXT PRIMARY KEY,
+      module_id TEXT NOT NULL,
+      type TEXT NOT NULL,
+      content_md TEXT NOT NULL,
+      answer_md TEXT NOT NULL DEFAULT '',
+      source TEXT NOT NULL,
+      recorded_at TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (module_id) REFERENCES study_modules(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS generic_item_tags (
+      item_id TEXT NOT NULL,
+      tag_id TEXT NOT NULL,
+      PRIMARY KEY (item_id, tag_id),
+      FOREIGN KEY (item_id) REFERENCES generic_items(id) ON DELETE CASCADE,
+      FOREIGN KEY (tag_id) REFERENCES generic_tags(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_generic_items_module_type_recorded
+    ON generic_items(module_id, type, recorded_at DESC, created_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_generic_tags_module_sort
+    ON generic_tags(module_id, sort ASC, created_at ASC);
+
     CREATE TABLE IF NOT EXISTS bookshelf_books (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,

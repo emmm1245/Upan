@@ -1,5 +1,6 @@
 // 这个文件用于封装 AI 模块的基础数据库读取逻辑。
 import { getDatabase } from '../../db/database'
+import { getGenericTagSuggestFeatureKey, listGenericModules } from '../generic-module/repository'
 import { aiFeatureDefinitions, findAiFeatureDefinition } from './feature-definitions'
 import { applyResolvedCapabilitiesToModel } from './model-capabilities'
 import { buildPresetTemplateId, getAiProviderPreset, isPresetAiProviderType, type AiProviderType } from './provider-presets'
@@ -40,6 +41,15 @@ export type AiFeatureBindingRecord = {
   model: string
   temperature: number
   timeoutMs: number
+}
+
+export type AiFeatureRecord = {
+  key: string
+  name: string
+  description: string
+  moduleKey: string
+  moduleLabel: string
+  binding: AiFeatureBindingRecord | null
 }
 
 type TemplateRow = {
@@ -138,7 +148,7 @@ export function hasAiApiBindingDefinition(bindingKey: string) {
   return aiApiBindingDefinitions.some((item) => item.key === bindingKey)
 }
 
-export function listAiFeatures() {
+export function listAiFeatures(): AiFeatureRecord[] {
   const db = getDatabase()
   const bindingRows = db
     .prepare('SELECT feature_key, template_id, model, temperature, timeout_ms FROM ai_feature_bindings')
@@ -157,10 +167,26 @@ export function listAiFeatures() {
     ]),
   )
 
-  return aiFeatureDefinitions.map((definition) => ({
-    ...definition,
-    binding: bindings.get(definition.key) ?? null,
-  }))
+  return [
+    ...aiFeatureDefinitions.map((definition) => ({
+      ...definition,
+      moduleKey: getStaticFeatureModuleKey(definition.key),
+      moduleLabel: getStaticFeatureModuleLabel(definition.key),
+      binding: bindings.get(definition.key) ?? null,
+    })),
+    ...listGenericModules().map((module) => {
+      const key = getGenericTagSuggestFeatureKey(module.id)
+
+      return {
+        key,
+        name: `${module.name}标签推荐`,
+        description: `用于根据${module.name}错题或知识点内容，从现有标签中推荐最多三个合适标签。`,
+        moduleKey: `generic:${module.id}`,
+        moduleLabel: module.name,
+        binding: bindings.get(key) ?? null,
+      }
+    }),
+  ]
 }
 
 export function createAiTemplate(id: string, input: AiTemplateInput): AiTemplateRecord {
@@ -286,7 +312,7 @@ export function saveAiFeatureBinding(featureKey: string, input: AiFeatureBinding
 }
 
 export function hasAiFeatureDefinition(featureKey: string) {
-  return Boolean(findAiFeatureDefinition(featureKey))
+  return Boolean(findAiFeatureDefinition(featureKey) || findGenericFeatureDefinition(featureKey))
 }
 
 export function getAiFeatureBindingByKey(featureKey: string) {
@@ -330,6 +356,33 @@ function mapTemplateRow(row: TemplateRow): AiTemplateRecord {
     defaultModel: models.some((model) => model.id === row.default_model) ? row.default_model : (models[0]?.id ?? ''),
     stream: Boolean(row.stream),
     isPreset: isPresetTemplateRow(row.id, providerType),
+  }
+}
+
+function findGenericFeatureDefinition(featureKey: string) {
+  return listGenericModules().find((module) => getGenericTagSuggestFeatureKey(module.id) === featureKey) ?? null
+}
+
+function getStaticFeatureModuleKey(featureKey: string) {
+  return featureKey.split('.')[0] || 'other'
+}
+
+function getStaticFeatureModuleLabel(featureKey: string) {
+  const moduleKey = getStaticFeatureModuleKey(featureKey)
+
+  switch (moduleKey) {
+    case 'english':
+      return '英语'
+    case 'math':
+      return '数学'
+    case 'uagent':
+      return 'UAgent'
+    case 'bookshelf':
+      return '书架'
+    case 'demo':
+      return '通用'
+    default:
+      return '其他'
   }
 }
 
