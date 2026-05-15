@@ -10,17 +10,19 @@ const LOCKED_MODULE_KEYS = new Set(['setting'])
 
 type GlobalSettings = {
   hiddenModuleKeys: string[]
+  moduleOrderKeys: string[]
 }
 
 const defaultSettings: GlobalSettings = {
   hiddenModuleKeys: [],
+  moduleOrderKeys: [],
 }
 
 export const useGlobalSettingsStore = defineStore('global-settings', () => {
   const settings = ref<GlobalSettings>(readSettings())
 
-  const visibleModules = computed(() => studyModules.filter((module) => isModuleVisible(module.key)))
-  const configurableModules = computed(() => studyModules.filter((module) => !LOCKED_MODULE_KEYS.has(module.key)))
+  const visibleModules = computed(() => orderModules(studyModules).filter((module) => isModuleVisible(module.key)))
+  const configurableModules = computed(() => orderModules(studyModules))
 
   function isModuleVisible(moduleKey: string) {
     return !settings.value.hiddenModuleKeys.includes(moduleKey)
@@ -46,12 +48,45 @@ export const useGlobalSettingsStore = defineStore('global-settings', () => {
     writeSettings(settings.value)
   }
 
+  function setModuleOrder(moduleKeys: string[]) {
+    settings.value = {
+      ...settings.value,
+      moduleOrderKeys: moduleKeys.filter(isKnownModuleOrderKey),
+    }
+    writeSettings(settings.value)
+  }
+
+  function orderModules<T extends { key: string }>(modules: T[]) {
+    const orderIndex = new Map(settings.value.moduleOrderKeys.map((key, index) => [key, index]))
+
+    return [...modules].sort((moduleA, moduleB) => {
+      const indexA = orderIndex.get(moduleA.key)
+      const indexB = orderIndex.get(moduleB.key)
+
+      if (indexA === undefined && indexB === undefined) {
+        return 0
+      }
+
+      if (indexA === undefined) {
+        return 1
+      }
+
+      if (indexB === undefined) {
+        return -1
+      }
+
+      return indexA - indexB
+    })
+  }
+
   return {
     settings,
     visibleModules,
     configurableModules,
+    orderModules,
     isModuleVisible,
     setModuleVisible,
+    setModuleOrder,
   }
 })
 
@@ -64,6 +99,9 @@ function readSettings(): GlobalSettings {
       hiddenModuleKeys: Array.isArray(parsed.hiddenModuleKeys)
         ? parsed.hiddenModuleKeys.filter(isKnownConfigurableModuleKey)
         : defaultSettings.hiddenModuleKeys,
+      moduleOrderKeys: Array.isArray(parsed.moduleOrderKeys)
+        ? parsed.moduleOrderKeys.filter(isKnownModuleOrderKey)
+        : defaultSettings.moduleOrderKeys,
     }
   } catch {
     return { ...defaultSettings }
@@ -77,5 +115,10 @@ function writeSettings(settings: GlobalSettings) {
 function isKnownConfigurableModuleKey(moduleKey: unknown): moduleKey is StudyModule['key'] {
   return typeof moduleKey === 'string'
     && !LOCKED_MODULE_KEYS.has(moduleKey)
+    && (studyModules.some((module) => module.key === moduleKey) || moduleKey.startsWith('generic:'))
+}
+
+function isKnownModuleOrderKey(moduleKey: unknown): moduleKey is StudyModule['key'] {
+  return typeof moduleKey === 'string'
     && (studyModules.some((module) => module.key === moduleKey) || moduleKey.startsWith('generic:'))
 }

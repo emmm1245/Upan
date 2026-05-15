@@ -139,10 +139,10 @@ onUnmounted(() => {
   highFrequencyWordStore.deactivate()
 })
 
-const allModules = computed(() => [
+const allModules = computed(() => globalSettingsStore.orderModules([
   ...studyModules,
   ...genericModulesStore.runtimeModules,
-])
+]))
 
 const currentModule = computed(() => findRuntimeModuleByPath(route.path) ?? uiStore.activeModule ?? findModuleByPath(route.path))
 

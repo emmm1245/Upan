@@ -9,31 +9,53 @@
         </div>
       </div>
 
-      <n-list class="module-list" hoverable clickable>
-        <n-list-item
+      <VueDraggable
+        v-model="moduleDisplayEntries"
+        tag="div"
+        class="module-list"
+        draggable=".module-list-item"
+        filter=".module-actions, .module-actions *"
+        ghost-class="module-list-item-ghost"
+        chosen-class="module-list-item-chosen"
+        drag-class="module-list-item-dragging"
+        :animation="160"
+        :force-fallback="true"
+        :fallback-on-body="true"
+        :fallback-tolerance="4"
+        :scroll="true"
+        :bubble-scroll="true"
+        :scroll-sensitivity="48"
+        :scroll-speed="12"
+      >
+        <div
           v-for="module in moduleDisplayEntries"
           :key="module.key"
+          class="module-list-item"
+          :class="{ 'generic-module-row': module.kind === 'generic' }"
+          :data-module-key="module.key"
         >
-          <div class="module-row" :class="{ 'generic-module-row': module.kind === 'generic' }">
+          <div class="module-title">
+            <n-icon class="module-drag-icon" :component="Menu" />
             <span>{{ module.label }}</span>
-            <div class="module-actions">
-              <n-button
-                v-if="module.kind === 'generic'"
-                tertiary
-                type="error"
-                :loading="deletingGenericModuleId === module.id"
-                @click="handleDeleteGenericModule(module.record)"
-              >
-                删除
-              </n-button>
-              <n-switch
-                :value="globalSettingsStore.isModuleVisible(module.key)"
-                @update:value="(value) => globalSettingsStore.setModuleVisible(module.key, value)"
-              />
-            </div>
           </div>
-        </n-list-item>
-      </n-list>
+          <div class="module-actions">
+            <n-button
+              v-if="module.kind === 'generic'"
+              tertiary
+              type="error"
+              :loading="deletingGenericModuleId === module.id"
+              @click="handleDeleteGenericModule(module.record)"
+            >
+              删除
+            </n-button>
+            <n-switch
+              :value="globalSettingsStore.isModuleVisible(module.key)"
+              :disabled="!module.canToggle"
+              @update:value="(value) => globalSettingsStore.setModuleVisible(module.key, value)"
+            />
+          </div>
+        </div>
+      </VueDraggable>
 
       <n-divider />
 
@@ -117,14 +139,15 @@ import {
   NButton,
   NCard,
   NDivider,
+  NIcon,
   NInput,
-  NList,
-  NListItem,
   NProgress,
   NSwitch,
   useDialog,
   useMessage,
 } from 'naive-ui'
+import { Menu } from '@vicons/ionicons5'
+import { VueDraggable } from 'vue-draggable-plus'
 
 import { getDesktopBridge } from '../../app/config/desktop'
 import { type GenericModuleRecord } from '../../app/api/generic-modules'
@@ -149,11 +172,13 @@ const migrationProgress = ref({
   status: 'default' as 'default' | 'success' | 'error',
 })
 const removeMigrationProgressListener = subscribeMigrationProgress()
+
 type ModuleDisplayEntry =
   | {
       key: string
       label: string
       kind: 'builtin'
+      canToggle: boolean
     }
   | {
       key: string
@@ -161,22 +186,15 @@ type ModuleDisplayEntry =
       kind: 'generic'
       id: string
       record: GenericModuleRecord
+      canToggle: true
     }
 
-const moduleDisplayEntries = computed<ModuleDisplayEntry[]>(() => [
-  ...globalSettingsStore.configurableModules.map((module) => ({
-    key: module.key,
-    label: module.label,
-    kind: 'builtin' as const,
-  })),
-  ...genericModulesStore.modules.map((module) => ({
-    key: `generic:${module.id}`,
-    label: module.name,
-    kind: 'generic' as const,
-    id: module.id,
-    record: module,
-  })),
-])
+const moduleDisplayEntries = computed<ModuleDisplayEntry[]>({
+  get: () => globalSettingsStore.orderModules(createModuleDisplayEntries()),
+  set: (entries) => {
+    globalSettingsStore.setModuleOrder(entries.map((module) => module.key))
+  },
+})
 
 onBeforeUnmount(() => {
   removeMigrationProgressListener()
@@ -228,6 +246,25 @@ async function deleteGenericModule(module: GenericModuleRecord) {
   } finally {
     deletingGenericModuleId.value = ''
   }
+}
+
+function createModuleDisplayEntries(): ModuleDisplayEntry[] {
+  return [
+    ...globalSettingsStore.configurableModules.map((module) => ({
+      key: module.key,
+      label: module.label,
+      kind: 'builtin' as const,
+      canToggle: module.key !== 'setting',
+    })),
+    ...genericModulesStore.modules.map((module) => ({
+      key: `generic:${module.id}`,
+      label: module.name,
+      kind: 'generic' as const,
+      id: module.id,
+      record: module,
+      canToggle: true as const,
+    })),
+  ]
 }
 
 async function handleExportData() {
@@ -361,16 +398,64 @@ function subscribeMigrationProgress() {
 }
 
 .module-list {
+  display: flex;
+  flex-direction: column;
   margin: 0 -8px -4px;
 }
 
-.module-row {
+.module-list-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  min-height: 34px;
+  min-height: 46px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: grab;
   font-size: 14px;
+  transition: background-color 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
+  user-select: none;
+}
+
+.module-list-item:hover {
+  background: var(--upan-surface-bg-hover);
+}
+
+.module-list-item-chosen {
+  background: color-mix(in srgb, var(--upan-surface-bg) 92%, var(--upan-strong-text) 8%);
+}
+
+.module-list-item-ghost {
+  opacity: 0.42;
+  background: var(--upan-surface-bg-hover);
+}
+
+.module-list-item-dragging {
+  position: relative;
+  z-index: 2;
+  cursor: grabbing;
+  opacity: 0.88;
+  background: color-mix(in srgb, var(--upan-surface-bg) 88%, var(--upan-strong-text) 12%);
+  box-shadow: 0 8px 22px rgba(17, 17, 17, 0.12);
+}
+
+.module-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+
+.module-drag-icon {
+  flex-shrink: 0;
+  color: var(--upan-muted-text);
+  font-size: 17px;
+}
+
+.module-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .generic-module-create {
@@ -381,7 +466,7 @@ function subscribeMigrationProgress() {
 }
 
 .generic-module-row {
-  min-height: 38px;
+  min-height: 48px;
 }
 
 .module-actions {

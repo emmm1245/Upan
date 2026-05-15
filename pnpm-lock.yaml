@@ -191,8 +191,8 @@ importers:
         specifier: ^0.16.40
         version: 0.16.40
       markstream-vue:
-        specifier: file:D:/1second desktop/code/1github/AIAbout/markstream-vue/markstream-vue-0.0.14-beta.7.tgz
-        version: file:../1github/AIAbout/markstream-vue/markstream-vue-0.0.14-beta.7.tgz(katex@0.16.40)(mermaid@11.14.0)(vue@3.5.30(typescript@5.9.3))
+        specifier: ^0.0.14-beta.8
+        version: 0.0.14-beta.8(katex@0.16.40)(mermaid@11.14.0)(vue@3.5.30(typescript@5.9.3))
       md-editor-v3:
         specifier: ^6.4.2
         version: 6.4.2(vue@3.5.30(typescript@5.9.3))
@@ -214,6 +214,9 @@ importers:
       vue:
         specifier: ^3.5.30
         version: 3.5.30(typescript@5.9.3)
+      vue-draggable-plus:
+        specifier: ^0.6.1
+        version: 0.6.1(@types/sortablejs@1.15.9)
       vue-router:
         specifier: ^5.0.4
         version: 5.0.4(@vue/compiler-sfc@3.5.30)(pinia@3.0.4(typescript@5.9.3)(vue@3.5.30(typescript@5.9.3)))(vue@3.5.30(typescript@5.9.3))
@@ -1441,6 +1444,9 @@ packages:
 
   '@types/responselike@1.0.3':
     resolution: {integrity: sha512-H/+L+UkTV33uf49PH5pCAUBVPNj2nDBXTN+qS1dOwyyg24l3CcicicCA7ca+HMvJBZcFgl5r8e+RR6elsb4Lyw==}
+
+  '@types/sortablejs@1.15.9':
+    resolution: {integrity: sha512-7HP+rZGE2p886PKV9c9OJzLBI6BBJu1O7lJGYnPyG3fS4/duUCcngkNCjsLwIMV+WMqANe3tt4irrXHSIe68OQ==}
 
   '@types/trusted-types@2.0.7':
     resolution: {integrity: sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==}
@@ -3005,9 +3011,8 @@ packages:
   markstream-core@0.0.1:
     resolution: {integrity: sha512-Ka4PUJPe3nyY+oUsdUs/qp7vQsd/53LuyLqeQci1h8ao7SRcTi6hgEfVRpPDDv5Y/cHz25TaYSLIE2dYvKtl4g==}
 
-  markstream-vue@file:../1github/AIAbout/markstream-vue/markstream-vue-0.0.14-beta.7.tgz:
-    resolution: {integrity: sha512-xdBigjVl+cEAkDXL/ByCNec4KBZMtVgln7dIG/pxuUa04ZJ9EzYZZFAQR9MP9LoWKlRcYmm4VFZajip/3lYBXQ==, tarball: file:../1github/AIAbout/markstream-vue/markstream-vue-0.0.14-beta.7.tgz}
-    version: 0.0.14-beta.7
+  markstream-vue@0.0.14-beta.8:
+    resolution: {integrity: sha512-LAnP/uRu6IrowmAdJSxz9aVhr+VBIvFUQeotmlaICK6QKNoB9CLd5bD/m3By/tys3uCddJ8cy7STXzd6CKqRuw==}
     hasBin: true
     peerDependencies:
       '@antv/infographic': ^0.2.3
@@ -3703,8 +3708,8 @@ packages:
     resolution: {integrity: sha512-DvEy55V3DB7uknRo+4iOGT5fP1slR8wQohVdknigZPMpMstaKJQWhwiYBACJE3Ul2pTnATihhBYnRhZQHGBiRw==}
     engines: {node: '>= 0.8'}
 
-  stream-markdown-parser@0.0.94:
-    resolution: {integrity: sha512-IEMrdsmWY7Jxiq9Pa+9VT/ltw1bagNNsfoX4yeJwmCbw7od0x/qxiX7Fb2VJCX6NlOsNG4bE49o44bFS9tLJtA==}
+  stream-markdown-parser@0.0.95:
+    resolution: {integrity: sha512-ZFMAYsrManQrb/2IopWZkZraoGRr5WaiRuAsZTWLCFulNPJdPku9r4+NqkEBBQ3kcybX/1BFREuldizK4OwSHA==}
 
   string-argv@0.3.2:
     resolution: {integrity: sha512-aqD2Q0144Z+/RqG52NeHEkZauTAUWJO8c6yTftGJKO3Tja5tUgIfmIl6kExvhtxSDP7fXB6DvzkfMpCd/F3G+Q==}
@@ -4011,6 +4016,15 @@ packages:
 
   vscode-uri@3.1.0:
     resolution: {integrity: sha512-/BpdSx+yCQGnCvecbyXdxHDkuk55/G3xwnC0GqY4gmQ3j+A+g8kzzgB4Nk/SINjqn6+waqw3EgbVF2QKExkRxQ==}
+
+  vue-draggable-plus@0.6.1:
+    resolution: {integrity: sha512-FbtQ/fuoixiOfTZzG3yoPl4JAo9HJXRHmBQZFB9x2NYCh6pq0TomHf7g5MUmpaDYv+LU2n6BPq2YN9sBO+FbIg==}
+    peerDependencies:
+      '@types/sortablejs': ^1.15.0
+      '@vue/composition-api': '*'
+    peerDependenciesMeta:
+      '@vue/composition-api':
+        optional: true
 
   vue-router@5.0.4:
     resolution: {integrity: sha512-lCqDLCI2+fKVRl2OzXuzdSWmxXFLQRxQbmHugnRpTMyYiT+hNaycV0faqG5FBHDXoYrZ6MQcX87BvbY8mQ20Bg==}
@@ -5461,6 +5475,8 @@ snapshots:
   '@types/responselike@1.0.3':
     dependencies:
       '@types/node': 25.5.0
+
+  '@types/sortablejs@1.15.9': {}
 
   '@types/trusted-types@2.0.7':
     optional: true
@@ -7265,12 +7281,12 @@ snapshots:
 
   markstream-core@0.0.1: {}
 
-  markstream-vue@file:../1github/AIAbout/markstream-vue/markstream-vue-0.0.14-beta.7.tgz(katex@0.16.40)(mermaid@11.14.0)(vue@3.5.30(typescript@5.9.3)):
+  markstream-vue@0.0.14-beta.8(katex@0.16.40)(mermaid@11.14.0)(vue@3.5.30(typescript@5.9.3)):
     dependencies:
       '@chenglou/pretext': 0.0.5
       '@floating-ui/dom': 1.7.6
       markstream-core: 0.0.1
-      stream-markdown-parser: 0.0.94
+      stream-markdown-parser: 0.0.95
       vue: 3.5.30(typescript@5.9.3)
     optionalDependencies:
       katex: 0.16.40
@@ -8001,7 +8017,7 @@ snapshots:
 
   statuses@2.0.2: {}
 
-  stream-markdown-parser@0.0.94:
+  stream-markdown-parser@0.0.95:
     dependencies:
       markdown-it-container: 4.0.0
       markdown-it-footnote: 4.0.0
@@ -8305,6 +8321,10 @@ snapshots:
       vscode-languageserver-protocol: 3.17.5
 
   vscode-uri@3.1.0: {}
+
+  vue-draggable-plus@0.6.1(@types/sortablejs@1.15.9):
+    dependencies:
+      '@types/sortablejs': 1.15.9
 
   vue-router@5.0.4(@vue/compiler-sfc@3.5.30)(pinia@3.0.4(typescript@5.9.3)(vue@3.5.30(typescript@5.9.3)))(vue@3.5.30(typescript@5.9.3)):
     dependencies:
