@@ -14,7 +14,7 @@
         tag="div"
         class="module-list"
         draggable=".module-list-item"
-        filter=".module-actions, .module-actions *"
+        handle=".module-drag-icon"
         ghost-class="module-list-item-ghost"
         chosen-class="module-list-item-chosen"
         drag-class="module-list-item-dragging"
@@ -36,14 +36,53 @@
         >
           <div class="module-title">
             <n-icon class="module-drag-icon" :component="Menu" />
-            <span>{{ module.label }}</span>
+            <template v-if="module.kind === 'generic' && editingGenericModuleId === module.id">
+              <n-input
+                v-model:value="editingGenericModuleName"
+                size="small"
+                class="module-rename-input"
+                :disabled="renamingGenericModuleId === module.id"
+                @keyup.enter="handleConfirmRenameGenericModule(module.record)"
+                @keyup.esc="handleCancelRenameGenericModule"
+              />
+              <n-button
+                quaternary
+                size="small"
+                class="module-inline-action"
+                :disabled="renamingGenericModuleId === module.id"
+                @click="handleCancelRenameGenericModule"
+              >
+                ×
+              </n-button>
+              <n-button
+                quaternary
+                size="small"
+                type="primary"
+                class="module-inline-action"
+                :loading="renamingGenericModuleId === module.id"
+                :disabled="!editingGenericModuleName.trim()"
+                @click="handleConfirmRenameGenericModule(module.record)"
+              >
+                √
+              </n-button>
+            </template>
+            <span v-else>{{ module.label }}</span>
           </div>
           <div class="module-actions">
+            <n-button
+              v-if="module.kind === 'generic' && editingGenericModuleId !== module.id"
+              tertiary
+              :disabled="Boolean(editingGenericModuleId)"
+              @click="handleStartRenameGenericModule(module.record)"
+            >
+              重命名
+            </n-button>
             <n-button
               v-if="module.kind === 'generic'"
               tertiary
               type="error"
               :loading="deletingGenericModuleId === module.id"
+              :disabled="editingGenericModuleId === module.id"
               @click="handleDeleteGenericModule(module.record)"
             >
               删除
@@ -163,6 +202,9 @@ const importing = ref(false)
 const draftGenericModuleName = ref('')
 const creatingGenericModule = ref(false)
 const deletingGenericModuleId = ref('')
+const renamingGenericModuleId = ref('')
+const editingGenericModuleId = ref('')
+const editingGenericModuleName = ref('')
 const migrationProgress = ref({
   visible: false,
   title: '',
@@ -220,6 +262,42 @@ async function handleCreateGenericModule() {
     message.error(error instanceof Error ? error.message : '新增通用模块失败。')
   } finally {
     creatingGenericModule.value = false
+  }
+}
+
+function handleStartRenameGenericModule(module: GenericModuleRecord) {
+  editingGenericModuleId.value = module.id
+  editingGenericModuleName.value = module.name
+}
+
+function handleCancelRenameGenericModule() {
+  editingGenericModuleId.value = ''
+  editingGenericModuleName.value = ''
+}
+
+async function handleConfirmRenameGenericModule(module: GenericModuleRecord) {
+  const name = editingGenericModuleName.value.trim()
+
+  if (!name) {
+    message.warning('模块名称不能为空。')
+    return
+  }
+
+  if (name === module.name) {
+    handleCancelRenameGenericModule()
+    return
+  }
+
+  renamingGenericModuleId.value = module.id
+
+  try {
+    await genericModulesStore.renameModule(module.id, name)
+    handleCancelRenameGenericModule()
+    message.success('通用模块已重命名。')
+  } catch (error) {
+    message.error(error instanceof Error ? error.message : '重命名通用模块失败。')
+  } finally {
+    renamingGenericModuleId.value = ''
   }
 }
 
@@ -411,7 +489,6 @@ function subscribeMigrationProgress() {
   min-height: 46px;
   padding: 6px 12px;
   border-radius: 6px;
-  cursor: grab;
   font-size: 14px;
   transition: background-color 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
   user-select: none;
@@ -433,7 +510,6 @@ function subscribeMigrationProgress() {
 .module-list-item-dragging {
   position: relative;
   z-index: 2;
-  cursor: grabbing;
   opacity: 0.88;
   background: color-mix(in srgb, var(--upan-surface-bg) 88%, var(--upan-strong-text) 12%);
   box-shadow: 0 8px 22px rgba(17, 17, 17, 0.12);
@@ -444,18 +520,35 @@ function subscribeMigrationProgress() {
   align-items: center;
   min-width: 0;
   gap: 8px;
+  flex: 1;
 }
 
 .module-drag-icon {
   flex-shrink: 0;
   color: var(--upan-muted-text);
   font-size: 17px;
+  cursor: grab;
+}
+
+.module-drag-icon:active {
+  cursor: grabbing;
 }
 
 .module-title span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.module-rename-input {
+  max-width: 220px;
+}
+
+.module-inline-action {
+  flex-shrink: 0;
+  width: 28px;
+  padding: 0;
+  font-size: 16px;
 }
 
 .generic-module-create {

@@ -58,6 +58,12 @@ export async function createGenericModule(input: { name: string }) {
   return response.data.item
 }
 
+export async function updateGenericModule(moduleId: string, input: { name: string }) {
+  const response = await apiClient.patch<{ item: GenericModuleRecord }>(`/generic-modules/${moduleId}`, input)
+
+  return response.data.item
+}
+
 export async function deleteGenericModule(moduleId: string) {
   await apiClient.delete(`/generic-modules/${moduleId}`)
 }

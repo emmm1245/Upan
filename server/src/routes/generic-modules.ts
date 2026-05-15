@@ -25,6 +25,7 @@ import {
   listGenericPoints,
   listGenericTags,
   updateGenericMistake,
+  updateGenericModule,
   updateGenericPoint,
 } from '../modules/generic-module/repository'
 import {
@@ -110,6 +111,64 @@ export const genericModuleRoutes: FastifyPluginAsync = async (app) => {
 
       return {
         message: error instanceof Error ? error.message : '创建通用模块失败。',
+      }
+    }
+  })
+
+  app.patch('/:moduleId', {
+    schema: {
+      tags: ['GenericModules'],
+      summary: '更新用户自定义通用模块名称',
+      params: moduleIdParamsSchema(),
+      body: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+        },
+        required: ['name'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: genericModuleSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const moduleId = readModuleId(request.params)
+
+    if (!moduleId || !getGenericModuleById(moduleId)) {
+      reply.code(404)
+
+      return {
+        message: '通用模块不存在。',
+      }
+    }
+
+    try {
+      const item = updateGenericModule(moduleId, normalizeGenericModuleInput(request.body), new Date().toISOString())
+
+      if (!item) {
+        reply.code(404)
+
+        return {
+          message: '通用模块不存在。',
+        }
+      }
+
+      return {
+        item,
+      }
+    } catch (error) {
+      reply.code(400)
+
+      return {
+        message: error instanceof Error ? error.message : '更新通用模块失败。',
       }
     }
   })

@@ -7,6 +7,7 @@ import {
   deleteGenericModule,
   fetchGenericModules,
   type GenericModuleRecord,
+  updateGenericModule,
 } from '../api/generic-modules'
 import { type StudyModule } from '../config/modules'
 
@@ -47,6 +48,13 @@ export const useGenericModulesStore = defineStore('generic-modules', () => {
     modules.value = modules.value.filter((module) => module.id !== moduleId)
   }
 
+  async function renameModule(moduleId: string, name: string) {
+    const item = await updateGenericModule(moduleId, { name })
+    modules.value = modules.value.map((module) => (module.id === moduleId ? item : module))
+
+    return item
+  }
+
   function findModuleById(moduleId: string) {
     return modules.value.find((module) => module.id === moduleId)
   }
@@ -63,6 +71,7 @@ export const useGenericModulesStore = defineStore('generic-modules', () => {
     loadModules,
     createModule,
     deleteModule,
+    renameModule,
     findModuleById,
     findRuntimeModuleByPath,
   }

@@ -179,6 +179,9 @@ import {
   saveAiFeatureBinding,
   type AiFeatureItem,
 } from '../../app/api/ai'
+import { studyModules } from '../../app/config/modules'
+import { useGenericModulesStore } from '../../app/store/generic-modules'
+import { useGlobalSettingsStore } from '../../app/store/global-settings'
 import { getErrorMessage } from '../../app/utils/error'
 
 type TemplateOption = {
@@ -210,6 +213,8 @@ const statusOptions = [
 ]
 
 const message = useMessage()
+const genericModulesStore = useGenericModulesStore()
+const globalSettingsStore = useGlobalSettingsStore()
 const features = ref<AiFeatureItem[]>([])
 const templates = ref<TemplateOption[]>([])
 const loading = ref(false)
@@ -231,7 +236,7 @@ const templateOptions = computed(() =>
 
 const boundFeatureCount = computed(() => features.value.filter((feature) => feature.binding).length)
 
-const moduleMetas = computed(() => {
+const featureModuleMetas = computed(() => {
   const metas = new Map<string, ModuleMeta>()
 
   for (const feature of features.value) {
@@ -241,12 +246,34 @@ const moduleMetas = computed(() => {
 
     metas.set(feature.moduleKey, {
       key: feature.moduleKey,
-      label: feature.moduleLabel,
+      label: getCurrentModuleLabel(feature),
       description: getModuleDescription(feature),
     })
   }
 
   return Array.from(metas.values())
+})
+
+const orderedFeatureModules = computed(() => {
+  const featureModuleKeys = new Set(featureModuleMetas.value.map((module) => module.key))
+
+  return globalSettingsStore.orderModules([
+    ...studyModules,
+    ...genericModulesStore.runtimeModules,
+  ]).filter((module) => featureModuleKeys.has(module.key))
+})
+
+const moduleMetas = computed(() => {
+  const metaMap = new Map(featureModuleMetas.value.map((module) => [module.key, module]))
+  const orderedMetas = orderedFeatureModules.value
+    .map((module) => metaMap.get(module.key))
+    .filter((module): module is ModuleMeta => Boolean(module))
+  const orderedKeys = new Set(orderedMetas.map((module) => module.key))
+
+  return [
+    ...orderedMetas,
+    ...featureModuleMetas.value.filter((module) => !orderedKeys.has(module.key)),
+  ]
 })
 
 const moduleTabOptions = computed(() => [
@@ -302,6 +329,10 @@ const filteredSections = computed<FeatureSection[]>(() => {
 })
 
 onMounted(() => {
+  if (!genericModulesStore.loaded) {
+    void genericModulesStore.loadModules()
+  }
+
   void loadFeatures()
 })
 
@@ -416,6 +447,16 @@ function isFeatureDirty(feature: AiFeatureItem) {
   )
 }
 
+function getCurrentModuleLabel(feature: AiFeatureItem) {
+  if (!feature.moduleKey.startsWith('generic:')) {
+    return feature.moduleLabel
+  }
+
+  const moduleId = feature.moduleKey.slice('generic:'.length)
+
+  return genericModulesStore.findModuleById(moduleId)?.name ?? feature.moduleLabel
+}
+
 async function handleSave(featureKey: string) {
   const draft = drafts[featureKey]
 
@@ -465,7 +506,7 @@ async function handleSave(featureKey: string) {
 
 function getModuleDescription(feature: AiFeatureItem) {
   if (feature.moduleKey.startsWith('generic:')) {
-    return `${feature.moduleLabel}模块的 AI 功能。`
+    return `${getCurrentModuleLabel(feature)}模块的 AI 功能。`
   }
 
   switch (feature.moduleKey) {

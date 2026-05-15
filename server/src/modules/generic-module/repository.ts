@@ -133,6 +133,24 @@ export function createGenericModule(id: string, input: GenericModuleInput, creat
   return getGenericModuleById(id)
 }
 
+export function updateGenericModule(id: string, input: GenericModuleInput, updatedAt: string) {
+  const db = getDatabase()
+  const result = db
+    .prepare(`
+      UPDATE study_modules
+      SET name = @name,
+          updated_at = @updated_at
+      WHERE id = @id AND kind = 'generic'
+    `)
+    .run({
+      id,
+      name: input.name,
+      updated_at: updatedAt,
+    })
+
+  return result.changes > 0 ? getGenericModuleById(id) : null
+}
+
 export function deleteGenericModule(id: string) {
   const db = getDatabase()
   const module = getGenericModuleById(id)
