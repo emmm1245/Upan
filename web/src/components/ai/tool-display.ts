@@ -2,6 +2,8 @@
 export const TOOL_DISPLAY_NAME_MAP: Record<string, string> = {
   get_today_words: '今日单词',
   todo_tool: '任务清单',
+  subagent_batch_tool: 'subAgent',
+  subagent_tool: 'subAgent',
 }
 
 export function readToolDisplayName(toolName: string) {

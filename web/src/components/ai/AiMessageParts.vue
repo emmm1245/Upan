@@ -32,6 +32,55 @@
           />
         </div>
 
+        <div v-else-if="isSubagentToolPart(item.part)" class="assistant-subagent-block">
+          <template v-if="isSubagentBatchToolPart(item.part)">
+            <div
+              v-for="subagent in getSubagentBatchPanelItems(item.part, item.index)"
+              :key="subagent.key"
+              class="assistant-subagent-item"
+            >
+              <button
+                type="button"
+                class="assistant-subagent-toggle"
+                :class="{ 'assistant-subagent-toggle-active': shouldHighlightToolPart(item.index) }"
+                :aria-expanded="isSubagentExpanded(subagent.key)"
+                @click="toggleSubagentPanel(subagent.key)"
+              >
+                <span class="assistant-subagent-title">{{ subagent.title }}</span>
+                <span class="assistant-subagent-meta">{{ subagent.meta }}</span>
+              </button>
+
+              <div
+                v-if="isSubagentExpanded(subagent.key)"
+                :ref="(element) => setSubagentPanelRef(subagent.key, element)"
+                class="assistant-subagent-panel"
+              >
+                <p class="assistant-subagent-content">{{ subagent.content }}</p>
+              </div>
+            </div>
+          </template>
+
+          <button
+            v-else
+            type="button"
+            class="assistant-subagent-toggle"
+            :class="{ 'assistant-subagent-toggle-active': shouldHighlightToolPart(item.index) }"
+            :aria-expanded="isSubagentExpanded(String(item.index))"
+            @click="toggleSubagentPanel(String(item.index))"
+          >
+            <span class="assistant-subagent-title">{{ getSubagentTitle(item.part) }}</span>
+            <span class="assistant-subagent-meta">{{ getSubagentMeta(item.part) }}</span>
+          </button>
+
+          <div
+            v-if="isSubagentExpanded(String(item.index))"
+            :ref="(element) => setSubagentPanelRef(String(item.index), element)"
+            class="assistant-subagent-panel"
+          >
+            <p class="assistant-subagent-content">{{ getSubagentContent(item.part) }}</p>
+          </div>
+        </div>
+
         <div v-else-if="isRenderableToolPart(item.part)" class="assistant-tool-block">
           <p class="assistant-tool-text" :class="{ 'assistant-tool-text-active': shouldHighlightToolPart(item.index) }">
             {{ getToolPartSummary(item.part) }}
@@ -93,7 +142,7 @@
 
 <script setup lang="ts">
 import type { FileUIPart, UIMessage } from 'ai'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ComponentPublicInstance } from 'vue'
 import { NButton } from 'naive-ui'
 
 import AiReasoningPart from './AiReasoningPart.vue'
@@ -130,6 +179,8 @@ const userTextRef = ref<HTMLElement | null>(null)
 const isUserTextExpanded = ref(false)
 const shouldClampUserText = ref(false)
 const isIntermediateExpanded = ref(false)
+const expandedSubagentPartKeys = ref(new Set<string>())
+const subagentPanelRefs = new Map<string, HTMLElement>()
 let resizeObserver: ResizeObserver | null = null
 
 const userImages = computed(() =>
@@ -184,6 +235,16 @@ function isRenderableToolPart(part: UIMessage['parts'][number]) {
   return part.type === 'dynamic-tool' || part.type.startsWith('tool-')
 }
 
+function isSubagentToolPart(part: UIMessage['parts'][number]) {
+  const toolName = readToolPartName(part)
+
+  return toolName === 'subagent_tool' || toolName === 'subagent_batch_tool'
+}
+
+function isSubagentBatchToolPart(part: UIMessage['parts'][number]) {
+  return readToolPartName(part) === 'subagent_batch_tool'
+}
+
 function isVisibleIntermediatePart(part: UIMessage['parts'][number]) {
   if (part.type === 'text') {
     return Boolean(part.text.trim())
@@ -202,15 +263,307 @@ function getToolPartSummary(part: UIMessage['parts'][number]) {
   }
 
   const state = 'state' in part && typeof part.state === 'string' ? part.state : ''
-  const toolName = part.type === 'dynamic-tool'
-    ? ('toolName' in part && typeof part.toolName === 'string' ? part.toolName : '')
-    : part.type.slice('tool-'.length)
+  const toolName = readToolPartName(part)
 
   return readToolStatusSummary({
     toolName,
     state,
     displayNames: props.toolDisplayNames,
   })
+}
+
+function readToolPartName(part: UIMessage['parts'][number]) {
+  if (!isRenderableToolPart(part)) {
+    return ''
+  }
+
+  return part.type === 'dynamic-tool'
+    ? ('toolName' in part && typeof part.toolName === 'string' ? part.toolName : '')
+    : part.type.slice('tool-'.length)
+}
+
+function getSubagentTitle(part: UIMessage['parts'][number]) {
+  if (readToolPartName(part) === 'subagent_batch_tool') {
+    return 'subAgent'
+  }
+
+  const input = readRecord('input' in part ? part.input : undefined)
+  const output = readRecord('output' in part ? part.output : undefined)
+  const role = readString(output.role) || readString(input.role) || 'research'
+
+  return `subAgent · ${role}`
+}
+
+function getSubagentMeta(part: UIMessage['parts'][number]) {
+  const state = 'state' in part && typeof part.state === 'string' ? part.state : ''
+  const output = readRecord('output' in part ? part.output : undefined)
+
+  const stepCount = typeof output.stepCount === 'number' && output.stepCount > 0 ? ` · ${output.stepCount} 步` : ''
+  const nestedPartCount = readNestedSubagentPartCount(output.message)
+  const progressCount = nestedPartCount > 0 ? ` · ${nestedPartCount} 条` : ''
+
+  if (state === 'output-error' || output.ok === false) {
+    return `失败${stepCount}${progressCount}`
+  }
+
+  if (state === 'output-available') {
+    if ('preliminary' in part && part.preliminary === true) {
+      return `执行中${stepCount}${progressCount}`
+    }
+
+    return `完成${stepCount}${progressCount}`
+  }
+
+  return `执行中${stepCount}${progressCount}`
+}
+
+function getSubagentContent(part: UIMessage['parts'][number]) {
+  if (readToolPartName(part) === 'subagent_batch_tool') {
+    return 'subAgent 已提交，等待执行记录同步。'
+  }
+
+  const input = readRecord('input' in part ? part.input : undefined)
+  const output = readRecord('output' in part ? part.output : undefined)
+  const lines = [
+    readString(input.task) ? `任务：${readString(input.task)}` : '',
+    readString(output.summary) ? `结果：${readString(output.summary)}` : '',
+    readString(output.errorMessage) ? `错误：${readString(output.errorMessage)}` : '',
+    ...readNestedSubagentMessageLines(output.message),
+    Array.isArray(output.toolNames) && output.toolNames.length > 0 ? `工具：${output.toolNames.join('、')}` : '',
+    ...readSubagentToolCallLines(output.toolCalls),
+    output.stoppedByStepLimit === true ? '提示：已达到子 Agent 步数上限。' : '',
+  ].filter(Boolean)
+
+  return lines.join('\n') || 'subAgent 已启动，等待进度更新。'
+}
+
+function getSubagentBatchPanelItems(part: UIMessage['parts'][number], partIndex: number) {
+  const input = readRecord('input' in part ? part.input : undefined)
+  const output = readRecord('output' in part ? part.output : undefined)
+  const inputTasks = readSubagentBatchInputTasks(input.tasks)
+  const outputResults = Array.isArray(output.results) ? output.results : []
+  const itemCount = Math.max(inputTasks.length, outputResults.length, 1)
+  const parentState = 'state' in part && typeof part.state === 'string' ? part.state : ''
+  const parentPreliminary = 'preliminary' in part && part.preliminary === true
+
+  return Array.from({ length: itemCount }, (_, index) => {
+    const inputTask = inputTasks[index] ?? {}
+    const outputRecord = readRecord(outputResults[index])
+    const record = {
+      ...inputTask,
+      ...outputRecord,
+    }
+
+    return {
+      key: `${partIndex}:${index}`,
+      title: getSubagentRecordTitle(record, index),
+      meta: getSubagentRecordMeta(record, parentState, parentPreliminary, outputResults.length > index),
+      content: getSubagentRecordContent(record, outputResults.length > index),
+    }
+  })
+}
+
+function readSubagentBatchInputTasks(value: unknown) {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value.map((item) => readRecord(item))
+}
+
+function getSubagentRecordTitle(record: Record<string, unknown>, index: number) {
+  const role = readString(record.role) || 'research'
+
+  return `subAgent ${index + 1} · ${role}`
+}
+
+function getSubagentRecordMeta(
+  record: Record<string, unknown>,
+  parentState: string,
+  parentPreliminary: boolean,
+  hasOutputRecord: boolean,
+) {
+  const stepCount = typeof record.stepCount === 'number' && record.stepCount > 0 ? ` · ${record.stepCount} 步` : ''
+  const nestedPartCount = readNestedSubagentPartCount(record.message)
+  const progressCount = nestedPartCount > 0 ? ` · ${nestedPartCount} 条` : ''
+
+  if (!hasOutputRecord) {
+    if (parentState === 'output-available' && !parentPreliminary) {
+      return '记录同步中'
+    }
+
+    if (parentState === 'input-streaming' || parentState === 'input-available') {
+      return '等待启动'
+    }
+
+    return '执行中'
+  }
+
+  if (record.limitExceeded === true) {
+    return `超限${stepCount}${progressCount}`
+  }
+
+  if (record.finishedAt) {
+    return `${record.ok === false ? '失败' : '完成'}${stepCount}${progressCount}`
+  }
+
+  if (record.finishReason === 'queued') {
+    return '排队'
+  }
+
+  return `执行中${stepCount}${progressCount}`
+}
+
+function getSubagentRecordContent(record: Record<string, unknown>, hasOutputRecord: boolean) {
+  const lines = [
+    readString(record.task) ? `任务：${readString(record.task)}` : '',
+    readString(record.summary) ? `结果：${readString(record.summary)}` : '',
+    readString(record.errorMessage) ? `错误：${readString(record.errorMessage)}` : '',
+    ...readNestedSubagentMessageLines(record.message),
+    Array.isArray(record.toolNames) && record.toolNames.length > 0 ? `工具：${record.toolNames.join('、')}` : '',
+    ...readSubagentToolCallLines(record.toolCalls),
+    record.stoppedByStepLimit === true ? '提示：已达到子 Agent 步数上限。' : '',
+  ].filter(Boolean)
+
+  if (lines.length > 0) {
+    return lines.join('\n')
+  }
+
+  return hasOutputRecord ? 'subAgent 已启动，等待进度更新。' : 'subAgent 已提交，等待执行记录同步。'
+}
+
+function readNestedSubagentPartCount(value: unknown) {
+  const message = readNestedSubagentMessage(value)
+
+  return message ? message.parts.filter((part) => isVisibleIntermediatePart(part)).length : 0
+}
+
+function readNestedSubagentMessageLines(value: unknown) {
+  const message = readNestedSubagentMessage(value)
+
+  if (!message) {
+    return []
+  }
+
+  const lines = message.parts.flatMap((part, index) => {
+    if (part.type === 'text') {
+      const text = part.text.trim()
+      return text ? [`内部消息 ${index + 1}：${text}`] : []
+    }
+
+    if (part.type === 'reasoning') {
+      const text = part.text.trim()
+      return text ? [`内部思考 ${index + 1}：${text}`] : []
+    }
+
+    if (isRenderableToolPart(part)) {
+      return [`内部工具 ${index + 1}：${getNestedToolPartSummary(part)}`]
+    }
+
+    return []
+  })
+
+  return lines.length > 0 ? ['内部进度：', ...lines] : []
+}
+
+function readNestedSubagentMessage(value: unknown): UIMessage | null {
+  const record = readRecord(value)
+
+  if (typeof record.id !== 'string' || typeof record.role !== 'string' || !Array.isArray(record.parts)) {
+    return null
+  }
+
+  return {
+    id: record.id,
+    role: record.role as UIMessage['role'],
+    parts: record.parts as UIMessage['parts'],
+  }
+}
+
+function getNestedToolPartSummary(part: UIMessage['parts'][number]) {
+  const state = 'state' in part && typeof part.state === 'string' ? part.state : ''
+  const toolName = readToolPartName(part)
+  const output = readRecord('output' in part ? part.output : undefined)
+  const errorText = readString('errorText' in part ? part.errorText : undefined)
+  const outputPreview = Object.keys(output).length > 0 ? `；结果 ${truncateText(JSON.stringify(output), 220)}` : ''
+  const errorPreview = errorText ? `；错误 ${errorText}` : ''
+
+  return `${readToolStatusSummary({
+    toolName,
+    state,
+    displayNames: props.toolDisplayNames,
+  })}${errorPreview}${outputPreview}`
+}
+
+function readSubagentToolCallLines(value: unknown) {
+  if (!Array.isArray(value) || value.length === 0) {
+    return []
+  }
+
+  return [
+    '工具调用：',
+    ...value.flatMap((item, index) => {
+      const record = readRecord(item)
+      const name = readString(record.name)
+
+      if (!name) {
+        return []
+      }
+
+      const status = record.status === 'failed' ? '失败' : '完成'
+      const inputPreview = readString(record.inputPreview)
+      const outputPreview = readString(record.outputPreview)
+      const errorMessage = readString(record.errorMessage)
+      const details = [
+        inputPreview ? `入参 ${inputPreview}` : '',
+        errorMessage ? `错误 ${errorMessage}` : '',
+        outputPreview && !errorMessage ? `结果 ${outputPreview}` : '',
+      ].filter(Boolean).join('；')
+
+      return `${index + 1}. ${name}：${status}${details ? `；${details}` : ''}`
+    }),
+  ]
+}
+
+function isSubagentExpanded(key: string) {
+  return expandedSubagentPartKeys.value.has(key)
+}
+
+function toggleSubagentPanel(key: string) {
+  const next = new Set(expandedSubagentPartKeys.value)
+
+  if (next.has(key)) {
+    next.delete(key)
+  } else {
+    next.add(key)
+  }
+
+  expandedSubagentPartKeys.value = next
+
+  if (next.has(key)) {
+    void scrollSubagentPanelToBottom(key)
+  }
+}
+
+function setSubagentPanelRef(key: string, element: Element | ComponentPublicInstance | null) {
+  if (element instanceof HTMLElement) {
+    subagentPanelRefs.set(key, element)
+    return
+  }
+
+  subagentPanelRefs.delete(key)
+}
+
+function readRecord(value: unknown) {
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
+}
+
+function readString(value: unknown) {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function truncateText(value: string, maxLength: number) {
+  return value.length > maxLength ? `${value.slice(0, maxLength)}...` : value
 }
 
 function shouldStreamTextPart(index: number) {
@@ -321,8 +674,44 @@ watch(
   () => `${props.message.id}:${props.streaming}:${props.message.parts.length}:${finalTextPartIndex.value}`,
   () => {
     isIntermediateExpanded.value = false
+    expandedSubagentPartKeys.value = new Set()
   },
 )
+
+watch(
+  () => subagentContentSignature(),
+  () => {
+    if (!props.streaming) {
+      return
+    }
+
+    for (const key of expandedSubagentPartKeys.value) {
+      void scrollSubagentPanelToBottom(key)
+    }
+  },
+)
+
+function subagentContentSignature() {
+  return props.message.parts
+    .map((part, index) => {
+      if (!isSubagentToolPart(part)) {
+        return ''
+      }
+
+      const output = readRecord('output' in part ? part.output : undefined)
+      return `${index}:${readString(output.summary)}:${readString(output.errorMessage)}:${JSON.stringify(output.message ?? null)}:${JSON.stringify(output.toolCalls ?? null)}:${JSON.stringify(output.results ?? null)}`
+    })
+    .join('|')
+}
+
+async function scrollSubagentPanelToBottom(key: string) {
+  await nextTick()
+  const panel = subagentPanelRefs.get(key)
+
+  if (panel) {
+    panel.scrollTop = panel.scrollHeight
+  }
+}
 
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
@@ -389,6 +778,72 @@ onBeforeUnmount(() => {
   color: var(--upan-ai-tool-text-active);
   border-color: var(--upan-ai-tool-border-active);
   background: var(--upan-ai-tool-bg-active);
+}
+
+.assistant-subagent-block {
+  padding: 8px 0;
+}
+
+.assistant-subagent-item + .assistant-subagent-item {
+  margin-top: 8px;
+}
+
+.assistant-subagent-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--upan-ai-tool-border);
+  border-radius: 8px;
+  background: var(--upan-ai-tool-bg);
+  color: var(--upan-ai-tool-text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.assistant-subagent-toggle:hover,
+.assistant-subagent-toggle-active {
+  color: var(--upan-ai-tool-text-active);
+  border-color: var(--upan-ai-tool-border-active);
+  background: var(--upan-ai-tool-bg-active);
+}
+
+.assistant-subagent-title,
+.assistant-subagent-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-subagent-meta {
+  color: inherit;
+  opacity: 0.72;
+}
+
+.assistant-subagent-panel {
+  max-height: calc(1.6em * 4 + 10px);
+  max-width: min(100%, 680px);
+  margin-top: 6px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 8px 10px;
+  border: 1px solid var(--upan-ai-tool-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--upan-ai-tool-bg) 82%, var(--n-body-color));
+}
+
+.assistant-subagent-content {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.6;
+  font-size: 13px;
+  color: var(--upan-ai-tool-text);
 }
 
 .user-text-wrap {

@@ -9,6 +9,7 @@ import {
 } from './bookshelf-notes-tool'
 import { webFetchToolDefinition } from './web-fetch-tool'
 import { memoryPatchToolDefinition, memoryReadToolDefinition } from './memory-tool'
+import { subagentBatchToolDefinition, subagentToolDefinition } from './subagent-tool'
 import { todoToolDefinition } from './todo-tool'
 import { webSearchToolDefinition } from './web-search-tool'
 import type { UAgentToolContext, UAgentToolDefinition } from './types'
@@ -16,6 +17,8 @@ import type { UAgentToolContext, UAgentToolDefinition } from './types'
 function getUAgentToolDefinitions(context: UAgentToolContext): UAgentToolDefinition[] {
   return [
     todoToolDefinition,
+    subagentBatchToolDefinition,
+    subagentToolDefinition,
     getEnglishWordsToolDefinition,
     listReadableBookshelfNotesToolDefinition,
     readBookshelfNoteLinesToolDefinition,

@@ -117,7 +117,7 @@ function normalizeMessagePartForModel(
   }
 
   if (role === 'assistant' && isToolPart(part)) {
-    return part
+    return normalizeToolPartForModel(part, report)
   }
 
   report.droppedPartCount += 1
@@ -160,4 +160,126 @@ function readToolPartState(part: UIMessage['parts'][number]) {
   }
 
   return typeof part.state === 'string' ? part.state : ''
+}
+
+function normalizeToolPartForModel(
+  part: UIMessage['parts'][number],
+  report: UAgentHistoryCleanupReport,
+) {
+  const toolName = readToolPartName(part)
+
+  if (toolName !== 'subagent_tool' || !('output' in part)) {
+    return part
+  }
+
+  report.repairedToolPartCount += 1
+
+  return {
+    type: 'text',
+    text: formatSubagentOutputForHistory(part.output),
+  } satisfies Extract<UIMessage['parts'][number], { type: 'text' }>
+}
+
+function readToolPartName(part: UIMessage['parts'][number]) {
+  if (!isToolPart(part)) {
+    return ''
+  }
+
+  if (part.type === 'dynamic-tool') {
+    return 'toolName' in part && typeof part.toolName === 'string' ? part.toolName : ''
+  }
+
+  return part.type.slice('tool-'.length)
+}
+
+function compactSubagentOutput(output: unknown) {
+  if (typeof output !== 'object' || output === null) {
+    return output
+  }
+
+  const record = output as Record<string, unknown>
+
+  return {
+    ok: record.ok === true,
+    role: typeof record.role === 'string' ? record.role : '',
+    task: typeof record.task === 'string' ? record.task : '',
+    summary: typeof record.summary === 'string' ? record.summary.slice(0, 3000) : '',
+    errorMessage: typeof record.errorMessage === 'string' ? record.errorMessage.slice(0, 1000) : '',
+    finishReason: typeof record.finishReason === 'string' ? record.finishReason : '',
+    stepCount: typeof record.stepCount === 'number' ? record.stepCount : null,
+    stoppedByStepLimit: record.stoppedByStepLimit === true,
+    toolNames: Array.isArray(record.toolNames)
+      ? record.toolNames.filter((item): item is string => typeof item === 'string').slice(0, 20)
+      : [],
+    toolCalls: compactSubagentToolCalls(record.toolCalls),
+  }
+}
+
+function compactSubagentToolCalls(value: unknown) {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value.flatMap((item) => {
+    if (typeof item !== 'object' || item === null) {
+      return []
+    }
+
+    const record = item as Record<string, unknown>
+    const name = typeof record.name === 'string' ? record.name : ''
+    const status = record.status === 'failed' ? 'failed' : 'completed'
+
+    if (!name) {
+      return []
+    }
+
+    return [{
+      name,
+      status,
+      inputPreview: typeof record.inputPreview === 'string' ? record.inputPreview.slice(0, 300) : '',
+      outputPreview: typeof record.outputPreview === 'string' ? record.outputPreview.slice(0, 300) : '',
+      errorMessage: typeof record.errorMessage === 'string' ? record.errorMessage.slice(0, 500) : '',
+    }]
+  }).slice(0, 40)
+}
+
+function formatSubagentOutputForHistory(output: unknown) {
+  const compact = compactSubagentOutput(output)
+
+  if (typeof compact !== 'object' || compact === null) {
+    return `subAgent 执行结果：${String(compact)}`
+  }
+
+  const record = compact as Record<string, unknown>
+  const lines = [
+    'subAgent 执行结果：',
+    typeof record.task === 'string' && record.task ? `任务：${record.task}` : '',
+    typeof record.summary === 'string' && record.summary ? `结果：${record.summary}` : '',
+    typeof record.errorMessage === 'string' && record.errorMessage ? `错误：${record.errorMessage}` : '',
+    typeof record.finishReason === 'string' && record.finishReason ? `结束原因：${record.finishReason}` : '',
+    typeof record.stepCount === 'number' ? `步数：${record.stepCount}` : '',
+    record.stoppedByStepLimit === true ? '提示：已达到子 Agent 步数上限。' : '',
+    Array.isArray(record.toolNames) && record.toolNames.length > 0 ? `工具：${record.toolNames.join('、')}` : '',
+    Array.isArray(record.toolCalls) && record.toolCalls.length > 0 ? `工具调用：${formatCompactToolCalls(record.toolCalls)}` : '',
+  ].filter(Boolean)
+
+  return lines.join('\n')
+}
+
+function formatCompactToolCalls(toolCalls: unknown[]) {
+  return toolCalls
+    .map((item, index) => {
+      if (typeof item !== 'object' || item === null) {
+        return ''
+      }
+
+      const record = item as Record<string, unknown>
+      const name = typeof record.name === 'string' ? record.name : ''
+      const status = record.status === 'failed' ? '失败' : '完成'
+      const errorMessage = typeof record.errorMessage === 'string' && record.errorMessage ? `：${record.errorMessage}` : ''
+
+      return name ? `${index + 1}. ${name} ${status}${errorMessage}` : ''
+    })
+    .filter(Boolean)
+    .join('；')
 }

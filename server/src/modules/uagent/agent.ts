@@ -4,6 +4,7 @@ import { ToolLoopAgent, stepCountIs, type ModelMessage, type ToolSet } from 'ai'
 import { createAiChatModel } from '../ai/provider'
 import type { AiReasoningPreferenceInput } from '../ai/reasoning-controls'
 import type { AiTemplateRecord } from '../ai/repository'
+import { UAGENT_MAX_STEPS } from './constants'
 import { buildUAgentSystemPrompt } from './prompt/build-system-prompt'
 import {
   estimateFallbackInputTokens,
@@ -91,7 +92,7 @@ export function createUAgentMainAgent(input: CreateUAgentMainAgentInput) {
     }),
     instructions,
     tools: input.tools,
-    stopWhen: stepCountIs(20),
+    stopWhen: stepCountIs(UAGENT_MAX_STEPS),
     prepareStep: async ({ stepNumber, messages }) => {
       let nextMessages = messages
 

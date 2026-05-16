@@ -11,6 +11,7 @@ import { getAiApiBindingByKey } from '../ai/repository'
 import { resolveEnabledMcpTools } from '../mcp/service'
 import { resolveAiReasoningControl, type AiReasoningControl } from '../ai/reasoning-controls'
 import { createUAgentMainAgent } from './agent'
+import { UAGENT_MAX_SUBAGENTS_PER_RUN } from './constants'
 import { readUAgentSettings } from './settings'
 import {
   hasUAgentHistoryCleanupChanges,
@@ -174,6 +175,7 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
   const { template } = resolveAiFeatureConfig(UAGENT_FEATURE_KEY)
   const modelCapability = template.models.find((model) => model.id === runtime.model) ?? null
   const tavilyBinding = getAiApiBindingByKey('tavily')
+  let subagentCount = 0
   const baseToolContext: UAgentToolContext = {
     getTodos: () => getUAgentSessionById(session.id)?.todos ?? [],
     setTodos: (todos) => {
@@ -185,6 +187,17 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
     },
     tavilyApiKey: tavilyBinding?.apiKey ?? '',
     memoryEnabled: settings.memoryEnabled,
+    appendRunEvent: (type, payload) => {
+      appendRunEvent(runId, session.id, type, payload)
+    },
+    tryStartSubagent: () => {
+      if (subagentCount >= UAGENT_MAX_SUBAGENTS_PER_RUN) {
+        return false
+      }
+
+      subagentCount += 1
+      return true
+    },
   }
   const localTools = getUAgentTools(baseToolContext)
   const localToolMetas = listUAgentToolMetas(baseToolContext)

@@ -1,5 +1,6 @@
 // 这个文件用于按分段规则构造 UAgent 的系统提示词。
 import { getUAgentToolPolicies } from '../tools/registry'
+import { UAGENT_MAX_STEPS, UAGENT_MAX_SUBAGENTS_PER_RUN } from '../constants'
 
 type UAgentRuntimeToolSnapshot = {
   localTools: Array<{
@@ -197,6 +198,8 @@ function buildRuntimeSection() {
     '7. 如果已有信息或工具结果已经足以完成用户要求，优先直接收尾并给出结果，不要额外插入无关步骤；',
     '8. 优先信任系统提示词注入的当前时间；只有确实需要再次精准确认时，才调用 get_current_time；',
     '9. 面向用户的文字以结果、结论和关键进展为主；工具调用前后可以简短说明正在做什么，但不要把回复写成冗长日志。',
+    `10. 本轮最多有 ${UAGENT_MAX_STEPS} 轮模型-工具循环；你需要根据剩余复杂度自行控制工具调用密度，避免把轮数耗尽在低价值探索上。`,
+    `11. subagent_tool 只用于清晰独立、需要较多检索/阅读/核查、或会污染主上下文的子任务；每轮最多启动 ${UAGENT_MAX_SUBAGENTS_PER_RUN} 个 subAgent；如果有 2-${UAGENT_MAX_SUBAGENTS_PER_RUN} 个可以并行的独立子任务，必须优先使用 subagent_batch_tool 一次提交，避免连续调用 subagent_tool 造成阻塞；收到结果后由你负责整合。`,
   ].join('\n')
 }
 
