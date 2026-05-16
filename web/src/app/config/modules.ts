@@ -60,6 +60,12 @@ export const studyModules: StudyModule[] = [
     ],
   },
   {
+    key: 'calendar',
+    label: '日历',
+    path: '/calendar',
+    tabs: [],
+  },
+  {
     key: 'pet',
     label: '宠物',
     path: '/pet',

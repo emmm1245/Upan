@@ -7,12 +7,14 @@
         <n-text depth="3" class="brand-subtitle">考研智能工作台</n-text>
       </div>
 
-      <n-menu
-        :value="activeModuleKey"
-        :options="menuOptions"
-        class="module-menu"
-        @update:value="handleModuleChange"
-      />
+      <n-scrollbar class="module-menu-scrollbar" trigger="hover" :size="6">
+        <n-menu
+          :value="activeModuleKey"
+          :options="menuOptions"
+          class="module-menu"
+          @update:value="handleModuleChange"
+        />
+      </n-scrollbar>
 
       <div v-if="currentHighFrequencyWord" class="high-frequency-word">
         <n-text
@@ -89,6 +91,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   NButton,
   NMenu,
+  NScrollbar,
   NTabPane,
   NTabs,
   NText,
@@ -333,11 +336,13 @@ function formatMenuDuration(milliseconds: number) {
   flex-shrink: 0;
 }
 
-.module-menu {
+.module-menu-scrollbar {
   flex: 1;
   min-height: 0;
+}
+
+.module-menu {
   padding: 4px 0;
-  overflow: auto;
 }
 
 .high-frequency-word {

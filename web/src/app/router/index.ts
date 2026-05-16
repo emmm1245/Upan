@@ -3,6 +3,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 
 import { defaultModulePath, findModuleByPath, getDefaultTabKey } from '../config/modules'
 import BookshelfView from '../../views/bookshelf/BookshelfView.vue'
+import CalendarView from '../../views/calendar/CalendarView.vue'
 import EnglishView from '../../views/english/EnglishView.vue'
 import GenericModuleView from '../../views/generic/GenericModuleView.vue'
 import MathView from '../../views/math/MathView.vue'
@@ -36,6 +37,7 @@ const router = createRouter({
     { path: '/bookshelf/books/:bookId', component: BookshelfView },
     { path: '/bookshelf/notebooks/:notebookId', component: BookshelfView },
     { path: '/pomodoro', component: PomodoroView },
+    { path: '/calendar', component: CalendarView },
     { path: '/pet', component: PetView },
     { path: '/pet-window', component: PetWindowApp },
     { path: '/generic/:moduleId', component: GenericModuleView },

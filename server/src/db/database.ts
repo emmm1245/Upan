@@ -13,6 +13,7 @@ import {
   ensureBookshelfBookReadingSessionsTable,
   ensureBookshelfMineruTables,
   ensureBookshelfNotebookColumns,
+  ensureCalendarEventColumns,
   ensureEnglishAiDictionaryTable,
   ensureGraduateDictionary,
   ensureMathDefaultTags,
@@ -47,6 +48,7 @@ function createDatabase() {
   ensureGraduateDictionary(db, runtimePaths.graduateSqlFile)
   ensureEnglishAiDictionaryTable(db)
   ensureMathItemColumns(db)
+  ensureCalendarEventColumns(db)
   ensureMathDefaultTags(db)
   ensureMathSolverColumns(db)
   ensureUAgentColumns(db)

@@ -357,6 +357,50 @@ export function createCoreTables(db: Database.Database) {
 
     CREATE INDEX IF NOT EXISTS idx_uagent_schedule_tasks_enabled
     ON uagent_schedule_tasks(enabled, updated_at DESC, id DESC);
+
+    CREATE TABLE IF NOT EXISTS calendar_events (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      tag TEXT NOT NULL DEFAULT '日程',
+      date TEXT NOT NULL,
+      is_all_day INTEGER NOT NULL DEFAULT 1,
+      start_time TEXT NOT NULL DEFAULT '',
+      end_time TEXT NOT NULL DEFAULT '',
+      repeat_type TEXT NOT NULL DEFAULT 'none',
+      repeat_end_type TEXT NOT NULL DEFAULT 'never',
+      repeat_end_date TEXT NOT NULL DEFAULT '',
+      repeat_count INTEGER NOT NULL DEFAULT 0,
+      reminder_enabled INTEGER NOT NULL DEFAULT 1,
+      reminder_type TEXT NOT NULL DEFAULT 'at_start',
+      reminder_custom_hours INTEGER NOT NULL DEFAULT 0,
+      reminder_custom_minutes INTEGER NOT NULL DEFAULT 0,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS calendar_event_completions (
+      event_id TEXT NOT NULL,
+      occurrence_date TEXT NOT NULL,
+      completed_at TEXT NOT NULL,
+      PRIMARY KEY (event_id, occurrence_date),
+      FOREIGN KEY (event_id) REFERENCES calendar_events(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS calendar_event_notifications (
+      event_id TEXT NOT NULL,
+      occurrence_date TEXT NOT NULL,
+      reminder_at TEXT NOT NULL,
+      notified_at TEXT NOT NULL,
+      PRIMARY KEY (event_id, occurrence_date, reminder_at),
+      FOREIGN KEY (event_id) REFERENCES calendar_events(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_calendar_events_date
+    ON calendar_events(date ASC, updated_at DESC, id ASC);
+
+    CREATE INDEX IF NOT EXISTS idx_calendar_events_keyword
+    ON calendar_events(title, note);
   `)
 }
 

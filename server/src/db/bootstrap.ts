@@ -257,6 +257,15 @@ export function ensureMathItemColumns(db: Database.Database) {
   `)
 }
 
+export function ensureCalendarEventColumns(db: Database.Database) {
+  const columns = db.prepare('PRAGMA table_info(calendar_events)').all() as Array<{ name: string }>
+  const columnNames = new Set(columns.map((column) => column.name))
+
+  if (!columnNames.has('tag')) {
+    db.exec("ALTER TABLE calendar_events ADD COLUMN tag TEXT NOT NULL DEFAULT '日程'")
+  }
+}
+
 export function ensureGraduateDictionary(db: Database.Database, graduateSqlFile: string) {
   const graduateTable = db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'graduate'")

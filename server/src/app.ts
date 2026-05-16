@@ -14,6 +14,7 @@ import { isEmbeddedRuntimeMode, type RuntimeMode } from './config/runtime-mode'
 import { ensureDatabaseReady } from './db/database'
 import { aiRoutes } from './routes/ai'
 import { bookshelfRoutes } from './routes/bookshelf'
+import { calendarRoutes } from './routes/calendar'
 import { englishRoutes } from './routes/english'
 import { genericModuleRoutes } from './routes/generic-modules'
 import { mathRoutes } from './routes/math'
@@ -92,6 +93,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
           { name: 'Pet', description: '宠物模块的资源导入、展示和激活接口。' },
           { name: 'UAgent', description: 'UAgent 沉浸式工作台的会话、运行与对话接口。' },
           { name: 'Bookshelf', description: '书架模块的 PDF 导入、阅读设置和书籍管理接口。' },
+          { name: 'Calendar', description: '日历模块的日程、重复和提醒接口。' },
         ],
       },
     })
@@ -190,6 +192,10 @@ export async function buildApp(options: BuildAppOptions = {}) {
 
   await app.register(petRoutes, {
     prefix: '/api/pet',
+  })
+
+  await app.register(calendarRoutes, {
+    prefix: '/api/calendar',
   })
 
   await app.register(uagentRoutes, {
