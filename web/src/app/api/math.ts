@@ -222,22 +222,10 @@ export async function fetchMathMistakes(params: {
   pageSize?: number
   includeFavorites?: boolean
 } = {}) {
-  const response = await apiClient.get<MathItemListResult>('/math/mistakes', {
-    params: {
-      keyword: params.keyword ?? '',
-      tagIds: params.tagIds ?? [],
-      dateRangeStart: params.dateRangeStart ?? '',
-      dateRangeEnd: params.dateRangeEnd ?? '',
-      page: params.page ?? 1,
-      pageSize: params.pageSize ?? 10,
-      includeFavorites: params.includeFavorites ?? false,
-    },
-    paramsSerializer: {
-      indexes: null,
-    },
+  return fetchMathItemList('/math/mistakes', {
+    ...params,
+    includeFavorites: params.includeFavorites ?? false,
   })
-
-  return response.data
 }
 
 export async function fetchMathPoints(params: {
@@ -248,21 +236,7 @@ export async function fetchMathPoints(params: {
   page?: number
   pageSize?: number
 } = {}) {
-  const response = await apiClient.get<MathItemListResult>('/math/points', {
-    params: {
-      keyword: params.keyword ?? '',
-      tagIds: params.tagIds ?? [],
-      dateRangeStart: params.dateRangeStart ?? '',
-      dateRangeEnd: params.dateRangeEnd ?? '',
-      page: params.page ?? 1,
-      pageSize: params.pageSize ?? 10,
-    },
-    paramsSerializer: {
-      indexes: null,
-    },
-  })
-
-  return response.data
+  return fetchMathItemList('/math/points', params)
 }
 
 export async function deleteMathMistake(id: string) {
@@ -509,6 +483,8 @@ export async function createMathAiFavorite(input: {
   return response.data.item
 }
 
+type MathItemListParams = NonNullable<Parameters<typeof fetchMathMistakes>[0]>
+
 function normalizeMathSolverSessionDetail(detail: MathSolverSessionDetailRecord): MathSolverSessionDetailRecord {
   return {
     session: detail.session,
@@ -535,6 +511,25 @@ function normalizeMathSolverSessionDetail(detail: MathSolverSessionDetailRecord)
         : [],
     })),
   }
+}
+
+async function fetchMathItemList(path: '/math/mistakes' | '/math/points', params: MathItemListParams = {}) {
+  const response = await apiClient.get<MathItemListResult>(path, {
+    params: {
+      keyword: params.keyword ?? '',
+      tagIds: params.tagIds ?? [],
+      dateRangeStart: params.dateRangeStart ?? '',
+      dateRangeEnd: params.dateRangeEnd ?? '',
+      page: params.page ?? 1,
+      pageSize: params.pageSize ?? 10,
+      ...(params.includeFavorites === undefined ? {} : { includeFavorites: params.includeFavorites }),
+    },
+    paramsSerializer: {
+      indexes: null,
+    },
+  })
+
+  return response.data
 }
 
 function toServerAssetUrl(url: string) {

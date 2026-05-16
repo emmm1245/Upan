@@ -281,6 +281,16 @@ const dateShortcutOptions: { label: string; value: Exclude<DateShortcut, ''> }[]
   { label: '昨日', value: 'yesterday' },
   { label: '前3日', value: 'recent-3d' },
 ]
+const itemTypeMeta = {
+  mistake: { label: '手动错题', tagType: 'default', showAnswer: true, showRecordedAt: true },
+  point: { label: '知识点', tagType: 'success', showAnswer: false, showRecordedAt: true },
+  generated_favorite: { label: '收藏题', tagType: 'info', showAnswer: true, showRecordedAt: false },
+} satisfies Record<MathItemRecord['type'], {
+  label: string
+  tagType: 'default' | 'success' | 'info'
+  showAnswer: boolean
+  showRecordedAt: boolean
+}>
 
 const route = useRoute()
 const router = useRouter()
@@ -323,7 +333,7 @@ const showAnswerField = computed(() => (
 ))
 
 const showRecordedAtField = computed(() => (
-  editingItem.value?.type === 'mistake' || editingItem.value?.type === 'point'
+  Boolean(editingItem.value && itemTypeMeta[editingItem.value.type].showRecordedAt)
 ))
 
 onMounted(() => {
@@ -464,34 +474,34 @@ function handleCancelEdit() {
 }
 
 async function handleSaveEdit() {
-  if (!editingItem.value) {
+  const item = editingItem.value
+
+  if (!item) {
     return
   }
 
   savingEdit.value = true
 
   try {
-    if (editingItem.value.type === 'mistake') {
-      await updateMathMistake(editingItem.value.id, {
+    if (item.type === 'mistake') {
+      await updateMathMistake(item.id, {
         contentMd: draftContent.value,
         answerMd: draftAnswer.value,
         recordedAt: toIsoDateTime(draftRecordedAt.value),
       })
-      message.success('错题已更新。')
-    } else if (editingItem.value.type === 'point') {
-      await updateMathPoint(editingItem.value.id, {
+    } else if (item.type === 'point') {
+      await updateMathPoint(item.id, {
         contentMd: draftContent.value,
         recordedAt: toIsoDateTime(draftRecordedAt.value),
       })
-      message.success('知识点已更新。')
     } else {
-      await updateMathGeneratedFavorite(editingItem.value.id, {
+      await updateMathGeneratedFavorite(item.id, {
         contentMd: draftContent.value,
         answerMd: draftAnswer.value,
       })
-      message.success('AI 收藏题已更新。')
     }
 
+    message.success(`${getTypeLabel(item)}已更新。`)
     handleCancelEdit()
     await loadItems()
   } catch (error) {
@@ -507,14 +517,13 @@ async function handleDelete(item: MathItemRecord) {
   try {
     if (item.type === 'mistake') {
       await deleteMathMistake(item.id)
-      message.success('错题已删除。')
     } else if (item.type === 'point') {
       await deleteMathPoint(item.id)
-      message.success('知识点已删除。')
     } else {
       await deleteMathGeneratedFavorite(item.id)
-      message.success('AI 收藏题已删除。')
     }
+
+    message.success(`${getTypeLabel(item)}已删除。`)
 
     if (editingItem.value?.id === item.id) {
       handleCancelEdit()
@@ -529,23 +538,15 @@ async function handleDelete(item: MathItemRecord) {
 }
 
 function showAnswerBlock(item: MathItemRecord) {
-  return item.type === 'mistake' || item.type === 'generated_favorite'
+  return itemTypeMeta[item.type].showAnswer
 }
 
 function getTypeLabel(item: MathItemRecord) {
-  if (item.type === 'generated_favorite') {
-    return '收藏题'
-  }
-
-  return item.type === 'point' ? '知识点' : '手动错题'
+  return itemTypeMeta[item.type].label
 }
 
 function getTypeTagType(item: MathItemRecord) {
-  if (item.type === 'generated_favorite') {
-    return 'info' as const
-  }
-
-  return item.type === 'point' ? 'success' as const : 'default' as const
+  return itemTypeMeta[item.type].tagType
 }
 
 function getDeleteConfirmText(item: MathItemRecord) {
