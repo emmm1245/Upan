@@ -99,7 +99,7 @@ const aiApiBindingDefinitions = [
   {
     key: 'mineru',
     name: 'MinerU Token',
-    description: '用于 PDF 精准解析，启用书架 PDF AI 助手。',
+    description: '用于PDF解析。',
   },
 ] as const
 
