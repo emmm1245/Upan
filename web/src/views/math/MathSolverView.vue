@@ -1,33 +1,13 @@
 <!-- 这个文件用于渲染数学模块的解题助手页，并采用紧凑聊天工作台布局。 -->
 <template>
   <section class="math-solver-page">
-    <n-alert v-if="runtimeError" type="error" :show-icon="false">
-      {{ runtimeError }}
-    </n-alert>
-
     <div class="solver-workbench">
       <header class="workbench-toolbar">
-        <div class="workbench-primary">
-          <AiContextMeter
-            v-if="contextStatus"
-            :model-id="displayModelId"
-            :used-percent="contextStatus.usedPercent"
-            :used-tokens-text="contextStatus.usedTokensText"
-            :total-tokens-text="contextStatus.windowTokensText"
-          />
+        <n-alert v-if="runtimeError" type="error" :show-icon="false" class="runtime-error">
+          {{ runtimeError }}
+        </n-alert>
 
-          <AiModelSelector
-            v-if="runtime && modelOptions.length > 0"
-            :value="runtime.model"
-            :options="modelOptions"
-            :disabled="switchingModel"
-            compact
-            label=""
-            @select="handleSelectModel"
-          />
-        </div>
-
-        <div class="workbench-actions">
+        <div class="toolbar-left">
           <AiSessionMenu
             v-if="sessions.length > 0"
             :value="currentSessionId"
@@ -40,57 +20,92 @@
             @delete="handleDeleteSession"
           />
 
-          <n-button type="primary" secondary :disabled="Boolean(runtimeError)" @click="handleCreateSession">
+          <n-button type="primary" secondary size="small" :disabled="Boolean(runtimeError)" @click="handleCreateSession">
             新聊天
           </n-button>
         </div>
+
+        <div class="toolbar-right">
+            <AiContextMeter
+              v-if="contextStatus"
+              :model-id="displayModelId"
+              :used-percent="contextStatus.usedPercent"
+              :used-tokens-text="contextStatus.usedTokensText"
+              :total-tokens-text="contextStatus.windowTokensText"
+            />
+
+            <AiModelSelector
+              v-if="runtime && modelOptions.length > 0"
+              :value="runtime.model"
+              :options="modelOptions"
+              :disabled="switchingModel"
+              compact
+              label=""
+              @select="handleSelectModel"
+            />
+
+            <n-popconfirm
+              v-if="currentSessionId"
+              :positive-button-props="{ loading: deletingSessionId === currentSessionId }"
+              @positive-click="handleDeleteSession(currentSessionId)"
+            >
+              <template #trigger>
+                <n-button quaternary size="small" type="error" :disabled="Boolean(deletingSessionId)">
+                  删除
+                </n-button>
+              </template>
+              删除后，这个解题会话和其中的图片都会一起清除。
+            </n-popconfirm>
+        </div>
       </header>
 
-      <div class="workbench-body">
-        <n-spin v-if="loadingCurrent" size="small" class="loading-wrap" />
-        <AiChat
-          v-else-if="currentDetail"
-          class="chat-workspace"
-          :key="currentDetail.session.id"
-          :chat-id="currentDetail.session.id"
-          :initial-messages="currentDetail.messages"
-          :transport="chatTransport"
-          :upload-image="uploadMathSolverImage"
-          :draft-storage-key="`upan.math.solver.draft.${currentDetail.session.id}`"
-          :disabled="Boolean(runtimeError)"
-          :disabled-reason="runtimeError"
-          empty-text="直接输入题目、思路卡点，或在支持多模态模型时上传题目截图。"
-          input-placeholder="Ctrl+Enter 发送，可附题目截图。"
-          assistant-empty-text="助手正在组织答案。"
-          @persisted="handleSessionPersisted"
-        >
-          <template #input-secondary>
-            <button
-              v-if="reasoningControl.mode === 'toggle'"
-              type="button"
-              class="reasoning-chip"
-              :class="{ 'reasoning-chip-active': reasoningEnabled }"
-              @click="handleToggleReasoning"
-            >
-              思考
-            </button>
+      <section class="workspace-panel">
+        <div class="workspace-body">
+          <n-spin v-if="loadingCurrent" size="small" class="loading-wrap" />
+          <AiChat
+            v-else-if="currentDetail"
+            class="chat-workspace"
+            :key="currentDetail.session.id"
+            :chat-id="currentDetail.session.id"
+            :initial-messages="currentDetail.messages"
+            :transport="chatTransport"
+            :upload-image="uploadMathSolverImage"
+            :draft-storage-key="`upan.math.solver.draft.${currentDetail.session.id}`"
+            :disabled="Boolean(runtimeError)"
+            :disabled-reason="runtimeError"
+            empty-text="直接输入题目、思路卡点，或在支持多模态模型时上传题目截图。"
+            input-placeholder="Ctrl+Enter 发送，可附题目截图。"
+            assistant-empty-text="助手正在组织答案。"
+            @persisted="handleSessionPersisted"
+          >
+            <template #input-secondary>
+              <button
+                v-if="reasoningControl.mode === 'toggle'"
+                type="button"
+                class="reasoning-chip"
+                :class="{ 'reasoning-chip-active': reasoningEnabled }"
+                @click="handleToggleReasoning"
+              >
+                思考
+              </button>
 
-            <n-select
-              v-else-if="reasoningControl.mode === 'effort'"
-              class="reasoning-select"
-              size="small"
-              :value="selectedReasoningEffort"
-              :options="reasoningEffortOptions"
-              :consistent-menu-width="false"
-              :fallback-option="false"
-              @update:value="handleSelectReasoningEffort"
-            />
-          </template>
-        </AiChat>
-        <section v-else class="empty-card">
-          <span>还没有可用会话。</span>
-        </section>
-      </div>
+              <n-select
+                v-else-if="reasoningControl.mode === 'effort'"
+                class="reasoning-select"
+                size="small"
+                :value="selectedReasoningEffort"
+                :options="reasoningEffortOptions"
+                :consistent-menu-width="false"
+                :fallback-option="false"
+                @update:value="handleSelectReasoningEffort"
+              />
+            </template>
+          </AiChat>
+          <section v-else class="empty-card">
+            <span>还没有可用会话。</span>
+          </section>
+        </div>
+      </section>
     </div>
   </section>
 </template>
@@ -98,7 +113,7 @@
 <script setup lang="ts">
 import { DefaultChatTransport, type UIMessage } from 'ai'
 import { computed, onMounted, ref } from 'vue'
-import { NAlert, NButton, NSelect, NSpin, type SelectOption, useMessage } from 'naive-ui'
+import { NAlert, NButton, NPopconfirm, NSelect, NSpin, type SelectOption, useMessage } from 'naive-ui'
 
 import { getApiBaseUrl } from '../../app/config/runtime'
 import { fetchAiFeatures, saveAiFeatureBinding, type AiFeatureItem } from '../../app/api/ai'
@@ -454,12 +469,13 @@ function trimTrailingZeros(value: string) {
 .math-solver-page {
   min-height: 0;
   height: 100%;
+  overflow: hidden;
 }
 
 .solver-workbench {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  gap: 12px;
+  gap: 10px;
   height: 100%;
   min-height: 0;
 }
@@ -469,47 +485,50 @@ function trimTrailingZeros(value: string) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 6px 10px;
-  border: 1px solid var(--upan-surface-border);
-  border-radius: 16px;
-  background: var(--upan-panel-bg);
-  box-shadow: var(--upan-panel-shadow);
-  backdrop-filter: blur(10px);
+  min-width: 0;
+  min-height: 34px;
 }
 
-.workbench-primary {
+.toolbar-left,
+.toolbar-right {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
+}
+
+.toolbar-left {
   flex: 1;
-  max-width: 520px;
 }
 
-.workbench-actions {
-  display: flex;
-  align-items: center;
+.toolbar-right {
   justify-content: flex-end;
-  gap: 10px;
-  min-width: 0;
   flex: none;
+}
+
+.runtime-error {
+  flex: 1;
 }
 
 .session-select {
-  width: 220px;
-  min-width: 220px;
-  max-width: 220px;
+  width: 240px;
+  min-width: 240px;
+  max-width: 240px;
   flex: none;
 }
 
-.workbench-body {
+.workspace-panel,
+.workspace-body {
   min-height: 0;
   height: 100%;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .chat-workspace {
   min-height: 0;
   height: 100%;
+  min-width: 0;
 }
 
 .reasoning-chip {
@@ -544,9 +563,10 @@ function trimTrailingZeros(value: string) {
   justify-content: center;
   min-height: 0;
   height: 100%;
-  border: 1px solid var(--upan-surface-border);
-  border-radius: 24px;
-  background: var(--upan-panel-bg);
-  box-shadow: var(--upan-panel-shadow);
+  border: 1px solid var(--upan-ai-conversation-border);
+  border-radius: 28px;
+  background: var(--upan-ai-conversation-bg);
+  box-shadow: var(--upan-ai-conversation-shadow);
+  color: var(--upan-soft-text);
 }
 </style>

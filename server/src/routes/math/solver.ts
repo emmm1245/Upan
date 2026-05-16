@@ -16,7 +16,7 @@ import {
   getMathSolverSessionDetail,
   listMathSolverSessionSummaries,
   prepareMathSolverChat,
-} from '../../modules/math/ai-solver'
+} from '../../modules/math/mathAgent/runtime'
 import { normalizeMathSolverChatInput, normalizeMathSolverSessionCreateInput } from '../../modules/math/solver-validation'
 import { buildUiMessageStreamHeaders, resolveImageExtensionByMimeType, validateMathSolverImage } from './helpers'
 import {

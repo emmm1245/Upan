@@ -72,7 +72,7 @@
         </n-tabs>
       </header>
 
-      <main class="app-content">
+      <main class="app-content" :class="{ 'app-content-fixed': isFixedContentRoute }">
         <div class="content-inner">
           <router-view v-slot="{ Component }">
             <component :is="Component" class="route-view" />
@@ -192,6 +192,7 @@ function findRuntimeModuleByPath(path: string) {
 
 function handleTabChange(tabKey: string) {
   uiStore.setActiveTab(tabKey)
+
   void router.replace({
     path: currentModule.value?.path ?? route.path,
     query: {
@@ -234,6 +235,8 @@ const pomodoroMenuStatus = computed(() => {
 
   return formatMenuDuration(pomodoroStore.remainingMs)
 })
+
+const isFixedContentRoute = computed(() => currentModule.value?.key === 'math' && currentTabKey.value === 'solver')
 
 function formatMenuDuration(milliseconds: number) {
   const totalSeconds = Math.max(0, Math.ceil(milliseconds / 1000))
@@ -377,11 +380,20 @@ function formatMenuDuration(milliseconds: number) {
   padding: 18px 20px 24px;
 }
 
+.app-content-fixed {
+  display: flex;
+  overflow: hidden;
+}
+
 .content-inner {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
+}
+
+.app-content-fixed .content-inner {
+  height: 100%;
 }
 
 .route-view {
