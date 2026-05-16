@@ -291,15 +291,15 @@ const selectedWords = computed(() => {
 })
 const selectedWordCount = computed(() => selectedWords.value.length)
 const expectedUsedWordCount = computed(() => getUniqueWords(workspaceArticle.value?.selectedWords ?? []).length)
-const actualUsedWordCount = computed(() => countUsedSelectedWords(
+const selectedWordOccurrences = computed(() => countSelectedWordOccurrences(
   workspaceArticle.value?.englishContent ?? '',
   workspaceArticle.value?.selectedWords ?? [],
 ))
+const actualUsedWordCount = computed(() => selectedWordOccurrences.value.filter((item) => item.count > 0).length)
 const skippedWordCount = computed(() => Math.max(expectedUsedWordCount.value - actualUsedWordCount.value, 0))
-const reusedWords = computed(() => getRepeatedSelectedWords(
-  workspaceArticle.value?.englishContent ?? '',
-  workspaceArticle.value?.selectedWords ?? [],
-))
+const reusedWords = computed(() => selectedWordOccurrences.value
+  .filter((item) => item.count >= 2)
+  .sort((left, right) => right.count - left.count || left.word.localeCompare(right.word)))
 const pairedParagraphs = computed(() => {
   const englishParagraphs = splitParagraphsByLine(workspaceArticle.value?.englishContent ?? '')
   const chineseParagraphs = splitParagraphsByLine(workspaceArticle.value?.chineseContent ?? '')
@@ -453,33 +453,20 @@ function splitWords(content: string) {
   return content.trim() ? content.trim().split(/\s+/).length : 0
 }
 
-function countUsedSelectedWords(content: string, words: string[]) {
-  if (!content.trim() || words.length === 0) {
-    return 0
-  }
-
-  const uniqueWords = getUniqueWords(words)
-
-  return uniqueWords.filter((word) => {
-    const escapedWord = escapeRegExp(word)
-    return new RegExp(`\\b${escapedWord}\\b`, 'i').test(content)
-  }).length
-}
-
-function getRepeatedSelectedWords(content: string, words: string[]) {
+function countSelectedWordOccurrences(content: string, words: string[]) {
   if (!content.trim() || words.length === 0) {
     return []
   }
 
-  const uniqueWords = getUniqueWords(words)
+  return getUniqueWords(words).map((word) => {
+    const escapedWord = escapeRegExp(word)
+    const matches = content.match(new RegExp(`\\b${escapedWord}\\b`, 'gi'))
 
-  return uniqueWords
-    .map((word) => ({
+    return {
       word,
-      count: countWordOccurrences(content, word),
-    }))
-    .filter((item) => item.count >= 2)
-    .sort((left, right) => right.count - left.count || left.word.localeCompare(right.word))
+      count: matches ? matches.length : 0,
+    }
+  })
 }
 
 function getUniqueWords(words: string[]) {
@@ -492,13 +479,6 @@ function getUniqueWords(words: string[]) {
 
 function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-function countWordOccurrences(content: string, word: string) {
-  const escapedWord = escapeRegExp(word)
-  const matches = content.match(new RegExp(`\\b${escapedWord}\\b`, 'gi'))
-
-  return matches ? matches.length : 0
 }
 
 function renderEnglishParagraph(paragraph: string) {

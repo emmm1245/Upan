@@ -437,11 +437,10 @@ export function listEnglishWords(query: EnglishWordQuery) {
     .all(...params, query.pageSize, offset) as EnglishWordRow[]
 
   const items = rows.map(mapEnglishWordRow)
-  const groups = groupEnglishWords(items)
 
   return {
     items,
-    groups,
+    groups: groupRecordsByDate(items),
     total: countRow.count,
     page: query.page,
     pageSize: query.pageSize,
@@ -716,32 +715,14 @@ export function listEnglishArticles(query: {
     .all(...params, query.pageSize, offset) as EnglishArticleRow[]
 
   const items = rows.map(mapEnglishArticleRow)
-  const groups = groupEnglishArticles(items)
 
   return {
     items,
-    groups,
+    groups: groupRecordsByDate(items),
     total: countRow.count,
     page: query.page,
     pageSize: query.pageSize,
   }
-}
-
-function groupEnglishWords(items: EnglishWordRecord[]) {
-  const groups = new Map<string, EnglishWordRecord[]>()
-
-  for (const item of items) {
-    const date = item.createdAt.slice(0, 10)
-    const group = groups.get(date) ?? []
-
-    group.push(item)
-    groups.set(date, group)
-  }
-
-  return Array.from(groups.entries()).map(([date, records]) => ({
-    date,
-    items: records,
-  }))
 }
 
 export function getEnglishReviewByWord(word: string): EnglishReviewRecord | null {
@@ -796,8 +777,8 @@ function mapEnglishArticleRow(row: EnglishArticleRow): EnglishArticleRecord {
   }
 }
 
-function groupEnglishArticles(items: EnglishArticleRecord[]) {
-  const groups = new Map<string, EnglishArticleRecord[]>()
+function groupRecordsByDate<T extends { createdAt: string }>(items: T[]) {
+  const groups = new Map<string, T[]>()
 
   for (const item of items) {
     const date = item.createdAt.slice(0, 10)

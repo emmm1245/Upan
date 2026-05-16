@@ -219,7 +219,7 @@ const shuffleEnabled = computed({
   },
 })
 const selectedWords = computed(() => {
-  const words: string[] = []
+  const words = new Set<string>()
 
   for (const group of wordDateGroups.value) {
     if (!selectedDates.value.includes(group.date)) {
@@ -227,13 +227,11 @@ const selectedWords = computed(() => {
     }
 
     for (const word of group.words) {
-      if (!words.includes(word)) {
-        words.push(word)
-      }
+      words.add(word)
     }
   }
 
-  return words
+  return Array.from(words)
 })
 const progressText = computed(() => `${store.currentIndex + 1} / ${store.totalCount}`)
 const currentOtpKey = computed(() => {
@@ -477,11 +475,8 @@ function normalizeWord(value: string) {
 .section-title {
   margin: 0;
   font-weight: 600;
-  color: var(--upan-strong-text);
-}
-
-.section-title {
   font-size: 24px;
+  color: var(--upan-strong-text);
 }
 
 .field-note,
