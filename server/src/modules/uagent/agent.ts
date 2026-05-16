@@ -67,6 +67,7 @@ type CreateUAgentMainAgentInput = {
   tools: ToolSet
   tavilyApiKey: string
   runtimeToolSnapshot: UAgentRuntimeToolSnapshot
+  memoryEnabled?: boolean
   contextWindowTokens?: number
   maxOutputTokens?: number
   reasoningPreference?: AiReasoningPreferenceInput | null
@@ -77,6 +78,7 @@ export function createUAgentMainAgent(input: CreateUAgentMainAgentInput) {
   const instructions = buildUAgentSystemPrompt({
     tavilyApiKey: input.tavilyApiKey,
     runtimeToolSnapshot: input.runtimeToolSnapshot,
+    memoryEnabled: input.memoryEnabled ?? false,
   })
   const staticContextTokens = estimateStaticContextTokens({
     system: instructions,

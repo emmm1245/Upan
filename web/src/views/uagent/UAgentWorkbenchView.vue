@@ -27,6 +27,12 @@
           @update:value="uiStore.setDarkMode"
         />
 
+        <n-button quaternary circle title="UAgent 设置" @click="handleOpenSettingsDrawer">
+          <template #icon>
+            <SettingsSharp />
+          </template>
+        </n-button>
+
         <n-tag size="small" round :bordered="false" type="warning">
           实验性
         </n-tag>
@@ -319,6 +325,61 @@
         </div>
       </n-drawer-content>
     </n-drawer>
+
+    <n-drawer v-model:show="showSettingsDrawer" placement="right" :width="820" @after-leave="handleSettingsDrawerAfterLeave">
+      <n-drawer-content title="UAgent 设置" closable>
+        <div class="settings-layout">
+          <aside class="settings-sidebar">
+            <button type="button" class="settings-nav-item settings-nav-item-active">
+              <span>记忆</span>
+              <small>{{ memoryEnabledDraft ? '开启' : '关闭' }}</small>
+            </button>
+          </aside>
+
+          <section class="settings-content">
+            <header class="settings-section-head">
+              <div>
+                <h3>长期记忆</h3>
+                <p>AI 可按需读取或局部更新；关闭后不会清空已有内容。</p>
+              </div>
+              <span class="save-state" :class="`save-state-${memorySaveStatus}`">{{ memorySaveStatusLabel }}</span>
+            </header>
+
+            <div class="setting-row compact-row">
+              <div>
+                <h4 class="settings-item-title">启用长期记忆</h4>
+                <p class="settings-item-copy">开启时才向 UAgent 注入记忆规则和记忆工具。</p>
+              </div>
+              <n-switch v-model:value="memoryEnabledDraft" />
+            </div>
+
+            <div class="memory-editor-head">
+              <span>memory.md</span>
+              <div class="memory-editor-tools">
+                <n-button size="tiny" secondary :loading="resettingMemory" @click="handleResetMemory">
+                  重置
+                </n-button>
+                <span :class="{ 'memory-count-overflow': memoryTextDraft.length > memoryMaxChars }">
+                  {{ memoryTextDraft.length }} / {{ memoryMaxChars }}
+                </span>
+              </div>
+            </div>
+
+            <n-input
+              v-model:value="memoryTextDraft"
+              type="textarea"
+              class="memory-editor"
+              placeholder="这里保存 UAgent 的长期记忆 Markdown 原文。"
+              :autosize="{ minRows: 18, maxRows: 28 }"
+            />
+
+            <n-alert v-if="settingsErrorMessage" type="error" :show-icon="false">
+              {{ settingsErrorMessage }}
+            </n-alert>
+          </section>
+        </div>
+      </n-drawer-content>
+    </n-drawer>
   </section>
 </template>
 
@@ -326,16 +387,20 @@
 import { readUIMessageStream, type UIMessage, type UIMessageChunk } from 'ai'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NAlert, NButton, NDrawer, NDrawerContent, NForm, NFormItem, NInput, NPopover, NSelect, NSpin, NSwitch, NTag, type SelectOption, useDialog, useMessage } from 'naive-ui'
-import { AddOutline } from '@vicons/ionicons5'
+import { AddOutline, SettingsSharp } from '@vicons/ionicons5'
 import { useRouter } from 'vue-router'
 
 import type { UAgentScheduleTaskRecord, UAgentSessionRecord } from '../../app/api/uagent'
 import {
   createUAgentScheduleTask,
   deleteUAgentScheduleTask,
+  fetchUAgentSettings,
   fetchUAgentScheduleTasks,
+  resetUAgentMemory,
   runUAgentScheduleTaskNow,
   subscribeUAgentTaskEvents,
+  updateUAgentMemory,
+  updateUAgentSettings,
   updateUAgentScheduleTask,
   uploadUAgentFile,
 } from '../../app/api/uagent'
@@ -393,6 +458,7 @@ const renameTitle = ref('')
 const renamingSession = ref(false)
 const deletingSession = ref(false)
 const showTaskDrawer = ref(false)
+const showSettingsDrawer = ref(false)
 const loadingTasks = ref(false)
 const savingTask = ref(false)
 const deletingTask = ref(false)
@@ -400,6 +466,17 @@ const runningTaskId = ref('')
 const scheduleTasks = ref<UAgentScheduleTaskRecord[]>([])
 const selectedTaskId = ref('')
 const taskDraft = ref<TaskDraft>(createEmptyTaskDraft())
+const loadingSettings = ref(false)
+const memoryEnabledDraft = ref(true)
+const memoryTextDraft = ref('')
+const memoryMaxChars = ref(10_000)
+const memorySaveStatus = ref<'saved' | 'dirty' | 'saving' | 'error'>('saved')
+const lastSavedMemorySnapshot = ref('')
+const applyingMemoryDraft = ref(false)
+const settingsErrorMessage = ref('')
+const resettingMemory = ref(false)
+const pendingMemoryAutosave = ref<ReturnType<typeof window.setTimeout> | null>(null)
+const savingMemoryTask = ref<Promise<boolean> | null>(null)
 let taskEventAbortController: AbortController | null = null
 let taskEventReconnectTimer = 0
 let todoPanelHideTimer = 0
@@ -536,6 +613,21 @@ const contextStatus = computed(() => {
     windowTokensText: formatTokenCount(contextWindowTokens),
   }
 })
+const memorySaveStatusLabel = computed(() => {
+  if (memorySaveStatus.value === 'saving') {
+    return '正在自动保存'
+  }
+
+  if (memorySaveStatus.value === 'dirty') {
+    return '有未保存更改'
+  }
+
+  if (memorySaveStatus.value === 'error') {
+    return '自动保存失败'
+  }
+
+  return '已自动保存'
+})
 
 watch(
   () => ({
@@ -582,6 +674,20 @@ watch(
 
 watch(
   () => ({
+    memoryEnabled: memoryEnabledDraft.value,
+    memoryText: memoryTextDraft.value,
+  }),
+  () => {
+    if (applyingMemoryDraft.value || loadingSettings.value) {
+      return
+    }
+
+    markMemoryDraftChanged()
+  },
+)
+
+watch(
+  () => ({
     sessionId: store.currentDetail?.session.id ?? '',
     inputTokens: store.currentDetail?.contextUsage.inputTokens ?? null,
   }),
@@ -603,6 +709,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearPendingMemoryAutosave()
   taskEventAbortController?.abort()
   taskEventAbortController = null
   window.clearTimeout(taskEventReconnectTimer)
@@ -637,6 +744,170 @@ async function handleOpenTaskDrawer() {
 
   if (scheduleTasks.value.length === 0) {
     await handleRefreshTasks()
+  }
+}
+
+async function handleOpenSettingsDrawer() {
+  showSettingsDrawer.value = true
+  await refreshUAgentSettingsFromServer({ preserveDirty: true })
+}
+
+function handleSettingsDrawerAfterLeave() {
+  void flushPendingMemorySave()
+}
+
+async function refreshUAgentSettingsFromServer(options: { preserveDirty?: boolean } = {}) {
+  loadingSettings.value = true
+  settingsErrorMessage.value = ''
+
+  try {
+    const item = await fetchUAgentSettings()
+
+    if (options.preserveDirty && memorySaveStatus.value !== 'saved') {
+      settingsErrorMessage.value = '长期记忆已在后台更新；当前有未保存编辑，保存或关闭后再刷新。'
+      return
+    }
+
+    applyMemoryDraft(item)
+  } catch (error) {
+    settingsErrorMessage.value = getErrorMessage(error, '刷新 UAgent 设置失败。')
+  } finally {
+    loadingSettings.value = false
+  }
+}
+
+function applyMemoryDraft(input: { memoryEnabled: boolean; memoryText: string; memoryMaxChars: number }) {
+  applyingMemoryDraft.value = true
+  memoryEnabledDraft.value = input.memoryEnabled
+  memoryTextDraft.value = input.memoryText
+  memoryMaxChars.value = input.memoryMaxChars
+  lastSavedMemorySnapshot.value = serializeMemoryDraft()
+  memorySaveStatus.value = 'saved'
+  settingsErrorMessage.value = ''
+
+  requestAnimationFrame(() => {
+    applyingMemoryDraft.value = false
+  })
+}
+
+function serializeMemoryDraft() {
+  return JSON.stringify({
+    memoryEnabled: memoryEnabledDraft.value,
+    memoryText: memoryTextDraft.value,
+  })
+}
+
+function markMemoryDraftChanged() {
+  if (serializeMemoryDraft() === lastSavedMemorySnapshot.value) {
+    memorySaveStatus.value = 'saved'
+    clearPendingMemoryAutosave()
+    return
+  }
+
+  memorySaveStatus.value = 'dirty'
+  scheduleMemoryAutosave()
+}
+
+function scheduleMemoryAutosave() {
+  clearPendingMemoryAutosave()
+  pendingMemoryAutosave.value = window.setTimeout(() => {
+    pendingMemoryAutosave.value = null
+    void saveMemoryDraftNow(false)
+  }, 100)
+}
+
+function clearPendingMemoryAutosave() {
+  if (!pendingMemoryAutosave.value) {
+    return
+  }
+
+  window.clearTimeout(pendingMemoryAutosave.value)
+  pendingMemoryAutosave.value = null
+}
+
+async function flushPendingMemorySave() {
+  clearPendingMemoryAutosave()
+
+  if (serializeMemoryDraft() === lastSavedMemorySnapshot.value) {
+    memorySaveStatus.value = 'saved'
+    return true
+  }
+
+  return saveMemoryDraftNow(false)
+}
+
+async function saveMemoryDraftNow(showErrors: boolean) {
+  if (savingMemoryTask.value) {
+    return savingMemoryTask.value
+  }
+
+  const snapshot = serializeMemoryDraft()
+
+  if (snapshot === lastSavedMemorySnapshot.value) {
+    memorySaveStatus.value = 'saved'
+    return true
+  }
+
+  if (memoryTextDraft.value.length > memoryMaxChars.value) {
+    memorySaveStatus.value = 'error'
+    settingsErrorMessage.value = `长期记忆最多 ${memoryMaxChars.value} 字符。`
+    if (showErrors) {
+      message.error(settingsErrorMessage.value)
+    }
+    return false
+  }
+
+  memorySaveStatus.value = 'saving'
+  settingsErrorMessage.value = ''
+
+  savingMemoryTask.value = (async () => {
+    let saved = false
+
+    try {
+      const settings = await updateUAgentSettings({ memoryEnabled: memoryEnabledDraft.value })
+      const memory = await updateUAgentMemory({ memoryText: memoryTextDraft.value })
+
+      applyingMemoryDraft.value = true
+      memoryEnabledDraft.value = memory.memoryEnabled
+      memoryTextDraft.value = memory.memoryText
+      memoryMaxChars.value = memory.memoryMaxChars || settings.memoryMaxChars
+      lastSavedMemorySnapshot.value = serializeMemoryDraft()
+      memorySaveStatus.value = 'saved'
+      requestAnimationFrame(() => {
+        applyingMemoryDraft.value = false
+      })
+      saved = true
+      void store.loadRuntime()
+      return true
+    } catch (error) {
+      memorySaveStatus.value = 'error'
+      settingsErrorMessage.value = getErrorMessage(error, '保存 UAgent 设置失败。')
+      return false
+    } finally {
+      savingMemoryTask.value = null
+
+      if (saved && serializeMemoryDraft() !== lastSavedMemorySnapshot.value) {
+        memorySaveStatus.value = 'dirty'
+        scheduleMemoryAutosave()
+      }
+    }
+  })()
+
+  return savingMemoryTask.value
+}
+
+async function handleResetMemory() {
+  clearPendingMemoryAutosave()
+  resettingMemory.value = true
+  settingsErrorMessage.value = ''
+
+  try {
+    const item = await resetUAgentMemory()
+    applyMemoryDraft(item)
+  } catch (error) {
+    settingsErrorMessage.value = getErrorMessage(error, '重置长期记忆失败。')
+  } finally {
+    resettingMemory.value = false
   }
 }
 
@@ -813,6 +1084,14 @@ function handleChatRequestStart() {
 async function handleSessionPersisted() {
   try {
     await store.syncCurrentSessionMeta()
+    if (showSettingsDrawer.value) {
+      await refreshUAgentSettingsFromServer({ preserveDirty: true })
+      window.setTimeout(() => {
+        if (showSettingsDrawer.value) {
+          void refreshUAgentSettingsFromServer({ preserveDirty: true })
+        }
+      }, 500)
+    }
   } catch (error) {
     message.error(getErrorMessage(error, '刷新 UAgent 会话状态失败。'))
   }
@@ -1673,6 +1952,153 @@ function setCurrentChatLiveStatus(sessionId: string, status: 'streaming' | 'read
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
+}
+
+.settings-layout {
+  min-height: 0;
+  height: calc(var(--upan-app-viewport-height) - 112px);
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 18px;
+}
+
+.settings-sidebar {
+  min-height: 0;
+  padding-right: 8px;
+  border-right: 1px solid color-mix(in srgb, var(--n-border-color) 82%, transparent);
+}
+
+.settings-nav-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--upan-strong-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-nav-item small {
+  color: var(--upan-muted-text);
+}
+
+.settings-nav-item-active {
+  border-color: color-mix(in srgb, var(--n-primary-color) 62%, transparent);
+  background: color-mix(in srgb, var(--n-primary-color) 9%, transparent);
+}
+
+.settings-content {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  gap: 14px;
+}
+
+.settings-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.settings-section-head h3 {
+  margin: 0;
+  font-size: 18px;
+  color: var(--upan-strong-text);
+}
+
+.settings-section-head p,
+.settings-item-copy {
+  margin: 6px 0 0;
+  color: var(--upan-muted-text);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 14px 0;
+  border-top: 1px solid color-mix(in srgb, var(--n-border-color) 72%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--n-border-color) 72%, transparent);
+}
+
+.compact-row {
+  min-height: 64px;
+}
+
+.settings-item-title {
+  margin: 0;
+  font-size: 14px;
+  color: var(--upan-strong-text);
+}
+
+.save-state {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--n-border-color) 28%, transparent);
+  color: var(--upan-muted-text);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.save-state-saved {
+  color: var(--n-success-color);
+  background: color-mix(in srgb, var(--n-success-color) 12%, transparent);
+}
+
+.save-state-dirty {
+  color: var(--n-warning-color);
+  background: color-mix(in srgb, var(--n-warning-color) 12%, transparent);
+}
+
+.save-state-saving {
+  color: var(--n-info-color);
+  background: color-mix(in srgb, var(--n-info-color) 12%, transparent);
+}
+
+.save-state-error {
+  color: var(--n-error-color);
+  background: color-mix(in srgb, var(--n-error-color) 12%, transparent);
+}
+
+.memory-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--upan-muted-text);
+  font-size: 12px;
+}
+
+.memory-editor-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.memory-count-overflow {
+  color: var(--n-error-color);
+}
+
+.memory-editor {
+  min-height: 0;
+}
+
+.memory-editor :deep(textarea) {
+  font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+  line-height: 1.55;
 }
 
 </style>

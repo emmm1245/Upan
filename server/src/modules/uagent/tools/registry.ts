@@ -8,6 +8,7 @@ import {
   readBookshelfNoteLinesToolDefinition,
 } from './bookshelf-notes-tool'
 import { webFetchToolDefinition } from './web-fetch-tool'
+import { memoryPatchToolDefinition, memoryReadToolDefinition } from './memory-tool'
 import { todoToolDefinition } from './todo-tool'
 import { webSearchToolDefinition } from './web-search-tool'
 import type { UAgentToolContext, UAgentToolDefinition } from './types'
@@ -19,6 +20,7 @@ function getUAgentToolDefinitions(context: UAgentToolContext): UAgentToolDefinit
     listReadableBookshelfNotesToolDefinition,
     readBookshelfNoteLinesToolDefinition,
     getCurrentTimeToolDefinition,
+    ...(context.memoryEnabled ? [memoryReadToolDefinition, memoryPatchToolDefinition] : []),
     ...(context.tavilyApiKey ? [webSearchToolDefinition, webFetchToolDefinition] : []),
   ]
 }

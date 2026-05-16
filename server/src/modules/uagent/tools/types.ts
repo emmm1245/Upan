@@ -7,6 +7,7 @@ export type UAgentToolContext = {
   getTodos: () => UAgentTodoRecord[]
   setTodos: (todos: UAgentTodoRecord[]) => void
   tavilyApiKey: string
+  memoryEnabled?: boolean
 }
 
 export type UAgentToolDefinition = {

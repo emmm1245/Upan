@@ -11,6 +11,7 @@ import { getAiApiBindingByKey } from '../ai/repository'
 import { resolveEnabledMcpTools } from '../mcp/service'
 import { resolveAiReasoningControl, type AiReasoningControl } from '../ai/reasoning-controls'
 import { createUAgentMainAgent } from './agent'
+import { readUAgentSettings } from './settings'
 import {
   hasUAgentHistoryCleanupChanges,
   mergeUAgentHistoryCleanupReports,
@@ -67,6 +68,7 @@ export function getUAgentRuntimeInfo(): UAgentRuntimeInfo {
   const { binding, template } = resolveAiFeatureConfig(UAGENT_FEATURE_KEY)
   const tavilyBinding = getAiApiBindingByKey('tavily')
   const modelCapability = template.models.find((model) => model.id === binding.model) ?? null
+  const settings = readUAgentSettings()
 
   return {
     featureKey: UAGENT_FEATURE_KEY,
@@ -80,6 +82,7 @@ export function getUAgentRuntimeInfo(): UAgentRuntimeInfo {
       getTodos: () => [],
       setTodos: () => undefined,
       tavilyApiKey: tavilyBinding?.apiKey ?? '',
+      memoryEnabled: settings.memoryEnabled,
     }),
   }
 }
@@ -155,6 +158,7 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
   }
 
   const runtime = getUAgentRuntimeInfo()
+  const settings = readUAgentSettings()
   const runId = randomUUID()
   const now = new Date().toISOString()
   const userPrompt = readUserPrompt(input.message)
@@ -180,6 +184,7 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
       })
     },
     tavilyApiKey: tavilyBinding?.apiKey ?? '',
+    memoryEnabled: settings.memoryEnabled,
   }
   const localTools = getUAgentTools(baseToolContext)
   const localToolMetas = listUAgentToolMetas(baseToolContext)
@@ -235,6 +240,7 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
       model: runtime.model,
       tools,
       tavilyApiKey: tavilyBinding?.apiKey ?? '',
+      memoryEnabled: settings.memoryEnabled,
       runtimeToolSnapshot: {
         localTools: localToolMetas,
         mcp: {

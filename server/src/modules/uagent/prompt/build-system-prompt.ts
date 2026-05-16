@@ -50,10 +50,11 @@ type UAgentRuntimeToolSnapshot = {
   }
 }
 
-export function buildUAgentSystemPrompt(input?: { tavilyApiKey?: string, runtimeToolSnapshot?: UAgentRuntimeToolSnapshot }) {
+export function buildUAgentSystemPrompt(input?: { tavilyApiKey?: string, runtimeToolSnapshot?: UAgentRuntimeToolSnapshot, memoryEnabled?: boolean }) {
   return [
     buildIdentitySection(),
     buildResponseSection(),
+    buildMemorySection(input?.memoryEnabled ?? false),
     buildToolPolicySection(input),
     buildMcpRuntimeAvailabilitySection(input?.runtimeToolSnapshot),
     buildMcpServerInstructionsSection(input?.runtimeToolSnapshot),
@@ -61,6 +62,22 @@ export function buildUAgentSystemPrompt(input?: { tavilyApiKey?: string, runtime
     buildRuntimeSection(),
     buildCurrentTimeSection(),
   ].join('\n\n').trim()
+}
+
+function buildMemorySection(memoryEnabled: boolean) {
+  if (!memoryEnabled) {
+    return ''
+  }
+
+  return [
+    '长期记忆：',
+    '1. 你可以用 memory_read 读取长期记忆，用 memory_patch 局部更新长期记忆；',
+    '2. 默认不要读取记忆；只有用户偏好、历史约束、稳定事实、重复任务经验可能影响当前决策时才读取；',
+    '3. 默认不要写记忆；只有信息长期有效、未来复用价值高、且来自用户明确表达或工具验证结果时才写入；',
+    '4. 写入前必须先 memory_read；若已有相同或更准确内容，优先不写或局部更新；',
+    '5. 严禁写入临时任务进度、当前会话状态、时间戳、runId、未验证猜测、普通聊天摘要、长日志、密钥、隐私原文、通用常识；',
+    '6. 记忆必须短，一条只表达一个事实或偏好。',
+  ].join('\n')
 }
 
 function buildIdentitySection() {
@@ -82,11 +99,12 @@ function buildResponseSection() {
   ].join('\n')
 }
 
-function buildToolPolicySection(input?: { tavilyApiKey?: string }) {
+function buildToolPolicySection(input?: { tavilyApiKey?: string, memoryEnabled?: boolean }) {
   const policies = getUAgentToolPolicies({
     getTodos: () => [],
     setTodos: () => undefined,
     tavilyApiKey: input?.tavilyApiKey?.trim() ?? '',
+    memoryEnabled: input?.memoryEnabled ?? false,
   })
 
   return [

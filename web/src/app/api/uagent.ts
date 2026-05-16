@@ -100,6 +100,12 @@ export type UAgentTaskRunResult = {
   runId: string
 }
 
+export type UAgentSettingsRecord = {
+  memoryEnabled: boolean
+  memoryText: string
+  memoryMaxChars: number
+}
+
 type UAgentFilePart = {
   type: 'file'
   url: string
@@ -109,6 +115,30 @@ type UAgentFilePart = {
 
 export async function fetchUAgentRuntime() {
   const response = await apiClient.get<{ item: UAgentRuntimeRecord }>('/uagent/runtime')
+
+  return response.data.item
+}
+
+export async function fetchUAgentSettings() {
+  const response = await apiClient.get<{ item: UAgentSettingsRecord }>('/uagent/settings')
+
+  return response.data.item
+}
+
+export async function updateUAgentSettings(input: { memoryEnabled: boolean }) {
+  const response = await apiClient.patch<{ item: UAgentSettingsRecord }>('/uagent/settings', input)
+
+  return response.data.item
+}
+
+export async function updateUAgentMemory(input: { memoryText: string }) {
+  const response = await apiClient.put<{ item: UAgentSettingsRecord }>('/uagent/memory', input)
+
+  return response.data.item
+}
+
+export async function resetUAgentMemory() {
+  const response = await apiClient.post<{ item: UAgentSettingsRecord }>('/uagent/memory/reset')
 
   return response.data.item
 }

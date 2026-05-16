@@ -32,6 +32,8 @@ import {
   updateUAgentScheduleTask,
 } from '../modules/uagent/task-repository'
 import { runUAgentScheduleTaskNow } from '../modules/uagent/scheduler'
+import { readUAgentMemory, resetUAgentMemory, UAGENT_MEMORY_MAX_CHARS, writeUAgentMemory } from '../modules/uagent/memory'
+import { readUAgentSettings, writeUAgentSettings } from '../modules/uagent/settings'
 import { subscribeUAgentTaskEvents } from '../modules/uagent/task-events'
 import { buildUiMessageStreamHeaders } from './math/helpers'
 import { writeSseEvent } from './shared/sse'
@@ -208,6 +210,16 @@ const uagentTaskRunResultSchema = {
   required: ['taskId', 'sessionId', 'runId'],
 } as const
 
+const uagentSettingsSchema = {
+  type: 'object',
+  properties: {
+    memoryEnabled: { type: 'boolean' },
+    memoryText: { type: 'string' },
+    memoryMaxChars: { type: 'integer' },
+  },
+  required: ['memoryEnabled', 'memoryText', 'memoryMaxChars'],
+} as const
+
 export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = async (app, options) => {
   const runtimeMode = options.runtimeMode ?? 'legacy-web'
   const runtimePaths = getRuntimePaths()
@@ -303,6 +315,170 @@ export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = as
 
       return {
         message: error instanceof Error ? error.message : '读取 UAgent 配置失败。',
+      }
+    }
+  })
+
+  app.get('/settings', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '获取 UAgent 设置与长期记忆原文',
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: uagentSettingsSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+      },
+    },
+  }, async (_request, reply) => {
+    try {
+      const settings = readUAgentSettings()
+
+      return {
+        item: {
+          memoryEnabled: settings.memoryEnabled,
+          memoryText: readUAgentMemory(),
+          memoryMaxChars: UAGENT_MEMORY_MAX_CHARS,
+        },
+      }
+    } catch (error) {
+      reply.code(400)
+
+      return {
+        message: error instanceof Error ? error.message : '读取 UAgent 设置失败。',
+      }
+    }
+  })
+
+  app.patch('/settings', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '更新 UAgent 设置',
+      body: {
+        type: 'object',
+        properties: {
+          memoryEnabled: { type: 'boolean' },
+        },
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: uagentSettingsSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const body = request.body as { memoryEnabled?: unknown } | null
+      const settings = writeUAgentSettings({
+        ...(typeof body?.memoryEnabled === 'boolean' ? { memoryEnabled: body.memoryEnabled } : {}),
+      })
+
+      return {
+        item: {
+          memoryEnabled: settings.memoryEnabled,
+          memoryText: readUAgentMemory(),
+          memoryMaxChars: UAGENT_MEMORY_MAX_CHARS,
+        },
+      }
+    } catch (error) {
+      reply.code(400)
+
+      return {
+        message: error instanceof Error ? error.message : '更新 UAgent 设置失败。',
+      }
+    }
+  })
+
+  app.put('/memory', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '保存 UAgent 长期记忆 Markdown 原文',
+      body: {
+        type: 'object',
+        properties: {
+          memoryText: { type: 'string' },
+        },
+        required: ['memoryText'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: uagentSettingsSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const body = request.body as { memoryText?: unknown } | null
+
+      if (typeof body?.memoryText !== 'string') {
+        throw new Error('长期记忆内容无效。')
+      }
+
+      writeUAgentMemory(body.memoryText)
+      const settings = readUAgentSettings()
+
+      return {
+        item: {
+          memoryEnabled: settings.memoryEnabled,
+          memoryText: readUAgentMemory(),
+          memoryMaxChars: UAGENT_MEMORY_MAX_CHARS,
+        },
+      }
+    } catch (error) {
+      reply.code(400)
+
+      return {
+        message: error instanceof Error ? error.message : '保存 UAgent 长期记忆失败。',
+      }
+    }
+  })
+
+  app.post('/memory/reset', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '重置 UAgent 长期记忆 Markdown 模板',
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            item: uagentSettingsSchema,
+          },
+          required: ['item'],
+        },
+        400: errorSchema,
+      },
+    },
+  }, async (_request, reply) => {
+    try {
+      resetUAgentMemory()
+      const settings = readUAgentSettings()
+
+      return {
+        item: {
+          memoryEnabled: settings.memoryEnabled,
+          memoryText: readUAgentMemory(),
+          memoryMaxChars: UAGENT_MEMORY_MAX_CHARS,
+        },
+      }
+    } catch (error) {
+      reply.code(400)
+
+      return {
+        message: error instanceof Error ? error.message : '重置 UAgent 长期记忆失败。',
       }
     }
   })
