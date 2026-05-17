@@ -296,6 +296,10 @@ function handlePetClick() {
 
 function playLocalAction(action: PetAnimationId) {
   uagentDialogVisible.value = false
+  if (uagentRunStatus.value === 'running') {
+    return
+  }
+
   animation.value = action
   window.clearTimeout(localActionTimer)
   localActionTimer = window.setTimeout(() => {
@@ -327,7 +331,9 @@ async function handlePointerDown(event: PointerEvent) {
     moved: false,
     animation: animation.value,
   }
-  animation.value = 'jumping'
+  if (uagentRunStatus.value !== 'running') {
+    animation.value = 'jumping'
+  }
   addDragListeners()
   event.currentTarget instanceof HTMLElement && event.currentTarget.setPointerCapture(event.pointerId)
   await setMouseEventsIgnored(false)
@@ -376,7 +382,9 @@ function finishDrag() {
   dragState.value = null
   removeDragListeners()
   if (hadDragState) {
-    animation.value = state?.moved ? 'idle' : state?.animation ?? animation.value
+    animation.value = uagentRunStatus.value === 'running'
+      ? 'running'
+      : state?.moved ? 'idle' : state?.animation ?? animation.value
     window.upanDesktop?.finishPetWindowDrag?.()
     void updateBubblePlacement()
   }
@@ -384,6 +392,11 @@ function finishDrag() {
 }
 
 function updateDragAnimation(deltaX: number) {
+  if (uagentRunStatus.value === 'running') {
+    animation.value = 'running'
+    return
+  }
+
   if (Math.abs(deltaX) < dragDirectionDistancePx) {
     animation.value = 'jumping'
     return
