@@ -263,7 +263,7 @@ function formatMenuDuration(milliseconds: number) {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 22px 10px;
+  padding: 22px 10px 12px;
   border-right: 1px solid var(--upan-panel-border);
   background: var(--upan-page-bg);
   box-shadow: 1px 0 0 rgba(17, 17, 17, 0.04);

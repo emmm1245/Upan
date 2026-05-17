@@ -4,6 +4,12 @@ import type { ToolSet } from 'ai'
 import { getCurrentTimeToolDefinition } from './get-current-time'
 import { getEnglishWordsToolDefinition } from './get-english-words'
 import {
+  advancedAddCalendarEventToolDefinition,
+  deleteCalendarEventToolDefinition,
+  quickAddCalendarEventToolDefinition,
+  searchCalendarEventsToolDefinition,
+} from './calendar-tool'
+import {
   listReadableBookshelfNotesToolDefinition,
   readBookshelfNoteLinesToolDefinition,
 } from './bookshelf-notes-tool'
@@ -23,6 +29,10 @@ function getUAgentToolDefinitions(context: UAgentToolContext): UAgentToolDefinit
     listReadableBookshelfNotesToolDefinition,
     readBookshelfNoteLinesToolDefinition,
     getCurrentTimeToolDefinition,
+    quickAddCalendarEventToolDefinition,
+    advancedAddCalendarEventToolDefinition,
+    searchCalendarEventsToolDefinition,
+    deleteCalendarEventToolDefinition,
     ...(context.memoryEnabled ? [memoryReadToolDefinition, memoryPatchToolDefinition] : []),
     ...(context.tavilyApiKey ? [webSearchToolDefinition, webFetchToolDefinition] : []),
   ]
