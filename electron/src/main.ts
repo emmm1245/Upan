@@ -9,7 +9,6 @@ import {
   closePetWindow,
   getPetCursorSnapshot,
   getPetWindowBounds,
-  hidePetWindow,
   movePetWindow,
   movePetWindowFast,
   openPetWindow,
@@ -538,11 +537,6 @@ function registerDesktopIpc() {
         message: error instanceof Error ? error.message : '打开桌宠失败。',
       }
     }
-  })
-
-  ipcMain.handle('upan:hide-pet-window', async () => {
-    hidePetWindow()
-    return { ok: true }
   })
 
   ipcMain.handle('upan:close-pet-window', async () => {

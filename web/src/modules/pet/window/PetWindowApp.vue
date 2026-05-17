@@ -37,8 +37,6 @@
       @pointerdown.stop
       @contextmenu.prevent
     >
-      <button type="button" role="menuitem" @click="playLocalAction('waving')">挥手</button>
-      <button type="button" role="menuitem" @click="handleHidePetWindow">隐藏宠物</button>
       <button type="button" role="menuitem" @click="handleClosePetWindow">关闭宠物</button>
     </div>
   </main>
@@ -116,6 +114,7 @@ onMounted(() => {
   cursorPollTimer = window.setInterval(() => {
     void syncMousePassThrough()
   }, 80)
+  window.addEventListener('pointerdown', handleWindowPointerDown, true)
   void requestWindowSize()
 })
 
@@ -123,6 +122,7 @@ onBeforeUnmount(() => {
   removeSnapshotListener?.()
   window.clearInterval(cursorPollTimer)
   window.clearTimeout(localActionTimer)
+  window.removeEventListener('pointerdown', handleWindowPointerDown, true)
   removeDragListeners()
   void setMouseEventsIgnored(false)
 })
@@ -287,7 +287,7 @@ function removeDragListeners() {
 
 function openContextMenu(event: MouseEvent) {
   const menuWidth = 160
-  const menuHeight = 132
+  const menuHeight = 52
   contextMenu.value = {
     x: Math.min(Math.max(8, event.clientX), Math.max(8, surfaceSize.value.width - menuWidth - 8)),
     y: Math.min(Math.max(8, event.clientY), Math.max(8, surfaceSize.value.height - menuHeight - 8)),
@@ -295,9 +295,17 @@ function openContextMenu(event: MouseEvent) {
   void setMouseEventsIgnored(false)
 }
 
-async function handleHidePetWindow() {
+function handleWindowPointerDown(event: PointerEvent) {
+  if (!contextMenu.value) {
+    return
+  }
+
+  if (contextMenuRef.value?.contains(event.target as Node)) {
+    return
+  }
+
   contextMenu.value = null
-  await window.upanDesktop?.hidePetWindow?.()
+  void syncMousePassThrough()
 }
 
 async function handleClosePetWindow() {
@@ -307,6 +315,11 @@ async function handleClosePetWindow() {
 
 async function syncMousePassThrough() {
   if (!window.upanDesktop?.getPetCursorSnapshot || dragState.value) {
+    await setMouseEventsIgnored(false)
+    return
+  }
+
+  if (contextMenu.value) {
     await setMouseEventsIgnored(false)
     return
   }
@@ -391,10 +404,11 @@ async function setMouseEventsIgnored(ignored: boolean) {
   display: grid;
   width: 160px;
   gap: 4px;
-  border: 1px solid rgba(23, 33, 28, 0.16);
+  border: 1px solid color-mix(in srgb, var(--upan-muted-text) 28%, transparent);
   border-radius: 14px;
-  background: rgba(255, 249, 239, 0.96);
-  box-shadow: 0 16px 38px rgba(16, 25, 20, 0.22);
+  background: color-mix(in srgb, var(--upan-panel-bg) 94%, transparent);
+  box-shadow: 0 16px 38px color-mix(in srgb, var(--upan-page-text) 18%, transparent);
+  backdrop-filter: blur(16px);
   padding: 6px;
   pointer-events: auto;
   -webkit-app-region: no-drag;
@@ -405,13 +419,14 @@ async function setMouseEventsIgnored(ignored: boolean) {
   border: 0;
   border-radius: 10px;
   background: transparent;
-  color: #17211c;
+  color: var(--upan-strong-text);
   padding: 8px 10px;
+  line-height: 20px;
   text-align: left;
   cursor: pointer;
 }
 
 .pet-context-menu button:hover {
-  background: rgba(36, 90, 70, 0.1);
+  background: color-mix(in srgb, var(--upan-strong-text) 8%, transparent);
 }
 </style>

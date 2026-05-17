@@ -37,9 +37,6 @@ type DesktopBridge = {
     ok: boolean
     message?: string
   }>
-  hidePetWindow?: () => Promise<{
-    ok: boolean
-  }>
   closePetWindow?: () => Promise<{
     ok: boolean
   }>

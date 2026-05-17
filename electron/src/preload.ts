@@ -54,9 +54,6 @@ contextBridge.exposeInMainWorld('upanDesktop', {
     ok: boolean
     message?: string
   }>,
-  hidePetWindow: () => ipcRenderer.invoke('upan:hide-pet-window') as Promise<{
-    ok: boolean
-  }>,
   closePetWindow: () => ipcRenderer.invoke('upan:close-pet-window') as Promise<{
     ok: boolean
   }>,

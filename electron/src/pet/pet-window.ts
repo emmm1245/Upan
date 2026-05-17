@@ -88,14 +88,6 @@ export function closePetWindow() {
   petWindow = null
 }
 
-export function hidePetWindow() {
-  if (!petWindow || petWindow.isDestroyed()) {
-    return
-  }
-
-  petWindow.hide()
-}
-
 export function setPetWindowMouseEventsIgnored(ignored: boolean) {
   if (!petWindow || petWindow.isDestroyed()) {
     return
