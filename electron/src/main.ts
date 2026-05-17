@@ -535,7 +535,7 @@ function registerDesktopIpc() {
     } catch (error) {
       return {
         ok: false,
-        message: error instanceof Error ? error.message : '打开桌面宠物失败。',
+        message: error instanceof Error ? error.message : '打开桌宠失败。',
       }
     }
   })

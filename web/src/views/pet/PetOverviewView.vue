@@ -9,10 +9,10 @@
 
       <div class="toolbar-actions">
         <n-button secondary @click="handleOpenPetWindow">
-          打开桌面宠物
+          打开桌宠
         </n-button>
         <n-button secondary @click="handleClosePetWindow">
-          关闭桌面宠物
+          关闭桌宠
         </n-button>
         <n-button secondary @click="handleRefresh">
           刷新目录
