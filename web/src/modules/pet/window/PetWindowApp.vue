@@ -1,13 +1,25 @@
 <!-- 这个文件是 Electron 独立宠物窗口的透明渲染入口。 -->
 <template>
   <main class="pet-window-shell" :style="surfaceStyle">
-    <PetBubble
-      class="pet-window-bubble"
+    <div
+      v-if="visibleBubbles.length > 0"
+      ref="bubbleStackRef"
+      class="pet-window-bubbles"
       :class="`is-${bubblePlacement}`"
       :style="bubbleStyle"
-      :text="bubbleText"
-      :placement="bubblePlacement"
-    />
+    >
+      <PetBubble
+        v-for="item in visibleBubbles"
+        :key="item.id"
+        class="pet-window-bubble"
+        :text="item.text"
+        :placement="bubblePlacement"
+        :expanded="item.kind === 'uagent' && bubbleExpanded"
+        :expandable="item.kind === 'uagent' && uagentBubbleLines.length > 1"
+        :status="item.status"
+        @toggle="bubbleExpanded = !bubbleExpanded"
+      />
+    </div>
 
     <button
       v-if="activePet"
@@ -28,24 +40,43 @@
       />
     </button>
 
-    <div
-      v-if="contextMenu"
-      ref="contextMenuRef"
-      class="pet-context-menu"
-      :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
-      role="menu"
+    <form
+      v-if="uagentDialogVisible"
+      ref="uagentDialogRef"
+      class="pet-uagent-dialog"
+      :style="uagentDialogStyle"
+      @submit.prevent="submitUAgentPrompt"
       @pointerdown.stop
       @contextmenu.prevent
     >
-      <button type="button" role="menuitem" @click="handleClosePetWindow">关闭宠物</button>
-    </div>
+      <textarea
+        id="pet-uagent-input"
+        ref="uagentInputRef"
+        v-model="uagentPrompt"
+        rows="1"
+        aria-label="直连UAgent"
+        placeholder="Ctrl+Enter发送"
+        @input="syncUAgentInputHeight"
+        @keydown.ctrl.enter.prevent="submitUAgentPrompt"
+        @keydown.esc.prevent="closeUAgentDialog"
+      ></textarea>
+      <button type="submit" aria-label="发送给 UAgent" :disabled="!uagentPrompt.trim() || uagentRunStatus === 'running'">
+        <span class="pet-uagent-send-icon" aria-hidden="true" v-html="sendIcon"></span>
+      </button>
+    </form>
   </main>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { DefaultChatTransport, type UIMessage } from 'ai'
+import { Chat } from '@ai-sdk/vue'
+import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 
 import { fetchPetAssets, type PetAssetRecord } from '../../../app/api/pet'
+import { createUAgentSession, fetchUAgentSession, fetchUAgentSessions } from '../../../app/api/uagent'
+import { apiClient } from '../../../app/api/client'
+import { getApiBaseUrl } from '../../../app/config/runtime'
+import sendIcon from '../../../assets/Send.svg?raw'
 import { getPetSpriteSize, type PetAnimationId } from '../core/animation'
 import PetBubble from './PetBubble.vue'
 import PetSprite from './PetSprite.vue'
@@ -61,6 +92,19 @@ type DragState = {
   moved: boolean
   animation: PetAnimationId
 }
+type UAgentLaunchMode = 'latest' | 'new'
+type BubbleStatus = 'idle' | 'running' | 'completed' | 'failed'
+type BubbleMessage = {
+  id: number
+  text: string
+  ttlMs: number
+}
+type VisibleBubble = {
+  id: string
+  kind: 'uagent' | 'ordinary'
+  text: string
+  status: BubbleStatus
+}
 
 const petScale = 0.6
 const bubbleReserveHeight = 112
@@ -69,21 +113,38 @@ const shellPaddingX = 28
 const petGroundOffset = 24
 const dragStartDistancePx = 4
 const dragDirectionDistancePx = 3
+const petUAgentSessionStorageKey = 'upan.pet.uagent.last-session-id'
+const petSettingsStorageKey = 'upan:pet-settings'
+const legacyPetSettingsStorageKey = 'upan.pet.settings'
+const ordinaryBubbleTtlMs = 4200
+const maxVisibleBubbleCount = 3
 
 const pets = ref<PetAssetRecord[]>([])
 const activePetId = ref('')
 const animation = ref<PetAnimationId>('idle')
-const bubbleText = ref('')
+const ordinaryBubbles = ref<BubbleMessage[]>([])
+const bubbleQueue = ref<BubbleMessage[]>([])
+const uagentBubbleLines = ref<string[]>([])
+const bubbleExpanded = ref(false)
+const uagentRunStatus = ref<BubbleStatus>('idle')
 const bubblePlacement = ref<'above' | 'below'>('above')
-const contextMenu = ref<{ x: number; y: number } | null>(null)
+const uagentDialogVisible = ref(false)
+const uagentDialogMode = ref<UAgentLaunchMode>('new')
+const uagentPrompt = ref('')
 const hitTargetRef = ref<HTMLElement | null>(null)
-const contextMenuRef = ref<HTMLElement | null>(null)
+const bubbleStackRef = ref<HTMLElement | null>(null)
+const uagentDialogRef = ref<HTMLElement | null>(null)
+const uagentInputRef = ref<HTMLTextAreaElement | null>(null)
 const dragState = ref<DragState | null>(null)
 const suppressNextClick = ref(false)
+const uagentChat = shallowRef<Chat<UIMessage> | null>(null)
 let removeSnapshotListener: (() => void) | undefined
+let removeUAgentCommandListener: (() => void) | undefined
 let cursorPollTimer = 0
 let localActionTimer = 0
+let bubbleSequence = 0
 let mouseEventsIgnored: boolean | null = null
+const ordinaryBubbleTimers = new Map<number, number>()
 
 const activePet = computed(() => pets.value.find((item) => item.id === activePetId.value) ?? pets.value[0] ?? null)
 const spriteSize = computed(() => getPetSpriteSize(petScale))
@@ -103,13 +164,76 @@ const bubbleStyle = computed(() => ({
     ? `${bubbleAboveTop}px`
     : `${bubbleReserveHeight + spriteSize.value.height + 10}px`,
 }))
+const hasVisibleUAgentBubble = computed(() => uagentRunStatus.value !== 'idle' && uagentBubbleLines.value.length > 0)
+const uagentBubbleText = computed(() => {
+  const lines = bubbleExpanded.value ? bubbleLines.value.slice(-3) : bubbleLines.value.slice(-1)
+
+  return lines.join('\n')
+})
+const bubbleLines = computed(() => uagentBubbleLines.value)
+const visibleBubbles = computed<VisibleBubble[]>(() => {
+  const items: VisibleBubble[] = []
+  const ordinaryItems = ordinaryBubbles.value
+    .slice(0, maxVisibleBubbleCount - (hasVisibleUAgentBubble.value ? 1 : 0))
+    .reverse()
+    .map((bubble) => ({
+      id: `ordinary-${bubble.id}`,
+      kind: 'ordinary' as const,
+      text: bubble.text,
+      status: 'idle' as const,
+    }))
+
+  items.push(...ordinaryItems)
+
+  if (hasVisibleUAgentBubble.value) {
+    items.push({
+      id: 'uagent',
+      kind: 'uagent',
+      text: uagentBubbleText.value,
+      status: uagentRunStatus.value,
+    })
+  }
+
+  return items
+})
+const uagentDialogStyle = computed(() => ({
+  top: bubblePlacement.value === 'above'
+    ? `${bubbleReserveHeight - 48}px`
+    : `${bubbleReserveHeight + spriteSize.value.height + 10}px`,
+}))
+const uagentTransport = markRaw(new DefaultChatTransport({
+  api: `${String(apiClient.defaults.baseURL ?? getApiBaseUrl())}/uagent/chat`,
+  prepareSendMessagesRequest: ({ id, messages }: { id: string; messages: UIMessage[] }) => ({
+    body: {
+      id,
+      message: messages[messages.length - 1],
+      reasoning: {},
+    },
+  }),
+}))
 
 onMounted(() => {
   void loadPets()
   removeSnapshotListener = window.upanDesktop?.onPetSnapshot?.((snapshot) => {
+    if (uagentRunStatus.value !== 'idle') {
+      if (snapshot.bubbleText) {
+        enqueueBubble(snapshot.bubbleText)
+      }
+      return
+    }
+
     animation.value = snapshot.animation
-    bubbleText.value = snapshot.bubbleText
+    if (snapshot.bubbleText) {
+      showBubble(snapshot.bubbleText)
+    }
     void updateBubblePlacement()
+  })
+  removeUAgentCommandListener = window.upanDesktop?.onPetUAgentCommand?.((payload) => {
+    if (!isPetUAgentEnabled()) {
+      return
+    }
+
+    void openUAgentDialog(payload.mode)
   })
   cursorPollTimer = window.setInterval(() => {
     void syncMousePassThrough()
@@ -120,10 +244,14 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   removeSnapshotListener?.()
+  removeUAgentCommandListener?.()
   window.clearInterval(cursorPollTimer)
   window.clearTimeout(localActionTimer)
+  clearOrdinaryBubbleTimers()
   window.removeEventListener('pointerdown', handleWindowPointerDown, true)
   removeDragListeners()
+  void uagentChat.value?.stop()
+  void window.upanDesktop?.setPetInputMode?.({ enabled: false })
   void setMouseEventsIgnored(false)
 })
 
@@ -163,10 +291,11 @@ function handlePetClick() {
   }
 
   playLocalAction('waving')
+  clearCurrentBubble()
 }
 
 function playLocalAction(action: PetAnimationId) {
-  contextMenu.value = null
+  uagentDialogVisible.value = false
   animation.value = action
   window.clearTimeout(localActionTimer)
   localActionTimer = window.setTimeout(() => {
@@ -186,7 +315,6 @@ async function handlePointerDown(event: PointerEvent) {
     return
   }
 
-  contextMenu.value = null
   window.clearTimeout(localActionTimer)
   dragState.value = {
     pointerId: event.pointerId,
@@ -285,32 +413,282 @@ function removeDragListeners() {
   window.removeEventListener('blur', handleGlobalPointerUp)
 }
 
-function openContextMenu(event: MouseEvent) {
-  const menuWidth = 160
-  const menuHeight = 52
-  contextMenu.value = {
-    x: Math.min(Math.max(8, event.clientX), Math.max(8, surfaceSize.value.width - menuWidth - 8)),
-    y: Math.min(Math.max(8, event.clientY), Math.max(8, surfaceSize.value.height - menuHeight - 8)),
-  }
-  void setMouseEventsIgnored(false)
+function openContextMenu() {
+  uagentDialogVisible.value = false
+  void window.upanDesktop?.showPetContextMenu?.({ uagentEnabled: isPetUAgentEnabled() })
 }
 
 function handleWindowPointerDown(event: PointerEvent) {
-  if (!contextMenu.value) {
+  if (!uagentDialogVisible.value) {
     return
   }
 
-  if (contextMenuRef.value?.contains(event.target as Node)) {
+  if (uagentDialogRef.value?.contains(event.target as Node)) {
     return
   }
 
-  contextMenu.value = null
+  closeUAgentDialog()
+}
+
+async function openUAgentDialog(mode: UAgentLaunchMode) {
+  uagentDialogMode.value = mode
+  uagentPrompt.value = ''
+  uagentDialogVisible.value = true
+  await window.upanDesktop?.setPetInputMode?.({ enabled: true })
+  await nextTick()
+  uagentInputRef.value?.focus()
+  syncUAgentInputHeight()
+}
+
+function closeUAgentDialog() {
+  uagentDialogVisible.value = false
+  uagentPrompt.value = ''
+  void window.upanDesktop?.setPetInputMode?.({ enabled: false })
   void syncMousePassThrough()
 }
 
-async function handleClosePetWindow() {
-  contextMenu.value = null
-  await window.upanDesktop?.closePetWindow?.()
+async function submitUAgentPrompt() {
+  const prompt = uagentPrompt.value.trim()
+
+  if (!prompt || uagentRunStatus.value === 'running') {
+    return
+  }
+
+  closeUAgentDialog()
+  uagentBubbleLines.value = []
+  bubbleExpanded.value = false
+  setUAgentStatus('running')
+
+  try {
+    const sessionId = await resolveUAgentSessionId(uagentDialogMode.value)
+    const detail = await fetchUAgentSession(sessionId)
+    const chat = markRaw(new Chat<UIMessage>({
+      id: sessionId,
+      messages: detail.messages,
+      transport: uagentTransport,
+      onFinish: () => {
+        setUAgentStatus('completed')
+      },
+      onError: (error) => {
+        setUAgentBubble(error instanceof Error ? error.message : 'UAgent 运行失败。', 'failed')
+      },
+    }))
+
+    uagentChat.value = chat
+    window.upanDesktop?.storageSet?.(petUAgentSessionStorageKey, sessionId)
+    await chat.sendMessage({ text: prompt })
+  } catch (error) {
+    setUAgentBubble(error instanceof Error ? error.message : 'UAgent 启动失败。', 'failed')
+  }
+}
+
+async function resolveUAgentSessionId(mode: UAgentLaunchMode) {
+  if (mode === 'new') {
+    const created = await createUAgentSession()
+
+    return created.id
+  }
+
+  const cachedSessionId = window.upanDesktop?.storageGet?.(petUAgentSessionStorageKey) ?? ''
+  const sessions = await fetchUAgentSessions()
+  const matchedCached = cachedSessionId
+    ? sessions.find((session) => session.id === cachedSessionId)
+    : null
+  const target = matchedCached ?? sessions[0] ?? await createUAgentSession()
+
+  return target.id
+}
+
+function setUAgentBubble(text: string, status: BubbleStatus) {
+  setUAgentStatus(status)
+  appendUAgentBubbleLine(text)
+}
+
+function setUAgentStatus(status: BubbleStatus) {
+  uagentRunStatus.value = status
+  animation.value = status === 'running' ? 'running' : status === 'failed' ? 'failed' : 'waving'
+  fillVisibleOrdinaryBubbles()
+
+  void updateBubblePlacement()
+}
+
+function clearCurrentBubble() {
+  bubbleExpanded.value = false
+
+  if (uagentRunStatus.value === 'running') {
+    clearOldestOrdinaryBubble()
+    return
+  }
+
+  if (clearOldestOrdinaryBubble()) {
+    return
+  }
+
+  if (uagentRunStatus.value !== 'idle') {
+    uagentBubbleLines.value = []
+    uagentRunStatus.value = 'idle'
+    fillVisibleOrdinaryBubbles()
+  }
+}
+
+function appendUAgentBubbleLine(text: string) {
+  const normalized = text.trim()
+  const latestLine = uagentBubbleLines.value[uagentBubbleLines.value.length - 1]
+
+  if (!normalized || normalized === latestLine) {
+    return
+  }
+
+  if (latestLine && (normalized.startsWith(latestLine) || latestLine.startsWith(normalized))) {
+    uagentBubbleLines.value = [
+      ...uagentBubbleLines.value.slice(0, -1),
+      normalized.length >= latestLine.length ? normalized : latestLine,
+    ]
+    fillVisibleOrdinaryBubbles()
+    return
+  }
+
+  uagentBubbleLines.value = [...uagentBubbleLines.value, normalized].slice(-12)
+  fillVisibleOrdinaryBubbles()
+}
+
+function showBubble(text: string, ttlMs = ordinaryBubbleTtlMs) {
+  const normalized = text.trim()
+
+  if (!normalized) {
+    return
+  }
+
+  const bubble = {
+    id: bubbleSequence += 1,
+    text: normalized,
+    ttlMs,
+  }
+  if (ordinaryBubbles.value.length < availableOrdinaryBubbleSlots()) {
+    ordinaryBubbles.value = [...ordinaryBubbles.value, bubble]
+    scheduleOrdinaryBubbleRemoval(bubble)
+  } else {
+    bubbleQueue.value = [...bubbleQueue.value, bubble].slice(-8)
+  }
+  bubbleExpanded.value = false
+  void updateBubblePlacement()
+}
+
+function enqueueBubble(text: string, ttlMs = ordinaryBubbleTtlMs) {
+  const normalized = text.trim()
+
+  if (!normalized) {
+    return
+  }
+
+  const latestQueued = bubbleQueue.value[bubbleQueue.value.length - 1]
+  if (latestQueued?.text === normalized || ordinaryBubbles.value.some((bubble) => bubble.text === normalized)) {
+    return
+  }
+
+  const bubble = {
+    id: bubbleSequence += 1,
+    text: normalized,
+    ttlMs,
+  }
+  bubbleQueue.value = [...bubbleQueue.value, bubble].slice(-8)
+  fillVisibleOrdinaryBubbles()
+}
+
+function availableOrdinaryBubbleSlots() {
+  return Math.max(0, maxVisibleBubbleCount - (hasVisibleUAgentBubble.value ? 1 : 0))
+}
+
+function fillVisibleOrdinaryBubbles() {
+  const slots = availableOrdinaryBubbleSlots()
+
+  while (ordinaryBubbles.value.length > slots) {
+    const overflow = ordinaryBubbles.value[ordinaryBubbles.value.length - 1]
+    if (!overflow) {
+      break
+    }
+
+    ordinaryBubbles.value = ordinaryBubbles.value.slice(0, -1)
+    clearOrdinaryBubbleTimer(overflow.id)
+    bubbleQueue.value = [overflow, ...bubbleQueue.value].slice(0, 8)
+  }
+
+  while (ordinaryBubbles.value.length < slots && bubbleQueue.value.length > 0) {
+    const [nextBubble, ...restBubbles] = bubbleQueue.value
+    bubbleQueue.value = restBubbles
+
+    if (nextBubble) {
+      ordinaryBubbles.value = [...ordinaryBubbles.value, nextBubble]
+      scheduleOrdinaryBubbleRemoval(nextBubble)
+    }
+  }
+}
+
+function clearOldestOrdinaryBubble() {
+  const [oldestBubble, ...restBubbles] = ordinaryBubbles.value
+
+  if (!oldestBubble) {
+    return false
+  }
+
+  clearOrdinaryBubbleTimer(oldestBubble.id)
+  ordinaryBubbles.value = restBubbles
+  fillVisibleOrdinaryBubbles()
+  return true
+}
+
+function scheduleOrdinaryBubbleRemoval(bubble: BubbleMessage) {
+  clearOrdinaryBubbleTimer(bubble.id)
+  ordinaryBubbleTimers.set(bubble.id, window.setTimeout(() => {
+    ordinaryBubbleTimers.delete(bubble.id)
+    ordinaryBubbles.value = ordinaryBubbles.value.filter((item) => item.id !== bubble.id)
+    fillVisibleOrdinaryBubbles()
+  }, bubble.ttlMs))
+}
+
+function clearOrdinaryBubbleTimer(id: number) {
+  const timer = ordinaryBubbleTimers.get(id)
+
+  if (timer) {
+    window.clearTimeout(timer)
+    ordinaryBubbleTimers.delete(id)
+  }
+}
+
+function clearOrdinaryBubbleTimers() {
+  for (const timer of ordinaryBubbleTimers.values()) {
+    window.clearTimeout(timer)
+  }
+
+  ordinaryBubbleTimers.clear()
+}
+
+function isPetUAgentEnabled() {
+  const raw = window.upanDesktop?.storageGet?.(petSettingsStorageKey)
+    ?? window.upanDesktop?.storageGet?.(legacyPetSettingsStorageKey)
+
+  if (!raw) {
+    return true
+  }
+
+  try {
+    const stored = JSON.parse(raw) as { uagentEnabled?: unknown }
+
+    return stored.uagentEnabled !== false
+  } catch {
+    return true
+  }
+}
+
+function syncUAgentInputHeight() {
+  const input = uagentInputRef.value
+
+  if (!input) {
+    return
+  }
+
+  input.style.height = '30px'
+  input.style.height = `${Math.min(input.scrollHeight, 72)}px`
 }
 
 async function syncMousePassThrough() {
@@ -319,7 +697,7 @@ async function syncMousePassThrough() {
     return
   }
 
-  if (contextMenu.value) {
+  if (uagentDialogVisible.value) {
     await setMouseEventsIgnored(false)
     return
   }
@@ -336,9 +714,10 @@ async function syncMousePassThrough() {
     y: snapshot.cursor.y - snapshot.bounds.y,
   }
   const overHitTarget = isPointInElement(hitTargetRef.value, point, 4)
-  const overContextMenu = isPointInElement(contextMenuRef.value, point)
+  const overBubble = isPointInElement(bubbleStackRef.value, point)
+  const overUAgentDialog = isPointInElement(uagentDialogRef.value, point)
 
-  await setMouseEventsIgnored(!(overHitTarget || overContextMenu))
+  await setMouseEventsIgnored(!(overHitTarget || overBubble || overUAgentDialog))
 }
 
 function isPointInElement(element: HTMLElement | null, point: { x: number; y: number }, padding = 0) {
@@ -362,6 +741,61 @@ async function setMouseEventsIgnored(ignored: boolean) {
   mouseEventsIgnored = ignored
   await window.upanDesktop?.setPetMouseEventsIgnored?.({ ignored })
 }
+
+function readLatestAssistantStatus(chat: Chat<UIMessage> | null) {
+  const lastMessage = chat?.messages[chat.messages.length - 1]
+
+  if (!lastMessage || lastMessage.role !== 'assistant') {
+    return ''
+  }
+
+  for (let index = lastMessage.parts.length - 1; index >= 0; index -= 1) {
+    const part = lastMessage.parts[index]
+
+    if (!part) {
+      continue
+    }
+
+    if (part.type === 'text' && part.text.trim()) {
+      return part.text.trim()
+    }
+
+    if (part.type.startsWith('tool-')) {
+      const record = part as Record<string, unknown>
+      const toolName = part.type.slice('tool-'.length)
+      const state = typeof record.state === 'string' ? record.state : ''
+
+      if (state === 'output-available') {
+        return `工具完成：${toolName}`
+      }
+
+      if (state === 'input-available' || state === 'input-streaming') {
+        return `调用工具：${toolName}`
+      }
+    }
+  }
+
+  return ''
+}
+
+watch(
+  () => ({
+    status: uagentChat.value?.status,
+    messages: uagentChat.value?.messages,
+  }),
+  () => {
+    if (uagentChat.value?.status === 'ready' && uagentRunStatus.value !== 'running') {
+      return
+    }
+
+    const latest = readLatestAssistantStatus(uagentChat.value)
+
+    if (latest) {
+      setUAgentBubble(latest, 'running')
+    }
+  },
+  { deep: true },
+)
 </script>
 
 <style scoped>
@@ -373,11 +807,20 @@ async function setMouseEventsIgnored(ignored: boolean) {
   user-select: none;
 }
 
-.pet-window-bubble {
+.pet-window-bubbles {
   position: absolute;
   left: 50%;
   z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
   transform: translateX(-50%);
+  pointer-events: auto;
+}
+
+.pet-window-bubble {
+  width: max-content;
 }
 
 .pet-hit-target {
@@ -398,35 +841,82 @@ async function setMouseEventsIgnored(ignored: boolean) {
   cursor: grabbing;
 }
 
-.pet-context-menu {
+.pet-uagent-dialog {
   position: absolute;
-  z-index: 10;
+  left: 50%;
+  z-index: 12;
   display: grid;
-  width: 160px;
-  gap: 4px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  width: min(300px, calc(100% - 32px));
+  gap: 6px;
+  transform: translateX(-50%);
   border: 1px solid color-mix(in srgb, var(--upan-muted-text) 28%, transparent);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--upan-panel-bg) 94%, transparent);
-  box-shadow: 0 16px 38px color-mix(in srgb, var(--upan-page-text) 18%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--upan-panel-bg) 96%, transparent);
+  box-shadow: 0 14px 32px color-mix(in srgb, var(--upan-page-text) 18%, transparent);
   backdrop-filter: blur(16px);
-  padding: 6px;
+  padding: 6px 6px 6px 12px;
   pointer-events: auto;
   -webkit-app-region: no-drag;
 }
 
-.pet-context-menu button {
-  width: 100%;
+.pet-uagent-dialog textarea {
+  min-width: 0;
+  height: 30px;
+  max-height: 72px;
   border: 0;
-  border-radius: 10px;
   background: transparent;
   color: var(--upan-strong-text);
-  padding: 8px 10px;
-  line-height: 20px;
-  text-align: left;
+  padding: 0;
+  font: inherit;
+  font-size: 13px;
+  line-height: 30px;
+  outline: none;
+  resize: none;
+  overflow-y: auto;
+}
+
+.pet-uagent-dialog textarea::placeholder {
+  color: var(--upan-muted-text);
+}
+
+.pet-uagent-dialog button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--upan-ai-send-bg);
+  color: var(--upan-ai-send-color);
+  padding: 0;
   cursor: pointer;
 }
 
-.pet-context-menu button:hover {
-  background: color-mix(in srgb, var(--upan-strong-text) 8%, transparent);
+.pet-uagent-dialog button:hover:not(:disabled) {
+  background: var(--upan-ai-send-bg-hover);
+  color: var(--upan-ai-send-color-hover);
+}
+
+.pet-uagent-dialog button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pet-uagent-send-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+}
+
+.pet-uagent-send-icon :deep(svg) {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 </style>

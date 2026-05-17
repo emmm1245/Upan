@@ -15,6 +15,17 @@
         <n-switch v-model:value="petSettingsStore.hourlyReminderEnabled" />
       </div>
     </n-card>
+
+    <n-card size="small" class="setting-panel" :bordered="false">
+      <div class="setting-row">
+        <div>
+          <h3>UAgent 直连</h3>
+          <p>开启后，宠物右键菜单会显示 UAgent 的继续上次和新会话入口。</p>
+        </div>
+
+        <n-switch v-model:value="petSettingsStore.uagentEnabled" />
+      </div>
+    </n-card>
   </section>
 </template>
 

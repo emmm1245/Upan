@@ -40,6 +40,9 @@ type DesktopBridge = {
   closePetWindow?: () => Promise<{
     ok: boolean
   }>
+  showPetContextMenu?: (payload: { uagentEnabled: boolean }) => Promise<{
+    ok: boolean
+  }>
   getPetWindowBounds?: () => Promise<{
     ok: boolean
     bounds: { x: number, y: number, width: number, height: number } | null
@@ -59,6 +62,9 @@ type DesktopBridge = {
   setPetMouseEventsIgnored?: (payload: { ignored: boolean }) => Promise<{
     ok: boolean
   }>
+  setPetInputMode?: (payload: { enabled: boolean }) => Promise<{
+    ok: boolean
+  }>
   getPetCursorSnapshot?: () => Promise<{
     ok: boolean
     snapshot: {
@@ -74,6 +80,7 @@ type DesktopBridge = {
     ok: boolean
   }>
   onPetSnapshot?: (listener: (payload: { animation: PetAnimationId, bubbleText: string }) => void) => () => void
+  onPetUAgentCommand?: (listener: (payload: { mode: 'latest' | 'new' }) => void) => () => void
   setTitleBarTheme: (payload: { isDarkMode: boolean }) => Promise<{
     ok: boolean
   }>

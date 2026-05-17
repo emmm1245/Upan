@@ -1,5 +1,5 @@
 // 这个文件用于创建和管理独立置顶的桌面宠物窗口。
-import { BrowserWindow, screen, type Rectangle } from 'electron'
+import { BrowserWindow, Menu, screen, type Rectangle } from 'electron'
 
 import { readPetWindowState, writePetWindowState } from './pet-window-state'
 
@@ -48,6 +48,7 @@ export async function openPetWindow(input: {
       preload: input.preloadPath,
       contextIsolation: true,
       nodeIntegration: false,
+      backgroundThrottling: false,
     },
   })
 
@@ -86,6 +87,61 @@ export function closePetWindow() {
 
   petWindow.close()
   petWindow = null
+}
+
+export function showPetWindowContextMenu(options: { uagentEnabled: boolean }) {
+  if (!petWindow || petWindow.isDestroyed()) {
+    return
+  }
+
+  const activeWindow = petWindow
+  const menu = Menu.buildFromTemplate([
+    ...(options.uagentEnabled ? [
+      {
+        label: 'UAgent',
+        submenu: [
+          {
+            label: '继续上次',
+            click: () => {
+              activeWindow.webContents.send('upan:pet-uagent-command', { mode: 'latest' })
+            },
+          },
+          {
+            label: '新会话',
+            click: () => {
+              activeWindow.webContents.send('upan:pet-uagent-command', { mode: 'new' })
+            },
+          },
+        ],
+      },
+      {
+        type: 'separator' as const,
+      },
+    ] : []),
+    {
+      label: '关闭宠物',
+      click: () => {
+        closePetWindow()
+      },
+    },
+  ])
+
+  menu.popup({ window: activeWindow })
+}
+
+export function setPetWindowInputMode(enabled: boolean) {
+  if (!petWindow || petWindow.isDestroyed()) {
+    return
+  }
+
+  petWindow.setFocusable(enabled)
+  petWindow.setSkipTaskbar(true)
+  petWindow.setIgnoreMouseEvents(false)
+
+  if (enabled) {
+    petWindow.focus()
+    petWindow.setSkipTaskbar(true)
+  }
 }
 
 export function setPetWindowMouseEventsIgnored(ignored: boolean) {

@@ -57,6 +57,9 @@ contextBridge.exposeInMainWorld('upanDesktop', {
   closePetWindow: () => ipcRenderer.invoke('upan:close-pet-window') as Promise<{
     ok: boolean
   }>,
+  showPetContextMenu: (payload: { uagentEnabled: boolean }) => ipcRenderer.invoke('upan:show-pet-context-menu', payload) as Promise<{
+    ok: boolean
+  }>,
   getPetWindowBounds: () => ipcRenderer.invoke('upan:get-pet-window-bounds') as Promise<{
     ok: boolean
     bounds: { x: number, y: number, width: number, height: number } | null
@@ -83,6 +86,10 @@ contextBridge.exposeInMainWorld('upanDesktop', {
     ipcRenderer.invoke('upan:set-pet-mouse-events-ignored', payload) as Promise<{
       ok: boolean
     }>,
+  setPetInputMode: (payload: { enabled: boolean }) =>
+    ipcRenderer.invoke('upan:set-pet-input-mode', payload) as Promise<{
+      ok: boolean
+    }>,
   getPetCursorSnapshot: () => ipcRenderer.invoke('upan:get-pet-cursor-snapshot') as Promise<{
     ok: boolean
     snapshot: {
@@ -107,6 +114,17 @@ contextBridge.exposeInMainWorld('upanDesktop', {
 
     return () => {
       ipcRenderer.removeListener('upan:pet-snapshot', wrappedListener)
+    }
+  },
+  onPetUAgentCommand: (listener: (payload: { mode: 'latest' | 'new' }) => void) => {
+    const wrappedListener = (_event: Electron.IpcRendererEvent, payload: { mode: 'latest' | 'new' }) => {
+      listener(payload)
+    }
+
+    ipcRenderer.on('upan:pet-uagent-command', wrappedListener)
+
+    return () => {
+      ipcRenderer.removeListener('upan:pet-uagent-command', wrappedListener)
     }
   },
   setTitleBarTheme: (payload: { isDarkMode: boolean }) =>

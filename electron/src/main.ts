@@ -14,8 +14,10 @@ import {
   openPetWindow,
   persistCurrentPetWindowBounds,
   resizePetWindow,
+  setPetWindowInputMode,
   sendPetWindowSnapshot,
   setPetWindowMouseEventsIgnored,
+  showPetWindowContextMenu,
 } from './pet/pet-window'
 
 app.setName('Upan')
@@ -64,6 +66,7 @@ async function createMainWindow() {
       preload: preloadPath,
       contextIsolation: true,
       nodeIntegration: false,
+      backgroundThrottling: false,
     },
   })
 
@@ -544,6 +547,15 @@ function registerDesktopIpc() {
     return { ok: true }
   })
 
+  ipcMain.handle('upan:show-pet-context-menu', async (_event, payload: unknown) => {
+    const uagentEnabled = typeof payload === 'object'
+      && payload !== null
+      && (payload as { uagentEnabled?: unknown }).uagentEnabled === true
+
+    showPetWindowContextMenu({ uagentEnabled })
+    return { ok: true }
+  })
+
   ipcMain.handle('upan:get-pet-window-bounds', async () => ({
     ok: true,
     bounds: getPetWindowBounds(),
@@ -616,6 +628,16 @@ function registerDesktopIpc() {
       && (payload as { ignored?: unknown }).ignored === true
 
     setPetWindowMouseEventsIgnored(ignored)
+
+    return { ok: true }
+  })
+
+  ipcMain.handle('upan:set-pet-input-mode', async (_event, payload: unknown) => {
+    const enabled = typeof payload === 'object'
+      && payload !== null
+      && (payload as { enabled?: unknown }).enabled === true
+
+    setPetWindowInputMode(enabled)
 
     return { ok: true }
   })

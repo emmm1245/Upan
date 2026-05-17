@@ -10,6 +10,7 @@ const LEGACY_STORAGE_KEY = 'upan.pet.settings'
 type StoredPetSettings = {
   desktopPetEnabled?: boolean
   hourlyReminderEnabled?: boolean
+  uagentEnabled?: boolean
 }
 
 function readStoredSettings(): StoredPetSettings {
@@ -30,15 +31,17 @@ export const usePetSettingsStore = defineStore('pet-settings', () => {
   const stored = readStoredSettings()
   const desktopPetEnabled = ref(stored.desktopPetEnabled ?? false)
   const hourlyReminderEnabled = ref(stored.hourlyReminderEnabled ?? false)
+  const uagentEnabled = ref(stored.uagentEnabled ?? true)
 
   watch(
-    [desktopPetEnabled, hourlyReminderEnabled],
+    [desktopPetEnabled, hourlyReminderEnabled, uagentEnabled],
     () => {
       writeStorageValue(
         STORAGE_KEY,
         JSON.stringify({
           desktopPetEnabled: desktopPetEnabled.value,
           hourlyReminderEnabled: hourlyReminderEnabled.value,
+          uagentEnabled: uagentEnabled.value,
         }),
       )
     },
@@ -48,5 +51,6 @@ export const usePetSettingsStore = defineStore('pet-settings', () => {
   return {
     desktopPetEnabled,
     hourlyReminderEnabled,
+    uagentEnabled,
   }
 })
