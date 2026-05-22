@@ -8,7 +8,12 @@ import {
   formatUAgentTaskSessionTitle,
   prepareUAgentChat,
 } from './runtime'
-import { emitUAgentTaskEvent } from './task-events'
+import {
+  appendUAgentTaskStreamChunk,
+  beginUAgentTaskStream,
+  closeUAgentTaskStream,
+  emitUAgentTaskEvent,
+} from './task-events'
 import { getUAgentRunById } from './repository'
 import {
   getUAgentScheduleTaskById,
@@ -97,6 +102,7 @@ async function startUAgentScheduleTask(task: UAgentScheduleTaskRecord) {
     updatedAt: new Date().toISOString(),
   })
 
+  beginUAgentTaskStream(session.id, prepared.runId)
   emitUAgentTaskEvent({
     type: 'task-run-started',
     taskId: task.id,
@@ -129,17 +135,12 @@ async function consumeScheduledTaskStream(
     })
 
     for await (const chunk of stream) {
-      emitUAgentTaskEvent({
-        type: 'task-run-chunk',
-        taskId,
-        sessionId,
-        runId: prepared.runId,
-        chunk,
-      })
+      appendUAgentTaskStreamChunk(prepared.runId, chunk)
     }
     const run = getUAgentRunById(prepared.runId)
     const runStatus = run?.status === 'failed' ? 'failed' : 'completed'
 
+    closeUAgentTaskStream(prepared.runId)
     emitUAgentTaskEvent({
       type: 'task-run-finished',
       taskId,
@@ -149,6 +150,7 @@ async function consumeScheduledTaskStream(
     })
   } catch (error) {
     prepared.onError(error)
+    closeUAgentTaskStream(prepared.runId)
 
     emitUAgentTaskEvent({
       type: 'task-run-finished',

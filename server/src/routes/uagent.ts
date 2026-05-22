@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises'
 
 import type { MultipartFile } from '@fastify/multipart'
 import type { FastifyPluginAsync } from 'fastify'
+import { pipeUIMessageStreamToResponse } from 'ai'
 
 import { getRuntimePaths } from '../config/paths'
 import { buildStreamResponseHeaders, type RuntimeMode } from '../config/runtime-mode'
@@ -34,7 +35,7 @@ import {
 import { runUAgentScheduleTaskNow } from '../modules/uagent/scheduler'
 import { readUAgentMemory, resetUAgentMemory, UAGENT_MEMORY_MAX_CHARS, writeUAgentMemory } from '../modules/uagent/memory'
 import { readUAgentSettings, writeUAgentSettings } from '../modules/uagent/settings'
-import { subscribeUAgentTaskEvents } from '../modules/uagent/task-events'
+import { openUAgentTaskStream, subscribeUAgentTaskEvents } from '../modules/uagent/task-events'
 import { buildUiMessageStreamHeaders } from './math/helpers'
 import { writeSseEvent } from './shared/sse'
 
@@ -788,6 +789,48 @@ export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = as
     request.raw.on('close', () => {
       unsubscribe()
       reply.raw.end()
+    })
+  })
+
+  app.get('/chat/:id/stream', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '恢复 UAgent 定时任务的 UI Message stream',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      response: {
+        200: {
+          type: 'null',
+          description: '返回 AI SDK UI Message stream。',
+        },
+        204: {
+          type: 'null',
+          description: '当前没有可恢复的定时任务流。',
+        },
+      },
+    },
+  }, async (request, reply) => {
+    const sessionId = String((request.params as { id?: string }).id ?? '')
+    const stream = sessionId ? openUAgentTaskStream(sessionId) : null
+
+    if (!stream) {
+      reply.code(204)
+      return null
+    }
+
+    reply.hijack()
+    pipeUIMessageStreamToResponse({
+      response: reply.raw,
+      stream,
+      headers: buildUiMessageStreamHeaders(
+        runtimeMode,
+        typeof request.headers.origin === 'string' ? request.headers.origin : undefined,
+      ),
     })
   })
 

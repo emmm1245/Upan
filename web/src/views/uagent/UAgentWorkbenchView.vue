@@ -384,7 +384,6 @@
 </template>
 
 <script setup lang="ts">
-import { readUIMessageStream, type UIMessage, type UIMessageChunk } from 'ai'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NAlert, NButton, NDrawer, NDrawerContent, NForm, NFormItem, NInput, NPopover, NSelect, NSpin, NSwitch, NTag, type SelectOption, useDialog, useMessage } from 'naive-ui'
 import { AddOutline, SettingsSharp } from '@vicons/ionicons5'
@@ -434,14 +433,6 @@ type TaskDraft = {
   prompt: string
   enabled: boolean
 }
-type LiveRunEntry = {
-  runId: string
-  sessionId: string
-  chunks: UIMessageChunk[]
-  controller: ReadableStreamDefaultController<UIMessageChunk> | null
-  attached: boolean
-  closed: boolean
-}
 
 const router = useRouter()
 const dialog = useDialog()
@@ -480,7 +471,8 @@ const savingMemoryTask = ref<Promise<boolean> | null>(null)
 let taskEventAbortController: AbortController | null = null
 let taskEventReconnectTimer = 0
 let todoPanelHideTimer = 0
-const liveRunMap = new Map<string, LiveRunEntry>()
+const runningTaskSessionIds = ref(new Set<string>())
+const resumingTaskSessionIds = new Set<string>()
 const contextMenu = ref<ContextMenuState>({
   visible: false,
   x: 0,
@@ -633,13 +625,20 @@ watch(
   () => ({
     sessionId: store.currentSessionId,
     chatId: store.currentChat?.id ?? '',
+    runStatus: store.currentSession?.lastRunStatus ?? '',
   }),
-  ({ sessionId }) => {
+  ({ sessionId, runStatus }) => {
     if (!sessionId) {
       return
     }
 
-    attachLiveRunsForSession(sessionId)
+    if (runStatus === 'running') {
+      markTaskSessionRunning(sessionId)
+    } else if (runStatus) {
+      markTaskSessionFinished(sessionId)
+    }
+
+    void resumeCurrentTaskStream(sessionId)
   },
 )
 
@@ -714,11 +713,6 @@ onBeforeUnmount(() => {
   taskEventAbortController = null
   window.clearTimeout(taskEventReconnectTimer)
   window.clearTimeout(todoPanelHideTimer)
-  for (const entry of liveRunMap.values()) {
-    entry.controller?.close()
-    entry.controller = null
-  }
-  liveRunMap.clear()
   window.removeEventListener('click', handleWindowClick)
   window.removeEventListener('keydown', handleWindowKeydown)
 })
@@ -1036,8 +1030,10 @@ async function handleRunTaskNow() {
 
   try {
     const result = await runUAgentScheduleTaskNow(selectedTaskId.value)
+    markTaskSessionRunning(result.sessionId)
     await store.refreshSessions({ silent: true })
     await store.loadSession(result.sessionId)
+    await resumeCurrentTaskStream(result.sessionId)
     showTaskDrawer.value = false
     message.success('任务已启动。')
   } catch (error) {
@@ -1225,7 +1221,6 @@ async function connectTaskEvents() {
     await subscribeUAgentTaskEvents(async (event) => {
       if (
         event.name !== 'task-run-started'
-        && event.name !== 'task-run-chunk'
         && event.name !== 'task-run-finished'
       ) {
         return
@@ -1242,33 +1237,14 @@ async function connectTaskEvents() {
       }
 
       if (event.name === 'task-run-started') {
-        ensureLiveRunEntry(runId, sessionId)
+        markTaskSessionRunning(sessionId)
         await store.refreshSessions({ silent: true })
-        attachLiveRunsForSession(sessionId)
-        return
-      }
-
-      if (event.name === 'task-run-chunk') {
-        const chunk = payload.chunk as UIMessageChunk | undefined
-
-        if (!chunk) {
-          return
-        }
-
-        const entry = ensureLiveRunEntry(runId, sessionId)
-        entry.chunks.push(chunk)
-
-        if (entry.controller) {
-          entry.controller.enqueue(chunk)
-        }
-
-        attachLiveRunsForSession(sessionId)
+        await resumeCurrentTaskStream(sessionId)
         return
       }
 
       await store.refreshSessions({ silent: true })
-      finishLiveRun(runId)
-      setCurrentChatLiveStatus(sessionId, 'ready')
+      markTaskSessionFinished(sessionId)
 
       if (sessionId && sessionId === store.currentSessionId) {
         await store.loadSession(sessionId)
@@ -1420,119 +1396,61 @@ function formatTaskSummary(task: UAgentScheduleTaskRecord) {
   return `${scheduleText} · ${statusText}`
 }
 
-function ensureLiveRunEntry(runId: string, sessionId: string): LiveRunEntry {
-  const existing = liveRunMap.get(runId)
-
-  if (existing) {
-    return existing
-  }
-
-  const created: LiveRunEntry = {
-    runId,
-    sessionId,
-    chunks: [],
-    controller: null,
-    attached: false,
-    closed: false,
-  }
-
-  liveRunMap.set(runId, created)
-  return created
-}
-
-function finishLiveRun(runId: string) {
-  const entry = liveRunMap.get(runId)
-
-  if (!entry) {
+function markTaskSessionRunning(sessionId: string) {
+  if (!sessionId || runningTaskSessionIds.value.has(sessionId)) {
     return
   }
 
-  entry.closed = true
-  entry.controller?.close()
-  entry.controller = null
-  window.setTimeout(() => {
-    liveRunMap.delete(runId)
-  }, 30_000)
+  const next = new Set(runningTaskSessionIds.value)
+  next.add(sessionId)
+  runningTaskSessionIds.value = next
 }
 
-function attachLiveRunsForSession(sessionId: string) {
-  for (const entry of liveRunMap.values()) {
-    if (entry.sessionId !== sessionId || entry.attached) {
-      continue
-    }
-
-    attachLiveRun(entry)
+function markTaskSessionFinished(sessionId: string) {
+  if (!sessionId || !runningTaskSessionIds.value.has(sessionId)) {
+    return
   }
+
+  const next = new Set(runningTaskSessionIds.value)
+  next.delete(sessionId)
+  runningTaskSessionIds.value = next
 }
 
-function attachLiveRun(entry: LiveRunEntry) {
+async function resumeCurrentTaskStream(sessionId: string) {
+  if (!runningTaskSessionIds.value.has(sessionId)) {
+    return
+  }
+
+  const currentRunStatus = store.currentSession?.lastRunStatus ?? ''
+
+  if (currentRunStatus && currentRunStatus !== 'running') {
+    markTaskSessionFinished(sessionId)
+    return
+  }
+
+  if (resumingTaskSessionIds.has(sessionId)) {
+    return
+  }
+
   const currentChat = store.currentChat
 
-  if (!currentChat || store.currentSessionId !== entry.sessionId) {
+  if (!currentChat || store.currentSessionId !== sessionId) {
     return
   }
 
-  entry.attached = true
-  const baseMessages = [...currentChat.messages]
-  const bufferedChunks = [...entry.chunks]
-  setCurrentChatLiveStatus(entry.sessionId, 'streaming')
+  if (currentChat.status === 'submitted' || currentChat.status === 'streaming') {
+    return
+  }
 
-  const stream = new ReadableStream<UIMessageChunk>({
-    start(controller) {
-      entry.controller = controller
+  resumingTaskSessionIds.add(sessionId)
 
-      for (const chunk of bufferedChunks) {
-        controller.enqueue(chunk)
-      }
-
-      if (entry.closed) {
-        controller.close()
-      }
-    },
-    cancel() {
-      entry.controller = null
-    },
-  })
-
-  void consumeLiveRunStream(entry, baseMessages, stream)
-}
-
-async function consumeLiveRunStream(
-  entry: LiveRunEntry,
-  baseMessages: UIMessage[],
-  stream: ReadableStream<UIMessageChunk>,
-) {
   try {
-    for await (const message of readUIMessageStream<UIMessage>({ stream })) {
-      const currentChat = store.currentChat
-
-      if (!currentChat || store.currentSessionId !== entry.sessionId) {
-        continue
-      }
-
-      currentChat.messages = [...baseMessages, message]
-    }
+    await currentChat.resumeStream()
+  } catch {
+    // 恢复失败时等待 task-events 下一轮重连或任务完成事件刷新会话。
   } finally {
-    entry.controller = null
-
-    if (entry.closed) {
-      setCurrentChatLiveStatus(entry.sessionId, 'ready')
-    }
+    resumingTaskSessionIds.delete(sessionId)
   }
-}
-
-function setCurrentChatLiveStatus(sessionId: string, status: 'streaming' | 'ready') {
-  const currentChat = store.currentChat as (typeof store.currentChat & {
-    state?: {
-      status?: 'submitted' | 'streaming' | 'ready' | 'error'
-    }
-  })
-
-  if (!currentChat || store.currentSessionId !== sessionId || !currentChat.state) {
-    return
-  }
-
-  currentChat.state.status = status
 }
 
 </script>
