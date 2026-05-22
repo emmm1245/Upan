@@ -7,17 +7,17 @@ import { createRendererStateStore } from './renderer-state'
 import { exportDataMigrationZip, importDataMigrationZip } from './data-migration'
 import {
   closePetWindow,
-  getPetCursorSnapshot,
   getPetWindowBounds,
-  movePetWindow,
   movePetWindowFast,
   openPetWindow,
   persistCurrentPetWindowBounds,
   resizePetWindow,
   setPetWindowInputMode,
+  setPetWindowDragActive,
+  setPetWindowInteractiveRegions,
   sendPetWindowSnapshot,
-  setPetWindowMouseEventsIgnored,
   showPetWindowContextMenu,
+  type PetWindowInteractiveRegion,
 } from './pet/pet-window'
 
 app.setName('Upan')
@@ -561,27 +561,6 @@ function registerDesktopIpc() {
     bounds: getPetWindowBounds(),
   }))
 
-  ipcMain.handle('upan:move-pet-window', async (_event, payload: unknown) => {
-    const x = typeof payload === 'object' && payload !== null && typeof (payload as { x?: unknown }).x === 'number'
-      ? (payload as { x: number }).x
-      : NaN
-    const y = typeof payload === 'object' && payload !== null && typeof (payload as { y?: unknown }).y === 'number'
-      ? (payload as { y: number }).y
-      : NaN
-
-    if (!Number.isFinite(x) || !Number.isFinite(y)) {
-      return {
-        ok: false,
-        message: '宠物窗口坐标无效。',
-      }
-    }
-
-    return {
-      ok: true,
-      bounds: movePetWindow(x, y),
-    }
-  })
-
   ipcMain.on('upan:move-pet-window-fast', (_event, payload: unknown) => {
     const x = typeof payload === 'object' && payload !== null && typeof (payload as { x?: unknown }).x === 'number'
       ? (payload as { x: number }).x
@@ -622,12 +601,26 @@ function registerDesktopIpc() {
     }
   })
 
-  ipcMain.handle('upan:set-pet-mouse-events-ignored', async (_event, payload: unknown) => {
-    const ignored = typeof payload === 'object'
+  ipcMain.handle('upan:set-pet-interactive-regions', async (_event, payload: unknown) => {
+    const regions = typeof payload === 'object'
       && payload !== null
-      && (payload as { ignored?: unknown }).ignored === true
+      && Array.isArray((payload as { regions?: unknown }).regions)
+      ? (payload as { regions: unknown[] }).regions
+          .map(normalizePetInteractiveRegion)
+          .filter((region): region is PetWindowInteractiveRegion => Boolean(region))
+      : []
 
-    setPetWindowMouseEventsIgnored(ignored)
+    setPetWindowInteractiveRegions(regions)
+
+    return { ok: true }
+  })
+
+  ipcMain.handle('upan:set-pet-drag-active', async (_event, payload: unknown) => {
+    const active = typeof payload === 'object'
+      && payload !== null
+      && (payload as { active?: unknown }).active === true
+
+    setPetWindowDragActive(active)
 
     return { ok: true }
   })
@@ -641,11 +634,6 @@ function registerDesktopIpc() {
 
     return { ok: true }
   })
-
-  ipcMain.handle('upan:get-pet-cursor-snapshot', async () => ({
-    ok: true,
-    snapshot: getPetCursorSnapshot(),
-  }))
 
   ipcMain.handle('upan:open-pet-assets-directory', async () => {
     const targetPath = path.join(app.getPath('userData'), 'data', 'pets', 'assets')
@@ -735,5 +723,40 @@ function sendImportProgressByLog(message: string) {
 
   if (message === 'replace:done') {
     sendDataMigrationProgress('import', 'restart', 95, '正在完成导入并准备重启...')
+  }
+}
+
+function normalizePetInteractiveRegion(input: unknown): PetWindowInteractiveRegion | null {
+  if (typeof input !== 'object' || input === null) {
+    return null
+  }
+
+  const record = input as {
+    x?: unknown
+    y?: unknown
+    width?: unknown
+    height?: unknown
+    padding?: unknown
+  }
+  const x = typeof record.x === 'number' ? record.x : NaN
+  const y = typeof record.y === 'number' ? record.y : NaN
+  const width = typeof record.width === 'number' ? record.width : NaN
+  const height = typeof record.height === 'number' ? record.height : NaN
+  const padding = typeof record.padding === 'number' ? record.padding : 0
+
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(width) || !Number.isFinite(height)) {
+    return null
+  }
+
+  if (width <= 0 || height <= 0) {
+    return null
+  }
+
+  return {
+    x,
+    y,
+    width,
+    height,
+    padding: Number.isFinite(padding) ? padding : 0,
   }
 }

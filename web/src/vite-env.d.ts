@@ -55,11 +55,6 @@ declare global {
         ok: boolean
         bounds: { x: number, y: number, width: number, height: number } | null
       }>
-      movePetWindow?: (payload: { x: number, y: number }) => Promise<{
-        ok: boolean
-        message?: string
-        bounds?: { x: number, y: number, width: number, height: number } | null
-      }>
       movePetWindowFast?: (payload: { x: number, y: number }) => void
       finishPetWindowDrag?: () => void
       resizePetWindow?: (payload: { width: number, height: number }) => Promise<{
@@ -67,18 +62,16 @@ declare global {
         message?: string
         bounds?: { x: number, y: number, width: number, height: number } | null
       }>
-      setPetMouseEventsIgnored?: (payload: { ignored: boolean }) => Promise<{
+      setPetInteractiveRegions?: (payload: {
+        regions: Array<{ x: number, y: number, width: number, height: number, padding?: number }>
+      }) => Promise<{
+        ok: boolean
+      }>
+      setPetDragActive?: (payload: { active: boolean }) => Promise<{
         ok: boolean
       }>
       setPetInputMode?: (payload: { enabled: boolean }) => Promise<{
         ok: boolean
-      }>
-      getPetCursorSnapshot?: () => Promise<{
-        ok: boolean
-        snapshot: {
-          cursor: { x: number, y: number }
-          bounds: { x: number, y: number, width: number, height: number }
-        } | null
       }>
       openPetAssetsDirectory?: () => Promise<{
         ok: boolean

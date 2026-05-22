@@ -64,12 +64,6 @@ contextBridge.exposeInMainWorld('upanDesktop', {
     ok: boolean
     bounds: { x: number, y: number, width: number, height: number } | null
   }>,
-  movePetWindow: (payload: { x: number, y: number }) =>
-    ipcRenderer.invoke('upan:move-pet-window', payload) as Promise<{
-      ok: boolean
-      message?: string
-      bounds?: { x: number, y: number, width: number, height: number } | null
-    }>,
   movePetWindowFast: (payload: { x: number, y: number }) => {
     ipcRenderer.send('upan:move-pet-window-fast', payload)
   },
@@ -82,21 +76,20 @@ contextBridge.exposeInMainWorld('upanDesktop', {
       message?: string
       bounds?: { x: number, y: number, width: number, height: number } | null
     }>,
-  setPetMouseEventsIgnored: (payload: { ignored: boolean }) =>
-    ipcRenderer.invoke('upan:set-pet-mouse-events-ignored', payload) as Promise<{
+  setPetInteractiveRegions: (payload: {
+    regions: Array<{ x: number, y: number, width: number, height: number, padding?: number }>
+  }) =>
+    ipcRenderer.invoke('upan:set-pet-interactive-regions', payload) as Promise<{
+      ok: boolean
+    }>,
+  setPetDragActive: (payload: { active: boolean }) =>
+    ipcRenderer.invoke('upan:set-pet-drag-active', payload) as Promise<{
       ok: boolean
     }>,
   setPetInputMode: (payload: { enabled: boolean }) =>
     ipcRenderer.invoke('upan:set-pet-input-mode', payload) as Promise<{
       ok: boolean
     }>,
-  getPetCursorSnapshot: () => ipcRenderer.invoke('upan:get-pet-cursor-snapshot') as Promise<{
-    ok: boolean
-    snapshot: {
-      cursor: { x: number, y: number }
-      bounds: { x: number, y: number, width: number, height: number }
-    } | null
-  }>,
   openPetAssetsDirectory: () => ipcRenderer.invoke('upan:open-pet-assets-directory') as Promise<{
     ok: boolean
     message?: string

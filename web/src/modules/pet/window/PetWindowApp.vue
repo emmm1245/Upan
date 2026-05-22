@@ -92,6 +92,13 @@ type DragState = {
   moved: boolean
   animation: PetAnimationId
 }
+type PetInteractiveRegion = {
+  x: number
+  y: number
+  width: number
+  height: number
+  padding?: number
+}
 type UAgentLaunchMode = 'latest' | 'new'
 type BubbleStatus = 'idle' | 'running' | 'completed' | 'failed'
 type BubbleMessage = {
@@ -140,10 +147,11 @@ const suppressNextClick = ref(false)
 const uagentChat = shallowRef<Chat<UIMessage> | null>(null)
 let removeSnapshotListener: (() => void) | undefined
 let removeUAgentCommandListener: (() => void) | undefined
-let cursorPollTimer = 0
 let localActionTimer = 0
 let bubbleSequence = 0
-let mouseEventsIgnored: boolean | null = null
+let interactiveRegionSyncFrame = 0
+let interactiveRegionObserver: ResizeObserver | null = null
+const observedInteractiveRegionElements = new Set<HTMLElement>()
 const ordinaryBubbleTimers = new Map<number, number>()
 
 const activePet = computed(() => pets.value.find((item) => item.id === activePetId.value) ?? pets.value[0] ?? null)
@@ -235,29 +243,53 @@ onMounted(() => {
 
     void openUAgentDialog(payload.mode)
   })
-  cursorPollTimer = window.setInterval(() => {
-    void syncMousePassThrough()
-  }, 80)
   window.addEventListener('pointerdown', handleWindowPointerDown, true)
+  window.addEventListener('resize', scheduleInteractiveRegionSync)
+  interactiveRegionObserver = new ResizeObserver(() => {
+    scheduleInteractiveRegionSync()
+  })
   void requestWindowSize()
+  scheduleInteractiveRegionSync()
 })
 
 onBeforeUnmount(() => {
   removeSnapshotListener?.()
   removeUAgentCommandListener?.()
-  window.clearInterval(cursorPollTimer)
   window.clearTimeout(localActionTimer)
+  if (interactiveRegionSyncFrame) {
+    window.cancelAnimationFrame(interactiveRegionSyncFrame)
+    interactiveRegionSyncFrame = 0
+  }
+  interactiveRegionObserver?.disconnect()
+  observedInteractiveRegionElements.clear()
   clearOrdinaryBubbleTimers()
   window.removeEventListener('pointerdown', handleWindowPointerDown, true)
+  window.removeEventListener('resize', scheduleInteractiveRegionSync)
   removeDragListeners()
   void uagentChat.value?.stop()
+  void window.upanDesktop?.setPetDragActive?.({ active: false })
   void window.upanDesktop?.setPetInputMode?.({ enabled: false })
-  void setMouseEventsIgnored(false)
+  void window.upanDesktop?.setPetInteractiveRegions?.({ regions: [] })
 })
 
 watch(surfaceSize, () => {
   void requestWindowSize()
 })
+
+watch(
+  () => [
+    activePet.value?.id,
+    bubbleExpanded.value,
+    bubblePlacement.value,
+    uagentDialogVisible.value,
+    uagentRunStatus.value,
+    visibleBubbles.value.map((item) => `${item.id}:${item.text}:${item.status}`).join('|'),
+  ],
+  () => {
+    scheduleInteractiveRegionSync()
+  },
+  { flush: 'post' },
+)
 
 async function loadPets() {
   const result = await fetchPetAssets()
@@ -271,6 +303,7 @@ async function loadPets() {
 async function requestWindowSize() {
   await window.upanDesktop?.resizePetWindow?.(surfaceSize.value)
   await updateBubblePlacement()
+  scheduleInteractiveRegionSync()
 }
 
 async function updateBubblePlacement() {
@@ -336,7 +369,7 @@ async function handlePointerDown(event: PointerEvent) {
   }
   addDragListeners()
   event.currentTarget instanceof HTMLElement && event.currentTarget.setPointerCapture(event.pointerId)
-  await setMouseEventsIgnored(false)
+  await window.upanDesktop?.setPetDragActive?.({ active: true })
 }
 
 function handleGlobalPointerMove(event: PointerEvent) {
@@ -388,7 +421,8 @@ function finishDrag() {
     window.upanDesktop?.finishPetWindowDrag?.()
     void updateBubblePlacement()
   }
-  void syncMousePassThrough()
+  void window.upanDesktop?.setPetDragActive?.({ active: false })
+  scheduleInteractiveRegionSync()
 }
 
 function updateDragAnimation(deltaX: number) {
@@ -451,13 +485,14 @@ async function openUAgentDialog(mode: UAgentLaunchMode) {
   await nextTick()
   uagentInputRef.value?.focus()
   syncUAgentInputHeight()
+  scheduleInteractiveRegionSync()
 }
 
 function closeUAgentDialog() {
   uagentDialogVisible.value = false
   uagentPrompt.value = ''
   void window.upanDesktop?.setPetInputMode?.({ enabled: false })
-  void syncMousePassThrough()
+  scheduleInteractiveRegionSync()
 }
 
 async function submitUAgentPrompt() {
@@ -702,57 +737,93 @@ function syncUAgentInputHeight() {
 
   input.style.height = '30px'
   input.style.height = `${Math.min(input.scrollHeight, 72)}px`
+  scheduleInteractiveRegionSync()
 }
 
-async function syncMousePassThrough() {
-  if (!window.upanDesktop?.getPetCursorSnapshot || dragState.value) {
-    await setMouseEventsIgnored(false)
+function scheduleInteractiveRegionSync() {
+  if (interactiveRegionSyncFrame) {
     return
   }
 
-  if (uagentDialogVisible.value) {
-    await setMouseEventsIgnored(false)
-    return
-  }
-
-  const result = await window.upanDesktop.getPetCursorSnapshot()
-  const snapshot = result.snapshot
-
-  if (!snapshot) {
-    return
-  }
-
-  const point = {
-    x: snapshot.cursor.x - snapshot.bounds.x,
-    y: snapshot.cursor.y - snapshot.bounds.y,
-  }
-  const overHitTarget = isPointInElement(hitTargetRef.value, point, 4)
-  const overBubble = isPointInElement(bubbleStackRef.value, point)
-  const overUAgentDialog = isPointInElement(uagentDialogRef.value, point)
-
-  await setMouseEventsIgnored(!(overHitTarget || overBubble || overUAgentDialog))
+  interactiveRegionSyncFrame = window.requestAnimationFrame(() => {
+    interactiveRegionSyncFrame = 0
+    syncInteractiveRegions()
+  })
 }
 
-function isPointInElement(element: HTMLElement | null, point: { x: number; y: number }, padding = 0) {
+function syncInteractiveRegions() {
+  observeInteractiveRegionElements()
+  void window.upanDesktop?.setPetInteractiveRegions?.({
+    regions: collectInteractiveRegions(),
+  })
+}
+
+function collectInteractiveRegions() {
+  const regions: PetInteractiveRegion[] = []
+  const hitTargetRegion = getElementRegion(hitTargetRef.value, 6)
+
+  if (hitTargetRegion) {
+    regions.push(hitTargetRegion)
+  }
+
+  const bubbleRegion = getElementRegion(bubbleStackRef.value)
+
+  if (bubbleRegion) {
+    regions.push(bubbleRegion)
+  }
+
+  const dialogRegion = getElementRegion(uagentDialogRef.value)
+
+  if (dialogRegion) {
+    regions.push(dialogRegion)
+  }
+
+  return regions
+}
+
+function getElementRegion(element: HTMLElement | null, padding = 0): PetInteractiveRegion | null {
   if (!element) {
-    return false
+    return null
   }
 
   const rect = element.getBoundingClientRect()
 
-  return point.x >= rect.left - padding
-    && point.x <= rect.right + padding
-    && point.y >= rect.top - padding
-    && point.y <= rect.bottom + padding
+  if (rect.width <= 0 || rect.height <= 0) {
+    return null
+  }
+
+  return {
+    x: rect.left,
+    y: rect.top,
+    width: rect.width,
+    height: rect.height,
+    padding,
+  }
 }
 
-async function setMouseEventsIgnored(ignored: boolean) {
-  if (mouseEventsIgnored === ignored) {
+function observeInteractiveRegionElements() {
+  if (!interactiveRegionObserver) {
     return
   }
 
-  mouseEventsIgnored = ignored
-  await window.upanDesktop?.setPetMouseEventsIgnored?.({ ignored })
+  const nextElements = new Set(
+    [hitTargetRef.value, bubbleStackRef.value, uagentDialogRef.value]
+      .filter((element): element is HTMLElement => Boolean(element)),
+  )
+
+  for (const element of observedInteractiveRegionElements) {
+    if (!nextElements.has(element)) {
+      interactiveRegionObserver.unobserve(element)
+      observedInteractiveRegionElements.delete(element)
+    }
+  }
+
+  for (const element of nextElements) {
+    if (!observedInteractiveRegionElements.has(element)) {
+      interactiveRegionObserver.observe(element)
+      observedInteractiveRegionElements.add(element)
+    }
+  }
 }
 
 function readLatestAssistantStatus(chat: Chat<UIMessage> | null) {
