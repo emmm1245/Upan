@@ -267,7 +267,6 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', scheduleInteractiveRegionSync)
   removeDragListeners()
   void uagentChat.value?.stop()
-  void window.upanDesktop?.setPetDragActive?.({ active: false })
   void window.upanDesktop?.setPetInputMode?.({ enabled: false })
   void window.upanDesktop?.setPetInteractiveRegions?.({ regions: [] })
 })
@@ -369,7 +368,6 @@ async function handlePointerDown(event: PointerEvent) {
   }
   addDragListeners()
   event.currentTarget instanceof HTMLElement && event.currentTarget.setPointerCapture(event.pointerId)
-  await window.upanDesktop?.setPetDragActive?.({ active: true })
 }
 
 function handleGlobalPointerMove(event: PointerEvent) {
@@ -421,7 +419,6 @@ function finishDrag() {
     window.upanDesktop?.finishPetWindowDrag?.()
     void updateBubblePlacement()
   }
-  void window.upanDesktop?.setPetDragActive?.({ active: false })
   scheduleInteractiveRegionSync()
 }
 
@@ -766,13 +763,13 @@ function collectInteractiveRegions() {
     regions.push(hitTargetRegion)
   }
 
-  const bubbleRegion = getElementRegion(bubbleStackRef.value)
+  const bubbleRegion = getElementRegion(bubbleStackRef.value, 24)
 
   if (bubbleRegion) {
     regions.push(bubbleRegion)
   }
 
-  const dialogRegion = getElementRegion(uagentDialogRef.value)
+  const dialogRegion = getElementRegion(uagentDialogRef.value, 24)
 
   if (dialogRegion) {
     regions.push(dialogRegion)

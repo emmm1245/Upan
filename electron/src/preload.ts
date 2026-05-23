@@ -82,10 +82,6 @@ contextBridge.exposeInMainWorld('upanDesktop', {
     ipcRenderer.invoke('upan:set-pet-interactive-regions', payload) as Promise<{
       ok: boolean
     }>,
-  setPetDragActive: (payload: { active: boolean }) =>
-    ipcRenderer.invoke('upan:set-pet-drag-active', payload) as Promise<{
-      ok: boolean
-    }>,
   setPetInputMode: (payload: { enabled: boolean }) =>
     ipcRenderer.invoke('upan:set-pet-input-mode', payload) as Promise<{
       ok: boolean

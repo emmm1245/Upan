@@ -59,9 +59,6 @@ type DesktopBridge = {
   }) => Promise<{
     ok: boolean
   }>
-  setPetDragActive?: (payload: { active: boolean }) => Promise<{
-    ok: boolean
-  }>
   setPetInputMode?: (payload: { enabled: boolean }) => Promise<{
     ok: boolean
   }>

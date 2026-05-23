@@ -1,5 +1,5 @@
 // 这个文件用于创建和管理独立置顶的桌面宠物窗口。
-import { BrowserWindow, Menu, powerMonitor, screen, type Rectangle } from 'electron'
+import { BrowserWindow, Menu, powerMonitor, type Rectangle } from 'electron'
 
 import { readPetWindowState, writePetWindowState } from './pet-window-state'
 
@@ -26,20 +26,22 @@ type PetWindowOpenInput = {
 let petWindow: BrowserWindow | null = null
 let petUserDataDir = ''
 let petInteractiveRegions: PetWindowInteractiveRegion[] = []
-let petInputModeEnabled = false
-let petDragActive = false
-let petContextMenuOpen = false
-let petMouseEventsIgnored: boolean | null = null
-let petPointerPollTimer: NodeJS.Timeout | null = null
+let petWindowShapeSignature = ''
+let petIdleMonitorTimer: NodeJS.Timeout | null = null
 let petPowerListenersRegistered = false
 let lastPetWindowOpenInput: PetWindowOpenInput | null = null
-let petPowerRecoveryTimer: NodeJS.Timeout | null = null
-let petWindowReopeningAfterPowerStateChange = false
-let lastPetPowerRecoveryAt = 0
+let petRecoveryTimer: NodeJS.Timeout | null = null
+let petWindowReopeningForRecovery = false
+let lastPetRecoveryAt = 0
+let petWasLongIdle = false
+let lastLongIdleSeconds = 0
 
-const petPointerPollIntervalMs = 33
-const petPowerRecoveryDelayMs = 800
-const petPowerRecoveryCooldownMs = 5000
+const petIdleMonitorIntervalMs = 1000
+const petLongIdleThresholdSeconds = 10 * 60
+const petActiveIdleThresholdSeconds = 2
+const petRecoveryDelayMs = 800
+const petRecoveryCooldownMs = 60_000
+const emptyPetWindowShape: Rectangle[] = [{ x: 0, y: 0, width: 1, height: 1 }]
 
 export async function openPetWindow(input: PetWindowOpenInput) {
   lastPetWindowOpenInput = input
@@ -49,7 +51,7 @@ export async function openPetWindow(input: PetWindowOpenInput) {
     petWindow.showInactive()
     petWindow.setAlwaysOnTop(true, 'screen-saver')
     startPetInteractionMonitors()
-    reconcilePetWindowMouseEvents()
+    applyPetWindowShape()
     return petWindow
   }
 
@@ -84,12 +86,12 @@ export async function openPetWindow(input: PetWindowOpenInput) {
 
   activeWindow.setAlwaysOnTop(true, 'screen-saver')
   activeWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-  applyPetWindowMouseEventsIgnored(true)
+  applyPetWindowShape()
   startPetInteractionMonitors()
 
   activeWindow.once('ready-to-show', () => {
     activeWindow.showInactive()
-    reconcilePetWindowMouseEvents()
+    applyPetWindowShape()
   })
 
   activeWindow.on('closed', () => {
@@ -104,11 +106,10 @@ export async function openPetWindow(input: PetWindowOpenInput) {
 
   activeWindow.on('moved', () => {
     persistPetWindowBounds()
-    reconcilePetWindowMouseEvents()
   })
   activeWindow.on('resized', () => {
     persistPetWindowBounds()
-    reconcilePetWindowMouseEvents()
+    applyPetWindowShape()
   })
 
   await activeWindow.loadURL(new URL('/pet-window', input.rendererUrl).toString())
@@ -145,8 +146,6 @@ export function showPetWindowContextMenu(options: { uagentEnabled: boolean }) {
   }
 
   const activeWindow = petWindow
-  petContextMenuOpen = true
-  reconcilePetWindowMouseEvents()
   const menu = Menu.buildFromTemplate([
     ...(options.uagentEnabled ? [
       {
@@ -180,10 +179,6 @@ export function showPetWindowContextMenu(options: { uagentEnabled: boolean }) {
 
   menu.popup({
     window: activeWindow,
-    callback: () => {
-      petContextMenuOpen = false
-      reconcilePetWindowMouseEvents()
-    },
   })
 }
 
@@ -192,28 +187,17 @@ export function setPetWindowInputMode(enabled: boolean) {
     return
   }
 
-  petInputModeEnabled = enabled
   petWindow.setFocusable(enabled)
   petWindow.setSkipTaskbar(true)
 
   if (enabled) {
-    applyPetWindowMouseEventsIgnored(false)
     petWindow.focus()
-    petWindow.setSkipTaskbar(true)
-    return
   }
-
-  reconcilePetWindowMouseEvents()
 }
 
 export function setPetWindowInteractiveRegions(regions: PetWindowInteractiveRegion[]) {
   petInteractiveRegions = regions
-  reconcilePetWindowMouseEvents()
-}
-
-export function setPetWindowDragActive(active: boolean) {
-  petDragActive = active
-  reconcilePetWindowMouseEvents()
+  applyPetWindowShape()
 }
 
 export function getPetWindowBounds(): Rectangle | null {
@@ -268,7 +252,7 @@ export function resizePetWindow(width: number, height: number) {
 
   petWindow.setBounds(nextBounds, false)
   persistPetWindowBounds()
-  reconcilePetWindowMouseEvents()
+  applyPetWindowShape()
   return nextBounds
 }
 
@@ -281,11 +265,11 @@ function persistPetWindowBounds() {
 }
 
 function startPetInteractionMonitors() {
-  if (!petPointerPollTimer) {
-    petPointerPollTimer = setInterval(() => {
-      reconcilePetWindowMouseEvents()
-    }, petPointerPollIntervalMs)
-    petPointerPollTimer.unref?.()
+  if (!petIdleMonitorTimer) {
+    petIdleMonitorTimer = setInterval(() => {
+      monitorPetWindowIdleRecovery()
+    }, petIdleMonitorIntervalMs)
+    petIdleMonitorTimer.unref?.()
   }
 
   if (petPowerListenersRegistered) {
@@ -299,14 +283,14 @@ function startPetInteractionMonitors() {
 }
 
 function stopPetInteractionMonitors() {
-  if (petPointerPollTimer) {
-    clearInterval(petPointerPollTimer)
-    petPointerPollTimer = null
+  if (petIdleMonitorTimer) {
+    clearInterval(petIdleMonitorTimer)
+    petIdleMonitorTimer = null
   }
 
-  if (petPowerRecoveryTimer) {
-    clearTimeout(petPowerRecoveryTimer)
-    petPowerRecoveryTimer = null
+  if (petRecoveryTimer) {
+    clearTimeout(petRecoveryTimer)
+    petRecoveryTimer = null
   }
 
   if (!petPowerListenersRegistered) {
@@ -320,10 +304,7 @@ function stopPetInteractionMonitors() {
 }
 
 function handlePetPowerSuspend() {
-  petInputModeEnabled = false
-  petDragActive = false
-  petContextMenuOpen = false
-  petMouseEventsIgnored = null
+  petWasLongIdle = true
 }
 
 function handlePetPowerStateChange() {
@@ -331,35 +312,51 @@ function handlePetPowerStateChange() {
     return
   }
 
-  petInputModeEnabled = false
-  petDragActive = false
-  petContextMenuOpen = false
-  petMouseEventsIgnored = null
   petWindow.setAlwaysOnTop(true, 'screen-saver')
   petWindow.showInactive()
-  applyPetWindowMouseEventsIgnored(false)
-  reconcilePetWindowMouseEvents()
-  schedulePetWindowPowerRecovery()
+  applyPetWindowShape()
+  schedulePetWindowRecovery('power-state-change')
 }
 
-function schedulePetWindowPowerRecovery() {
-  if (Date.now() - lastPetPowerRecoveryAt < petPowerRecoveryCooldownMs) {
+function monitorPetWindowIdleRecovery() {
+  if (!petWindow || petWindow.isDestroyed()) {
     return
   }
 
-  if (petPowerRecoveryTimer) {
-    clearTimeout(petPowerRecoveryTimer)
+  const idleSeconds = powerMonitor.getSystemIdleTime()
+
+  if (idleSeconds >= petLongIdleThresholdSeconds) {
+    petWasLongIdle = true
+    lastLongIdleSeconds = idleSeconds
+    return
   }
 
-  petPowerRecoveryTimer = setTimeout(() => {
-    petPowerRecoveryTimer = null
-    void recreatePetWindowAfterPowerStateChange()
-  }, petPowerRecoveryDelayMs)
-  petPowerRecoveryTimer.unref?.()
+  if (!petWasLongIdle || idleSeconds > petActiveIdleThresholdSeconds) {
+    return
+  }
+
+  petWasLongIdle = false
+  schedulePetWindowRecovery('long-idle-active')
 }
 
-async function recreatePetWindowAfterPowerStateChange() {
-  if (petWindowReopeningAfterPowerStateChange || !lastPetWindowOpenInput) {
+function schedulePetWindowRecovery(reason: string) {
+  if (Date.now() - lastPetRecoveryAt < petRecoveryCooldownMs) {
+    return
+  }
+
+  if (petRecoveryTimer) {
+    clearTimeout(petRecoveryTimer)
+  }
+
+  petRecoveryTimer = setTimeout(() => {
+    petRecoveryTimer = null
+    void recreatePetWindowForRecovery(reason)
+  }, petRecoveryDelayMs)
+  petRecoveryTimer.unref?.()
+}
+
+async function recreatePetWindowForRecovery(reason: string) {
+  if (petWindowReopeningForRecovery || !lastPetWindowOpenInput) {
     return
   }
 
@@ -369,9 +366,18 @@ async function recreatePetWindowAfterPowerStateChange() {
     return
   }
 
-  petWindowReopeningAfterPowerStateChange = true
+  petWindowReopeningForRecovery = true
 
   try {
+    console.info('Recreating pet window for input recovery:', {
+      reason,
+      lastLongIdleSeconds,
+      bounds: activeWindow.getBounds(),
+      visible: activeWindow.isVisible(),
+      focused: activeWindow.isFocused(),
+      alwaysOnTop: activeWindow.isAlwaysOnTop(),
+      shape: petWindowShapeSignature,
+    })
     persistPetWindowBounds()
 
     await new Promise<void>((resolve) => {
@@ -386,71 +392,55 @@ async function recreatePetWindowAfterPowerStateChange() {
 
     await openPetWindow(lastPetWindowOpenInput)
   } catch (error) {
-    console.error('Failed to recreate pet window after power state change:', error)
+    console.error('Failed to recreate pet window for input recovery:', error)
   } finally {
-    lastPetPowerRecoveryAt = Date.now()
-    petWindowReopeningAfterPowerStateChange = false
+    lastPetRecoveryAt = Date.now()
+    petWindowReopeningForRecovery = false
   }
 }
 
 function resetPetInteractionState() {
   petInteractiveRegions = []
-  petInputModeEnabled = false
-  petDragActive = false
-  petContextMenuOpen = false
-  petMouseEventsIgnored = null
+  petWindowShapeSignature = ''
+  petWasLongIdle = false
+  lastLongIdleSeconds = 0
 }
 
-function reconcilePetWindowMouseEvents() {
+function applyPetWindowShape() {
   if (!petWindow || petWindow.isDestroyed()) {
-    petMouseEventsIgnored = null
+    petWindowShapeSignature = ''
     return
   }
 
-  applyPetWindowMouseEventsIgnored(shouldIgnorePetWindowMouseEvents())
+  const shape = getPetWindowShape()
+  const signature = JSON.stringify(shape)
+
+  if (petWindowShapeSignature === signature) {
+    return
+  }
+
+  petWindowShapeSignature = signature
+  petWindow.setShape(shape)
 }
 
-function shouldIgnorePetWindowMouseEvents() {
-  if (petInputModeEnabled || petDragActive || petContextMenuOpen) {
-    return false
-  }
+function getPetWindowShape(): Rectangle[] {
+  const shape = petInteractiveRegions
+    .map(toPetWindowShapeRect)
+    .filter((rect): rect is Rectangle => Boolean(rect))
 
-  if (!petWindow || petWindow.isDestroyed() || petInteractiveRegions.length === 0) {
-    return true
-  }
-
-  const bounds = petWindow.getBounds()
-  const cursor = screen.getCursorScreenPoint()
-  const point = {
-    x: cursor.x - bounds.x,
-    y: cursor.y - bounds.y,
-  }
-
-  return !petInteractiveRegions.some((region) => isPointInPetInteractiveRegion(point, region))
+  return shape.length > 0 ? shape : emptyPetWindowShape
 }
 
-function isPointInPetInteractiveRegion(
-  point: { x: number; y: number },
-  region: PetWindowInteractiveRegion,
-) {
+function toPetWindowShapeRect(region: PetWindowInteractiveRegion): Rectangle | null {
   const padding = Math.max(0, region.padding ?? 0)
+  const x = Math.floor(region.x - padding)
+  const y = Math.floor(region.y - padding)
+  const width = Math.ceil(region.width + padding * 2)
+  const height = Math.ceil(region.height + padding * 2)
 
-  return point.x >= region.x - padding
-    && point.x <= region.x + region.width + padding
-    && point.y >= region.y - padding
-    && point.y <= region.y + region.height + padding
-}
-
-function applyPetWindowMouseEventsIgnored(ignored: boolean) {
-  if (!petWindow || petWindow.isDestroyed()) {
-    petMouseEventsIgnored = null
-    return
+  if (width <= 0 || height <= 0) {
+    return null
   }
 
-  if (petMouseEventsIgnored === ignored) {
-    return
-  }
-
-  petMouseEventsIgnored = ignored
-  petWindow.setIgnoreMouseEvents(ignored)
+  return { x, y, width, height }
 }

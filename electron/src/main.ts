@@ -13,7 +13,6 @@ import {
   persistCurrentPetWindowBounds,
   resizePetWindow,
   setPetWindowInputMode,
-  setPetWindowDragActive,
   setPetWindowInteractiveRegions,
   sendPetWindowSnapshot,
   showPetWindowContextMenu,
@@ -611,16 +610,6 @@ function registerDesktopIpc() {
       : []
 
     setPetWindowInteractiveRegions(regions)
-
-    return { ok: true }
-  })
-
-  ipcMain.handle('upan:set-pet-drag-active', async (_event, payload: unknown) => {
-    const active = typeof payload === 'object'
-      && payload !== null
-      && (payload as { active?: unknown }).active === true
-
-    setPetWindowDragActive(active)
 
     return { ok: true }
   })
