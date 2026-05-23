@@ -16,6 +16,13 @@ export type PetWindowInteractiveRegion = {
   padding?: number
 }
 
+type PetWindowOpenInput = {
+  rendererUrl: string
+  preloadPath: string
+  iconPath: string
+  userDataDir: string
+}
+
 let petWindow: BrowserWindow | null = null
 let petUserDataDir = ''
 let petInteractiveRegions: PetWindowInteractiveRegion[] = []
@@ -25,15 +32,17 @@ let petContextMenuOpen = false
 let petMouseEventsIgnored: boolean | null = null
 let petPointerPollTimer: NodeJS.Timeout | null = null
 let petPowerListenersRegistered = false
+let lastPetWindowOpenInput: PetWindowOpenInput | null = null
+let petPowerRecoveryTimer: NodeJS.Timeout | null = null
+let petWindowReopeningAfterPowerStateChange = false
+let lastPetPowerRecoveryAt = 0
 
 const petPointerPollIntervalMs = 33
+const petPowerRecoveryDelayMs = 800
+const petPowerRecoveryCooldownMs = 5000
 
-export async function openPetWindow(input: {
-  rendererUrl: string
-  preloadPath: string
-  iconPath: string
-  userDataDir: string
-}) {
+export async function openPetWindow(input: PetWindowOpenInput) {
+  lastPetWindowOpenInput = input
   petUserDataDir = input.userDataDir
 
   if (petWindow && !petWindow.isDestroyed()) {
@@ -71,34 +80,39 @@ export async function openPetWindow(input: {
       backgroundThrottling: false,
     },
   })
+  const activeWindow = petWindow
 
-  petWindow.setAlwaysOnTop(true, 'screen-saver')
-  petWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  activeWindow.setAlwaysOnTop(true, 'screen-saver')
+  activeWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
   applyPetWindowMouseEventsIgnored(true)
   startPetInteractionMonitors()
 
-  petWindow.once('ready-to-show', () => {
-    petWindow?.showInactive()
+  activeWindow.once('ready-to-show', () => {
+    activeWindow.showInactive()
     reconcilePetWindowMouseEvents()
   })
 
-  petWindow.on('closed', () => {
+  activeWindow.on('closed', () => {
+    if (petWindow !== activeWindow) {
+      return
+    }
+
     petWindow = null
     stopPetInteractionMonitors()
     resetPetInteractionState()
   })
 
-  petWindow.on('moved', () => {
+  activeWindow.on('moved', () => {
     persistPetWindowBounds()
     reconcilePetWindowMouseEvents()
   })
-  petWindow.on('resized', () => {
+  activeWindow.on('resized', () => {
     persistPetWindowBounds()
     reconcilePetWindowMouseEvents()
   })
 
-  await petWindow.loadURL(new URL('/pet-window', input.rendererUrl).toString())
-  return petWindow
+  await activeWindow.loadURL(new URL('/pet-window', input.rendererUrl).toString())
+  return activeWindow
 }
 
 export function sendPetWindowSnapshot(snapshot: PetWindowSnapshot) {
@@ -112,11 +126,17 @@ export function sendPetWindowSnapshot(snapshot: PetWindowSnapshot) {
 export function closePetWindow() {
   if (!petWindow || petWindow.isDestroyed()) {
     petWindow = null
+    stopPetInteractionMonitors()
+    resetPetInteractionState()
     return
   }
 
-  petWindow.close()
+  const activeWindow = petWindow
+
   petWindow = null
+  stopPetInteractionMonitors()
+  resetPetInteractionState()
+  activeWindow.close()
 }
 
 export function showPetWindowContextMenu(options: { uagentEnabled: boolean }) {
@@ -272,6 +292,7 @@ function startPetInteractionMonitors() {
     return
   }
 
+  powerMonitor.on('suspend', handlePetPowerSuspend)
   powerMonitor.on('resume', handlePetPowerStateChange)
   powerMonitor.on('unlock-screen', handlePetPowerStateChange)
   petPowerListenersRegistered = true
@@ -283,13 +304,26 @@ function stopPetInteractionMonitors() {
     petPointerPollTimer = null
   }
 
+  if (petPowerRecoveryTimer) {
+    clearTimeout(petPowerRecoveryTimer)
+    petPowerRecoveryTimer = null
+  }
+
   if (!petPowerListenersRegistered) {
     return
   }
 
+  powerMonitor.removeListener('suspend', handlePetPowerSuspend)
   powerMonitor.removeListener('resume', handlePetPowerStateChange)
   powerMonitor.removeListener('unlock-screen', handlePetPowerStateChange)
   petPowerListenersRegistered = false
+}
+
+function handlePetPowerSuspend() {
+  petInputModeEnabled = false
+  petDragActive = false
+  petContextMenuOpen = false
+  petMouseEventsIgnored = null
 }
 
 function handlePetPowerStateChange() {
@@ -297,10 +331,66 @@ function handlePetPowerStateChange() {
     return
   }
 
+  petInputModeEnabled = false
+  petDragActive = false
+  petContextMenuOpen = false
   petMouseEventsIgnored = null
   petWindow.setAlwaysOnTop(true, 'screen-saver')
   petWindow.showInactive()
+  applyPetWindowMouseEventsIgnored(false)
   reconcilePetWindowMouseEvents()
+  schedulePetWindowPowerRecovery()
+}
+
+function schedulePetWindowPowerRecovery() {
+  if (Date.now() - lastPetPowerRecoveryAt < petPowerRecoveryCooldownMs) {
+    return
+  }
+
+  if (petPowerRecoveryTimer) {
+    clearTimeout(petPowerRecoveryTimer)
+  }
+
+  petPowerRecoveryTimer = setTimeout(() => {
+    petPowerRecoveryTimer = null
+    void recreatePetWindowAfterPowerStateChange()
+  }, petPowerRecoveryDelayMs)
+  petPowerRecoveryTimer.unref?.()
+}
+
+async function recreatePetWindowAfterPowerStateChange() {
+  if (petWindowReopeningAfterPowerStateChange || !lastPetWindowOpenInput) {
+    return
+  }
+
+  const activeWindow = petWindow
+
+  if (!activeWindow || activeWindow.isDestroyed()) {
+    return
+  }
+
+  petWindowReopeningAfterPowerStateChange = true
+
+  try {
+    persistPetWindowBounds()
+
+    await new Promise<void>((resolve) => {
+      const fallbackTimer = setTimeout(resolve, 1000)
+      fallbackTimer.unref?.()
+      activeWindow.once('closed', () => {
+        clearTimeout(fallbackTimer)
+        resolve()
+      })
+      activeWindow.destroy()
+    })
+
+    await openPetWindow(lastPetWindowOpenInput)
+  } catch (error) {
+    console.error('Failed to recreate pet window after power state change:', error)
+  } finally {
+    lastPetPowerRecoveryAt = Date.now()
+    petWindowReopeningAfterPowerStateChange = false
+  }
 }
 
 function resetPetInteractionState() {
