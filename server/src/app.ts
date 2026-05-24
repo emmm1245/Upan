@@ -188,6 +188,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
 
   await app.register(genericModuleRoutes, {
     prefix: '/api/generic-modules',
+    runtimeMode,
   })
 
   await app.register(petRoutes, {

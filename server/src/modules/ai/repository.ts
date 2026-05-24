@@ -1,6 +1,10 @@
 // 这个文件用于封装 AI 模块的基础数据库读取逻辑。
 import { getDatabase } from '../../db/database'
-import { getGenericTagSuggestFeatureKey, listGenericModules } from '../generic-module/repository'
+import {
+  getGenericPointSensitivityFeatureKey,
+  getGenericTagSuggestFeatureKey,
+  listGenericModules,
+} from '../generic-module/repository'
 import { aiFeatureDefinitions, findAiFeatureDefinition } from './feature-definitions'
 import { applyResolvedCapabilitiesToModel } from './model-capabilities'
 import { buildPresetTemplateId, getAiProviderPreset, isPresetAiProviderType, type AiProviderType } from './provider-presets'
@@ -174,17 +178,28 @@ export function listAiFeatures(): AiFeatureRecord[] {
       moduleLabel: getStaticFeatureModuleLabel(definition.key),
       binding: bindings.get(definition.key) ?? null,
     })),
-    ...listGenericModules().map((module) => {
+    ...listGenericModules().flatMap((module) => {
       const key = getGenericTagSuggestFeatureKey(module.id)
+      const sensitivityKey = getGenericPointSensitivityFeatureKey(module.id)
 
-      return {
-        key,
-        name: `${module.name}标签推荐`,
-        description: `用于根据${module.name}错题或知识点内容，从现有标签中推荐最多三个合适标签。`,
-        moduleKey: `generic:${module.id}`,
-        moduleLabel: module.name,
-        binding: bindings.get(key) ?? null,
-      }
+      return [
+        {
+          key,
+          name: `${module.name}标签推荐`,
+          description: `用于根据${module.name}错题或知识点内容，从现有标签中推荐最多三个合适标签。`,
+          moduleKey: `generic:${module.id}`,
+          moduleLabel: module.name,
+          binding: bindings.get(key) ?? null,
+        },
+        {
+          key: sensitivityKey,
+          name: `${module.name}敏感度测试`,
+          description: `用于读取${module.name}知识点并逐条生成联想型简短问答卡片，训练看到线索就能立刻想到相关概念、规则或判断依据。`,
+          moduleKey: `generic:${module.id}`,
+          moduleLabel: module.name,
+          binding: bindings.get(sensitivityKey) ?? null,
+        },
+      ]
     }),
   ]
 }
@@ -360,7 +375,10 @@ function mapTemplateRow(row: TemplateRow): AiTemplateRecord {
 }
 
 function findGenericFeatureDefinition(featureKey: string) {
-  return listGenericModules().find((module) => getGenericTagSuggestFeatureKey(module.id) === featureKey) ?? null
+  return listGenericModules().find((module) => (
+    getGenericTagSuggestFeatureKey(module.id) === featureKey
+    || getGenericPointSensitivityFeatureKey(module.id) === featureKey
+  )) ?? null
 }
 
 function getStaticFeatureModuleKey(featureKey: string) {

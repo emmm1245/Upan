@@ -12,6 +12,7 @@ import { useRoute } from 'vue-router'
 import { useGenericModulesStore } from '../../app/store/generic-modules'
 import GenericBatchRecordView from './GenericBatchRecordView.vue'
 import GenericOverviewView from './GenericOverviewView.vue'
+import GenericPointSensitivityView from './GenericPointSensitivityView.vue'
 import GenericRecordView from './GenericRecordView.vue'
 import GenericSummaryView from './GenericSummaryView.vue'
 import GenericTagManageView from './GenericTagManageView.vue'
@@ -42,6 +43,10 @@ const currentView = computed(() => {
 
   if (tabKey === 'batch') {
     return GenericBatchRecordView
+  }
+
+  if (tabKey === 'sensitivity') {
+    return GenericPointSensitivityView
   }
 
   return GenericOverviewView

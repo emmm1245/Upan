@@ -55,7 +55,7 @@ router.beforeEach((to) => {
 
   if (to.path.startsWith('/generic/')) {
     const tabKey = typeof to.query.tab === 'string' ? to.query.tab : null
-    const hasMatchedTab = ['overview', 'mistakes', 'points', 'batch'].includes(tabKey ?? '')
+    const hasMatchedTab = ['overview', 'mistakes', 'points', 'batch', 'sensitivity'].includes(tabKey ?? '')
 
     if (to.path.includes('/mistakes-book') || to.path.includes('/points-book') || to.path.includes('/tags-manage') || hasMatchedTab) {
       return true

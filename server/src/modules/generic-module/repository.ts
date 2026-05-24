@@ -161,6 +161,7 @@ export function deleteGenericModule(id: string) {
 
   const transaction = db.transaction(() => {
     db.prepare('DELETE FROM ai_feature_bindings WHERE feature_key = ?').run(getGenericTagSuggestFeatureKey(id))
+    db.prepare('DELETE FROM ai_feature_bindings WHERE feature_key = ?').run(getGenericPointSensitivityFeatureKey(id))
     db.prepare('DELETE FROM study_modules WHERE id = ? AND kind = ?').run(id, 'generic')
   })
 
@@ -170,6 +171,10 @@ export function deleteGenericModule(id: string) {
 
 export function getGenericTagSuggestFeatureKey(moduleId: string) {
   return `generic.${moduleId}.tag-suggest`
+}
+
+export function getGenericPointSensitivityFeatureKey(moduleId: string) {
+  return `generic.${moduleId}.point-sensitivity-generate`
 }
 
 export function getGenericOverviewStats(moduleId: string): GenericOverviewStats {

@@ -3,6 +3,12 @@ import { randomUUID } from 'node:crypto'
 
 import type { FastifyPluginAsync, FastifyReply } from 'fastify'
 
+import { buildStreamResponseHeaders, type RuntimeMode } from '../config/runtime-mode'
+import {
+  normalizeGenericPointSensitivityExplainChatInput,
+  prepareGenericPointSensitivityExplainChat,
+} from '../modules/generic-module/ai-point-sensitivity-explain'
+import { streamGenericPointSensitivityCards } from '../modules/generic-module/ai-point-sensitivity'
 import {
   resolveGenericTagIdsForCreateByAi,
   resolveGenericTagSuggestionByAi,
@@ -39,7 +45,8 @@ import {
   normalizeGenericTagQuery,
   normalizeGenericTagSuggestionInput,
 } from '../modules/generic-module/validation'
-import { normalizeQueryTagIds } from './math/helpers'
+import { writeSseEvent } from './shared/sse'
+import { buildUiMessageStreamHeaders, normalizeQueryTagIds } from './math/helpers'
 import { errorSchema, mathItemSchema, mathTagSchema } from './math/schemas'
 
 const genericModuleSchema = {
@@ -54,7 +61,9 @@ const genericModuleSchema = {
   required: ['id', 'name', 'kind', 'createdAt', 'updatedAt'],
 } as const
 
-export const genericModuleRoutes: FastifyPluginAsync = async (app) => {
+export const genericModuleRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = async (app, options) => {
+  const runtimeMode = options.runtimeMode ?? 'legacy-web'
+
   app.get('/', {
     schema: {
       tags: ['GenericModules'],
@@ -522,6 +531,196 @@ export const genericModuleRoutes: FastifyPluginAsync = async (app) => {
     schema: deleteItemSchema('删除通用模块知识点'),
   }, async (request, reply) => deleteItem(request.params, 'point', reply))
 
+  app.post('/:moduleId/sensitivity/generate/stream', {
+    schema: {
+      tags: ['GenericModules'],
+      summary: '按快捷范围流式生成通用模块知识点敏感度测试卡片',
+      params: moduleIdParamsSchema(),
+      body: {
+        type: 'object',
+        properties: {
+          preset: { type: 'string' },
+        },
+        required: ['preset'],
+      },
+      response: {
+        200: {
+          type: 'null',
+          description: '返回 text/event-stream 事件流。',
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    let streamStarted = false
+    let streamingResponse: typeof reply.raw | null = null
+
+    try {
+      const moduleId = readModuleId(request.params)
+      const module = moduleId ? getGenericModuleById(moduleId) : null
+
+      if (!module) {
+        reply.code(404)
+        return { message: '通用模块不存在。' }
+      }
+
+      const body = request.body as { preset?: string }
+      const preset = normalizeSensitivityPreset(body.preset)
+
+      if (!preset) {
+        throw new Error('快捷范围无效。')
+      }
+
+      reply.hijack()
+      const response = reply.raw
+      streamStarted = true
+      streamingResponse = response
+
+      response.writeHead(200, buildStreamResponseHeaders(
+        runtimeMode,
+        typeof request.headers.origin === 'string' ? request.headers.origin : undefined,
+      ))
+
+      await streamGenericPointSensitivityCards({
+        moduleId,
+        moduleName: module.name,
+        preset,
+      }, (event) => {
+        if (event.type === 'stage') {
+          writeSseEvent(response, 'stage', {
+            step: event.step,
+            totalPlanned: event.totalPlanned,
+          })
+          return
+        }
+
+        if (event.type === 'card') {
+          writeSseEvent(response, 'card', {
+            card: event.card,
+          })
+          return
+        }
+
+        if (event.type === 'item-error') {
+          writeSseEvent(response, 'item-error', {
+            pointId: event.pointId,
+            message: event.message,
+          })
+          return
+        }
+
+        writeSseEvent(response, 'final', {
+          totalPlanned: event.totalPlanned,
+          generatedCount: event.generatedCount,
+          skippedCount: event.skippedCount,
+        })
+      })
+      response.end()
+    } catch (error) {
+      request.log.error(
+        {
+          error,
+          body: request.body,
+          params: request.params,
+        },
+        'generic sensitivity stream failed',
+      )
+
+      if (streamStarted && streamingResponse) {
+        writeSseEvent(streamingResponse, 'error', {
+          message: error instanceof Error ? error.message : '知识点敏感度测试生成失败。',
+        })
+        streamingResponse.end()
+        return
+      }
+
+      reply.code(reply.statusCode === 404 ? 404 : 400)
+
+      return {
+        message: error instanceof Error ? error.message : '知识点敏感度测试生成失败。',
+      }
+    }
+  })
+
+  app.post('/:moduleId/sensitivity/explain/chat', {
+    schema: {
+      tags: ['GenericModules'],
+      summary: '围绕通用模块敏感度测试来源知识点进行轻量 AI 讲解对话',
+      params: moduleIdParamsSchema(),
+      body: {
+        type: 'object',
+        properties: {
+          moduleId: { type: 'string' },
+          pointId: { type: 'string' },
+          pointContentMd: { type: 'string' },
+          tagNames: {
+            type: 'array',
+            items: { type: 'string' },
+          },
+          messages: {
+            type: 'array',
+            items: { type: 'object' },
+          },
+          message: { type: 'object' },
+        },
+        required: ['pointId', 'pointContentMd', 'messages', 'message'],
+      },
+      response: {
+        200: {
+          type: 'null',
+          description: '返回 AI SDK UI Message stream。',
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const moduleId = readModuleId(request.params)
+      const module = moduleId ? getGenericModuleById(moduleId) : null
+
+      if (!module) {
+        reply.code(404)
+        return { message: '通用模块不存在。' }
+      }
+
+      const input = await normalizeGenericPointSensitivityExplainChatInput({
+        ...(typeof request.body === 'object' && request.body !== null ? request.body : {}),
+        moduleId,
+      })
+      const prepared = await prepareGenericPointSensitivityExplainChat({
+        ...input,
+        moduleName: module.name,
+      })
+
+      reply.hijack()
+      prepared.result.pipeUIMessageStreamToResponse(reply.raw, {
+        headers: buildUiMessageStreamHeaders(
+          runtimeMode,
+          typeof request.headers.origin === 'string' ? request.headers.origin : undefined,
+        ),
+        originalMessages: prepared.originalMessages,
+        generateMessageId: () => randomUUID(),
+        sendReasoning: true,
+        onError: (error) => {
+          request.log.error({
+            moduleId,
+            pointId: input.pointId,
+            error,
+          }, 'generic point sensitivity explain stream error')
+          return error instanceof Error ? error.message : '知识点讲解失败。'
+        },
+      })
+    } catch (error) {
+      reply.code(reply.statusCode === 404 ? 404 : 400)
+
+      return {
+        message: error instanceof Error ? error.message : '知识点讲解失败。',
+      }
+    }
+  })
+
   app.post('/:moduleId/tag-suggestions', {
     schema: {
       tags: ['GenericModules'],
@@ -583,6 +782,17 @@ function readIdParams(params: unknown) {
     moduleId: String(record.moduleId ?? ''),
     id: String(record.id ?? ''),
   }
+}
+
+function normalizeSensitivityPreset(value: unknown) {
+  return value === 'yesterday'
+    || value === 'latest-10'
+    || value === 'random-3'
+    || value === 'recent-3d-random-10'
+    || value === 'recent-7d-random-15'
+    || value === 'today'
+    ? value
+    : null
 }
 
 function moduleIdParamsSchema() {

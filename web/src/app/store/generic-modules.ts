@@ -16,6 +16,7 @@ const genericTabs = [
   { key: 'mistakes', label: '错题录入', description: '录入题目正文、答案和标签，并实时预览内容。' },
   { key: 'points', label: '知识点录入', description: '录入知识点正文、标签和记录时间。' },
   { key: 'batch', label: '批量录入', description: '批量解析并导入知识点或错题。' },
+  { key: 'sensitivity', label: '敏感度测试', description: '围绕知识点生成联想型简短问答卡片，训练看到线索就能立刻想到相关概念、规则或判断依据。' },
 ]
 
 export const useGenericModulesStore = defineStore('generic-modules', () => {
