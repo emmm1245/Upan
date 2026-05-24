@@ -6,6 +6,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, watch } from 'vue'
 
+import { useHighFrequencyWordReminderAdapter } from '../adapters/high-frequency-word-reminder-adapter'
 import { useHourlyReminderAdapter } from '../adapters/hourly-reminder-adapter'
 import { usePetSettingsStore } from '../settings/pet-settings-store'
 import { createPetController } from './pet-controller'
@@ -15,6 +16,7 @@ const controller = createPetController()
 const petSettingsStore = usePetSettingsStore()
 const removeListener = onPetEvent(controller.dispatch)
 useHourlyReminderAdapter()
+useHighFrequencyWordReminderAdapter()
 
 onMounted(() => {
   if (petSettingsStore.desktopPetEnabled) {

@@ -40,12 +40,19 @@ export const useEnglishHighFrequencyWordStore = defineStore('english-high-freque
   const itemByWord = computed(() => new Map(items.value.map((item) => [item.word, item])))
   const candidateWords = computed(() => items.value.filter((item) => item.count > 0))
 
-  const currentWord = computed(() => {
-    if (!enabled.value || !currentWordKey.value) {
+  const selectedWord = computed(() => {
+    if (!currentWordKey.value) {
       return null
     }
 
     return itemByWord.value.get(currentWordKey.value) ?? null
+  })
+  const currentWord = computed(() => {
+    if (!enabled.value) {
+      return null
+    }
+
+    return selectedWord.value
   })
 
   watch(enabled, (value) => {
@@ -66,7 +73,7 @@ export const useEnglishHighFrequencyWordStore = defineStore('english-high-freque
   watch(items, () => {
     syncPools()
 
-    if (!currentWord.value) {
+    if (!selectedWord.value) {
       rotateCurrentWord()
     }
 
@@ -115,6 +122,22 @@ export const useEnglishHighFrequencyWordStore = defineStore('english-high-freque
         loading.value = false
       }
     }
+  }
+
+  function getCurrentOrNextWord() {
+    syncPools()
+
+    if (selectedWord.value && selectedWord.value.count > 0) {
+      return selectedWord.value
+    }
+
+    return rotateCurrentWord()
+  }
+
+  function pickNextWord() {
+    syncPools()
+
+    return rotateCurrentWord()
   }
 
   function syncRotation() {
@@ -193,7 +216,7 @@ export const useEnglishHighFrequencyWordStore = defineStore('english-high-freque
 
     if (!pool) {
       currentWordKey.value = ''
-      return
+      return null
     }
 
     const wordIndex = Math.floor(Math.random() * pool.available.length)
@@ -201,7 +224,7 @@ export const useEnglishHighFrequencyWordStore = defineStore('english-high-freque
 
     if (!word) {
       currentWordKey.value = ''
-      return
+      return null
     }
 
     pool.graveyard.push(word)
@@ -225,6 +248,8 @@ export const useEnglishHighFrequencyWordStore = defineStore('english-high-freque
         }
       }
     }
+
+    return itemByWord.value.get(word) ?? null
   }
 
   function pickWeightedPool() {
@@ -278,5 +303,7 @@ export const useEnglishHighFrequencyWordStore = defineStore('english-high-freque
     deactivate,
     setEnabled,
     refreshHighFrequencyWords,
+    getCurrentOrNextWord,
+    pickNextWord,
   }
 })

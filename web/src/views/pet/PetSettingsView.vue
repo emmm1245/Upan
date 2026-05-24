@@ -19,6 +19,25 @@
     <n-card size="small" class="setting-panel" :bordered="false">
       <div class="setting-row">
         <div>
+          <h3>高频生词气泡</h3>
+          <p>不定时让宠物显示高频生词，开启时会立刻显示一次当前词。</p>
+        </div>
+
+        <div class="setting-actions">
+          <n-select
+            v-model:value="petSettingsStore.highFrequencyWordReminderFrequency"
+            class="frequency-select"
+            size="small"
+            :options="highFrequencyWordFrequencyOptions"
+          />
+          <n-switch v-model:value="petSettingsStore.highFrequencyWordReminderEnabled" />
+        </div>
+      </div>
+    </n-card>
+
+    <n-card size="small" class="setting-panel" :bordered="false">
+      <div class="setting-row">
+        <div>
           <h3>UAgent 直连</h3>
           <p>开启后，宠物右键菜单会显示 UAgent 的继续上次和新会话入口。</p>
         </div>
@@ -30,11 +49,16 @@
 </template>
 
 <script setup lang="ts">
-import { NCard, NSwitch } from 'naive-ui'
+import { NCard, NSelect, NSwitch } from 'naive-ui'
 
 import { usePetSettingsStore } from '../../modules/pet/settings/pet-settings-store'
 
 const petSettingsStore = usePetSettingsStore()
+const highFrequencyWordFrequencyOptions = [
+  { label: '低频', value: 'low' },
+  { label: '中频', value: 'medium' },
+  { label: '高频', value: 'high' },
+]
 </script>
 
 <style scoped>
@@ -73,6 +97,17 @@ const petSettingsStore = usePetSettingsStore()
   margin: 6px 0 0;
   color: var(--upan-muted-text);
   line-height: 1.5;
+}
+
+.setting-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.frequency-select {
+  width: 92px;
 }
 
 @media (max-width: 720px) {

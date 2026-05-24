@@ -7,9 +7,13 @@ import { readStorageValue, writeStorageValue } from '../../../app/utils/storage'
 const STORAGE_KEY = 'upan:pet-settings'
 const LEGACY_STORAGE_KEY = 'upan.pet.settings'
 
+export type PetHighFrequencyWordReminderFrequency = 'low' | 'medium' | 'high'
+
 type StoredPetSettings = {
   desktopPetEnabled?: boolean
   hourlyReminderEnabled?: boolean
+  highFrequencyWordReminderEnabled?: boolean
+  highFrequencyWordReminderFrequency?: PetHighFrequencyWordReminderFrequency
   uagentEnabled?: boolean
 }
 
@@ -27,20 +31,40 @@ function readStoredSettings(): StoredPetSettings {
   }
 }
 
+function normalizeHighFrequencyWordReminderFrequency(value: StoredPetSettings['highFrequencyWordReminderFrequency']) {
+  if (value === 'low' || value === 'medium' || value === 'high') {
+    return value
+  }
+
+  return 'medium'
+}
+
 export const usePetSettingsStore = defineStore('pet-settings', () => {
   const stored = readStoredSettings()
   const desktopPetEnabled = ref(stored.desktopPetEnabled ?? false)
   const hourlyReminderEnabled = ref(stored.hourlyReminderEnabled ?? false)
+  const highFrequencyWordReminderEnabled = ref(stored.highFrequencyWordReminderEnabled ?? false)
+  const highFrequencyWordReminderFrequency = ref<PetHighFrequencyWordReminderFrequency>(
+    normalizeHighFrequencyWordReminderFrequency(stored.highFrequencyWordReminderFrequency),
+  )
   const uagentEnabled = ref(stored.uagentEnabled ?? true)
 
   watch(
-    [desktopPetEnabled, hourlyReminderEnabled, uagentEnabled],
+    [
+      desktopPetEnabled,
+      hourlyReminderEnabled,
+      highFrequencyWordReminderEnabled,
+      highFrequencyWordReminderFrequency,
+      uagentEnabled,
+    ],
     () => {
       writeStorageValue(
         STORAGE_KEY,
         JSON.stringify({
           desktopPetEnabled: desktopPetEnabled.value,
           hourlyReminderEnabled: hourlyReminderEnabled.value,
+          highFrequencyWordReminderEnabled: highFrequencyWordReminderEnabled.value,
+          highFrequencyWordReminderFrequency: highFrequencyWordReminderFrequency.value,
           uagentEnabled: uagentEnabled.value,
         }),
       )
@@ -51,6 +75,8 @@ export const usePetSettingsStore = defineStore('pet-settings', () => {
   return {
     desktopPetEnabled,
     hourlyReminderEnabled,
+    highFrequencyWordReminderEnabled,
+    highFrequencyWordReminderFrequency,
     uagentEnabled,
   }
 })
