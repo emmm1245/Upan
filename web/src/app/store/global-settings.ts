@@ -11,11 +11,13 @@ const LOCKED_MODULE_KEYS = new Set(['setting'])
 type GlobalSettings = {
   hiddenModuleKeys: string[]
   moduleOrderKeys: string[]
+  closeToMinimize: boolean
 }
 
 const defaultSettings: GlobalSettings = {
   hiddenModuleKeys: [],
   moduleOrderKeys: [],
+  closeToMinimize: true,
 }
 
 export const useGlobalSettingsStore = defineStore('global-settings', () => {
@@ -56,6 +58,14 @@ export const useGlobalSettingsStore = defineStore('global-settings', () => {
     writeSettings(settings.value)
   }
 
+  function setCloseToMinimize(enabled: boolean) {
+    settings.value = {
+      ...settings.value,
+      closeToMinimize: enabled,
+    }
+    writeSettings(settings.value)
+  }
+
   function orderModules<T extends { key: string }>(modules: T[]) {
     const orderIndex = new Map(settings.value.moduleOrderKeys.map((key, index) => [key, index]))
 
@@ -87,6 +97,7 @@ export const useGlobalSettingsStore = defineStore('global-settings', () => {
     isModuleVisible,
     setModuleVisible,
     setModuleOrder,
+    setCloseToMinimize,
   }
 })
 
@@ -102,6 +113,9 @@ function readSettings(): GlobalSettings {
       moduleOrderKeys: Array.isArray(parsed.moduleOrderKeys)
         ? parsed.moduleOrderKeys.filter(isKnownModuleOrderKey)
         : defaultSettings.moduleOrderKeys,
+      closeToMinimize: typeof parsed.closeToMinimize === 'boolean'
+        ? parsed.closeToMinimize
+        : defaultSettings.closeToMinimize,
     }
   } catch {
     return { ...defaultSettings }

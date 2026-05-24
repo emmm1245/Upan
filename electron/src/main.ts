@@ -1,7 +1,7 @@
 // 这个文件用于启动 Electron 主进程并托管本地 server 与主窗口。
 import path from 'node:path'
 import fs from 'node:fs'
-import { app, BrowserWindow, ipcMain, shell, Menu, Notification, dialog, session } from 'electron'
+import { app, BrowserWindow, ipcMain, shell, Menu, Notification, dialog, session, Tray } from 'electron'
 import type { OpenDialogOptions, SaveDialogOptions } from 'electron'
 import { createRendererStateStore } from './renderer-state'
 import { exportDataMigrationZip, importDataMigrationZip } from './data-migration'
@@ -28,11 +28,14 @@ process.env.NODE_ENV = app.isPackaged ? 'production' : 'development'
 const isDevelopment = process.env.NODE_ENV === 'development'
 
 let mainWindow: BrowserWindow | null = null
+let tray: Tray | null = null
 let localServer: LocalServerHandle | null = null
 let rendererStateStore: ReturnType<typeof createRendererStateStore> | null = null
 let startupLogPath: string | null = null
 let isDataMigrationImporting = false
+let isAppQuitting = false
 const titleBarOverlayHeight = 40
+const globalSettingsStorageKey = 'upan:global-settings'
 
 type LocalServerHandle = {
   app: {
@@ -91,6 +94,16 @@ async function createMainWindow() {
     mainWindow?.show()
   })
 
+  mainWindow.on('close', (event) => {
+    if (isAppQuitting || !shouldMinimizeMainWindowOnClose()) {
+      return
+    }
+
+    event.preventDefault()
+    writeStartupLog('createMainWindow:close-to-tray')
+    mainWindow?.hide()
+  })
+
   mainWindow.on('closed', () => {
     writeStartupLog('createMainWindow:closed')
     mainWindow = null
@@ -122,6 +135,8 @@ async function bootstrap() {
   writeStartupLog(`bootstrap:userData=${app.getPath('userData')}`)
   rendererStateStore = createRendererStateStore(app.getPath('userData'))
   writeStartupLog('bootstrap:renderer-state-ready')
+  initializeTray()
+  writeStartupLog('bootstrap:tray-ready')
   localServer = await startEmbeddedServer()
   writeStartupLog(`bootstrap:server-started host=${localServer.host} port=${localServer.port}`)
   registerDesktopIpc()
@@ -132,7 +147,10 @@ async function bootstrap() {
   app.on('activate', async () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       await createMainWindow()
+      return
     }
+
+    showMainWindow()
   })
 }
 
@@ -149,6 +167,7 @@ app.on('window-all-closed', () => {
 })
 
 app.on('before-quit', async () => {
+  isAppQuitting = true
   writeStartupLog('app:before-quit')
   closePetWindow()
   await stopEmbeddedServer()
@@ -260,6 +279,55 @@ function resolveAppIconPath() {
   }
 
   return path.resolve(__dirname, '..', 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png')
+}
+
+function initializeTray() {
+  if (tray) {
+    return
+  }
+
+  tray = new Tray(resolveAppIconPath())
+  tray.setToolTip('Upan')
+  tray.setContextMenu(createTrayMenu())
+  tray.on('double-click', () => {
+    showMainWindow()
+  })
+}
+
+function createTrayMenu() {
+  return Menu.buildFromTemplate([
+    {
+      label: '打开 Upan',
+      click: () => {
+        showMainWindow()
+      },
+    },
+    {
+      type: 'separator',
+    },
+    {
+      label: '退出',
+      click: () => {
+        isAppQuitting = true
+        app.quit()
+      },
+    },
+  ])
+}
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    void createMainWindow()
+    return
+  }
+
+  mainWindow.show()
+
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore()
+  }
+
+  mainWindow.focus()
 }
 
 function registerExternalLinkHandling(window: BrowserWindow, rendererUrl: string) {
@@ -658,6 +726,19 @@ function getTitleBarOverlayOptions(isDarkMode: boolean) {
     height: titleBarOverlayHeight,
     color: isDarkMode ? '#141414' : '#f7f7f5',
     symbolColor: isDarkMode ? '#f3efe6' : '#111111',
+  }
+}
+
+function shouldMinimizeMainWindowOnClose() {
+  try {
+    const rawValue = rendererStateStore?.get(globalSettingsStorageKey)
+    const parsed = rawValue ? JSON.parse(rawValue) as { closeToMinimize?: unknown } : {}
+
+    return typeof parsed.closeToMinimize === 'boolean'
+      ? parsed.closeToMinimize
+      : true
+  } catch {
+    return true
   }
 }
 

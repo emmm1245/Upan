@@ -100,6 +100,28 @@
 
       <div class="panel-header">
         <div>
+          <h2>窗口行为</h2>
+          <p>控制桌面窗口右上角关闭按钮的默认动作。</p>
+        </div>
+      </div>
+
+      <div class="preference-list">
+        <div class="preference-list-item">
+          <div class="preference-title">
+            <span>点击关闭按钮时隐藏到托盘菜单</span>
+            <small>关闭后，点击右上角 × 会直接退出应用。</small>
+          </div>
+          <n-switch
+            :value="globalSettingsStore.settings.closeToMinimize"
+            @update:value="globalSettingsStore.setCloseToMinimize"
+          />
+        </div>
+      </div>
+
+      <n-divider />
+
+      <div class="panel-header">
+        <div>
           <h2>通用模块</h2>
           <p>输入模块名称后，会在左侧导航生成一个可删除的 DIY 模块。</p>
         </div>
@@ -496,6 +518,38 @@ function subscribeMigrationProgress() {
 
 .module-list-item:hover {
   background: var(--upan-surface-bg-hover);
+}
+
+.preference-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0 -8px -4px;
+}
+
+.preference-list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 54px;
+  padding: 8px 12px;
+  border-radius: 6px;
+}
+
+.preference-list-item:hover {
+  background: var(--upan-surface-bg-hover);
+}
+
+.preference-title {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.preference-title small {
+  color: var(--upan-text-muted);
+  font-size: 12px;
 }
 
 .module-list-item-chosen {
