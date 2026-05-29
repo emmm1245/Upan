@@ -191,7 +191,8 @@
         :key="book.id"
         v-model:show="showAssistant"
         :book-id="book.id"
-        :current-page="assistantCurrentPage"
+        :current-page="currentPage"
+        :display-page="assistantDisplayPage"
       />
     </template>
 
@@ -267,7 +268,7 @@ const isDragging = ref(false)
 const isCopyReader = computed(() => route.query.copy === '1')
 const readingSlot = computed<BookshelfReadingSlot>(() => (isCopyReader.value ? 'copy' : 'main'))
 const visibleReadingSlot = ref<BookshelfReadingSlot>(readingSlot.value)
-const assistantCurrentPage = computed(() => {
+const assistantDisplayPage = computed(() => {
   if (!book.value) {
     return 1
   }

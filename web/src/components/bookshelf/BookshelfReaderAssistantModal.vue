@@ -12,7 +12,7 @@
       <div class="assistant-window-bar" @mousedown="handleDragStart">
         <div class="assistant-title">
           <strong>阅读助手</strong>
-          <n-text depth="3">第 {{ currentPage }} 页</n-text>
+          <n-text depth="3">第 {{ displayPage }} 页</n-text>
         </div>
 
         <div class="assistant-actions">
@@ -111,6 +111,7 @@ const props = defineProps<{
   show: boolean
   bookId: string
   currentPage: number
+  displayPage: number
 }>()
 
 const emit = defineEmits<{
