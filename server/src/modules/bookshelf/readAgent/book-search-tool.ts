@@ -32,8 +32,8 @@ export function createBookSearchTool(input: {
   return tool({
     description: [
       '搜索当前阅读书籍的解析全文，返回带当前提示词显示页码的候选文本片段。',
-      '当当前页上下文不足，需要在全书中定位概念、人物、术语、段落或证据位置时使用。',
-      '如果结果过多，应根据返回片段继续缩小关键词；如果需要完整上下文，再使用 read_book_pages_tool 读取对应页。',
+      '仅在当前页上下文不足，需要在全书中定位概念、人物、术语、段落或证据位置时使用。',
+      '若结果过多，应根据返回片段继续缩小关键词；如需完整上下文，再使用 read_book_pages_tool 读取对应页。',
       '推荐和 read_book_pages_tool 结合使用，以获取更详细的内容。',
     ].join(''),
     inputSchema,
