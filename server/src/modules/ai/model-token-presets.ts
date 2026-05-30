@@ -20,7 +20,16 @@ const MODEL_TOKEN_PRESET_MATCHERS: ModelTokenPresetMatcher[] = [
     preset: { contextWindowTokens: 400_000, maxOutputTokens: 128_000 },
   },
 
-  // DeepSeek
+  // DeepSeek V4
+  {
+    pattern: /^deepseek-v4-pro(?:[.-]|$)/i,
+    preset: { contextWindowTokens: 128_000, maxOutputTokens: 64_000 },
+  },
+  {
+    pattern: /^deepseek-v4(?:-[\w]+)?(?:[.-]|$)/i,
+    preset: { contextWindowTokens: 128_000, maxOutputTokens: 16_384 },
+  },
+  // DeepSeek (legacy, for OAI-compatible providers)
   {
     pattern: /^(?:deepseek-chat|deepseek-v3(?:\.2)?)(?:[.-]|$)/i,
     preset: { contextWindowTokens: 128_000, maxOutputTokens: 8_000 },

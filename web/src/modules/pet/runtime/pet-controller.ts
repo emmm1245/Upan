@@ -9,6 +9,7 @@ import { resolvePetAnimation } from '../core/state-map'
 export type PetRuntimeSnapshot = {
   animation: PetAnimationId
   bubbleText: string
+  bubbleTtlMs: number
 }
 
 const DEFAULT_ACTION_TTL_MS = 2600
@@ -16,6 +17,7 @@ const DEFAULT_ACTION_TTL_MS = 2600
 export function createPetController() {
   const animation = ref<PetAnimationId>('idle')
   const bubbleText = ref('')
+  const bubbleTtlMs = ref(0)
   let activePriority = 0
   let resetTimer: number | undefined
   let bubbleTimer: number | undefined
@@ -43,15 +45,18 @@ export function createPetController() {
 
   function showBubble(text: string, ttlMs = 4200) {
     bubbleText.value = text
+    bubbleTtlMs.value = ttlMs
     window.clearTimeout(bubbleTimer)
     bubbleTimer = window.setTimeout(() => {
       bubbleText.value = ''
+      bubbleTtlMs.value = 0
     }, ttlMs)
   }
 
   return {
     animation,
     bubbleText,
+    bubbleTtlMs,
     dispatch,
   }
 }

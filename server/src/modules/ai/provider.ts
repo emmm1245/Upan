@@ -114,12 +114,27 @@ function buildProviderOptions(
     return undefined
   }
 
-  if (template.providerType === 'deepseek' && typeof reasoningPreference.enabled === 'boolean') {
+  if (template.providerType === 'deepseek' && reasoningPreference.effort) {
+    if (reasoningPreference.effort === 'minimal') {
+      return {
+        deepseek: {
+          thinking: { type: 'disabled' },
+        },
+      }
+    }
+
+    if (reasoningPreference.effort === 'low') {
+      return {
+        deepseek: {
+          thinking: { type: 'adaptive' },
+        },
+      }
+    }
+
     return {
       deepseek: {
-        thinking: {
-          type: reasoningPreference.enabled ? 'enabled' : 'disabled',
-        },
+        thinking: { type: 'enabled' },
+        reasoningEffort: reasoningPreference.effort,
       },
     }
   }

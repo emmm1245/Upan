@@ -192,7 +192,7 @@ function isQwenReasoningFamily(modelId: string) {
 }
 
 function isDeepSeekReasoningFamily(modelId: string) {
-  return /\bdeepseek-(?:reasoner|r1|v3\.1)\b/i.test(modelId)
+  return /\bdeepseek-(?:reasoner|r1|v3\.1|v4)\b/i.test(modelId)
 }
 
 function isDoubaoReasoningFamily(modelId: string) {

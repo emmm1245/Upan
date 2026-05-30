@@ -727,8 +727,13 @@ function registerDesktopIpc() {
     const bubbleText = typeof payload === 'object' && payload !== null && typeof (payload as { bubbleText?: unknown }).bubbleText === 'string'
       ? (payload as { bubbleText: string }).bubbleText
       : ''
+    const bubbleTtlMs = typeof payload === 'object'
+      && payload !== null
+      && typeof (payload as { bubbleTtlMs?: unknown }).bubbleTtlMs === 'number'
+      ? (payload as { bubbleTtlMs: number }).bubbleTtlMs
+      : undefined
 
-    sendPetWindowSnapshot({ animation, bubbleText })
+    sendPetWindowSnapshot({ animation, bubbleText, bubbleTtlMs })
 
     return { ok: true }
   })

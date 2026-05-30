@@ -13,6 +13,7 @@ const REMINDER_INTERVAL_MS: Record<PetHighFrequencyWordReminderFrequency, number
   low: 30 * 60 * 1000,
   medium: 15 * 60 * 1000,
   high: 5 * 60 * 1000,
+  extreme: 1 * 60 * 1000,
 }
 const BUBBLE_TTL_MS = 7_000
 

@@ -25,9 +25,13 @@ onMounted(() => {
 })
 
 watch(
-  () => [controller.animation.value, controller.bubbleText.value] as const,
-  ([animation, bubbleText]) => {
-    void window.upanDesktop?.sendPetSnapshot?.({ animation, bubbleText })
+  () => [
+    controller.animation.value,
+    controller.bubbleText.value,
+    controller.bubbleTtlMs.value,
+  ] as const,
+  ([animation, bubbleText, bubbleTtlMs]) => {
+    void window.upanDesktop?.sendPetSnapshot?.({ animation, bubbleText, bubbleTtlMs })
   },
   { immediate: true },
 )

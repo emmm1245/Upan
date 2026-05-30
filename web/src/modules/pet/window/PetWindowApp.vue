@@ -252,16 +252,20 @@ onMounted(() => {
   void loadPets()
   void loadUAgentRuntime()
   removeSnapshotListener = window.upanDesktop?.onPetSnapshot?.((snapshot) => {
+    const bubbleTtlMs = typeof snapshot.bubbleTtlMs === 'number'
+      ? snapshot.bubbleTtlMs
+      : ordinaryBubbleTtlMs
+
     if (uagentRunStatus.value !== 'idle') {
       if (snapshot.bubbleText) {
-        enqueueBubble(snapshot.bubbleText)
+        enqueueBubble(snapshot.bubbleText, bubbleTtlMs)
       }
       return
     }
 
     animation.value = snapshot.animation
     if (snapshot.bubbleText) {
-      showBubble(snapshot.bubbleText)
+      showBubble(snapshot.bubbleText, bubbleTtlMs)
     }
     void updateBubblePlacement()
   })

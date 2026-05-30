@@ -58,6 +58,7 @@ const highFrequencyWordFrequencyOptions = [
   { label: '低频', value: 'low' },
   { label: '中频', value: 'medium' },
   { label: '高频', value: 'high' },
+  { label: '极速', value: 'extreme' },
 ]
 </script>
 

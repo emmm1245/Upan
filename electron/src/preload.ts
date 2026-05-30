@@ -90,12 +90,15 @@ contextBridge.exposeInMainWorld('upanDesktop', {
     ok: boolean
     message?: string
   }>,
-  sendPetSnapshot: (payload: { animation: string, bubbleText: string }) =>
+  sendPetSnapshot: (payload: { animation: string, bubbleText: string, bubbleTtlMs?: number }) =>
     ipcRenderer.invoke('upan:send-pet-snapshot', payload) as Promise<{
       ok: boolean
     }>,
-  onPetSnapshot: (listener: (payload: { animation: string, bubbleText: string }) => void) => {
-    const wrappedListener = (_event: Electron.IpcRendererEvent, payload: { animation: string, bubbleText: string }) => {
+  onPetSnapshot: (listener: (payload: { animation: string, bubbleText: string, bubbleTtlMs?: number }) => void) => {
+    const wrappedListener = (
+      _event: Electron.IpcRendererEvent,
+      payload: { animation: string, bubbleText: string, bubbleTtlMs?: number },
+    ) => {
       listener(payload)
     }
 

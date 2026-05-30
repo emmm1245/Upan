@@ -19,8 +19,9 @@ export type AiReasoningPreferenceInput = {
 export function resolveAiReasoningControl(providerType: AiProviderType, modelId: string): AiReasoningControl {
   if (providerType === 'deepseek') {
     return {
-      mode: 'toggle',
-      defaultEnabled: /\b(?:reasoner|thinking)\b/i.test(modelId),
+      mode: 'effort',
+      defaultEffort: /deepseek-v4/i.test(modelId) ? 'medium' : 'minimal',
+      efforts: ['minimal', 'low', 'medium', 'high'],
     }
   }
 
@@ -35,7 +36,7 @@ export function resolveAiReasoningControl(providerType: AiProviderType, modelId:
   if (providerType === 'siliconflow') {
     return {
       mode: 'effort',
-      defaultEffort: /\b(?:thinking|reasoning|glm-5|glm-4\.7|qwen3|deepseek-v3\.2|deepseek-v3\.1)\b/i.test(modelId)
+      defaultEffort: /\b(?:thinking|reasoning|glm-5|glm-4\.7|qwen3|deepseek-v3\.2|deepseek-v3\.1|deepseek-v4)\b/i.test(modelId)
         ? 'medium'
         : 'minimal',
       efforts: ['minimal', 'low', 'medium', 'high'],

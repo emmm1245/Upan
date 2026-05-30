@@ -6,6 +6,7 @@ import { readPetWindowState, writePetWindowState } from './pet-window-state'
 export type PetWindowSnapshot = {
   animation: string
   bubbleText: string
+  bubbleTtlMs?: number
 }
 
 export type PetWindowInteractiveRegion = {

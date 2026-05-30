@@ -7,7 +7,7 @@ import { readStorageValue, writeStorageValue } from '../../../app/utils/storage'
 const STORAGE_KEY = 'upan:pet-settings'
 const LEGACY_STORAGE_KEY = 'upan.pet.settings'
 
-export type PetHighFrequencyWordReminderFrequency = 'low' | 'medium' | 'high'
+export type PetHighFrequencyWordReminderFrequency = 'low' | 'medium' | 'high' | 'extreme'
 
 type StoredPetSettings = {
   desktopPetEnabled?: boolean
@@ -32,7 +32,7 @@ function readStoredSettings(): StoredPetSettings {
 }
 
 function normalizeHighFrequencyWordReminderFrequency(value: StoredPetSettings['highFrequencyWordReminderFrequency']) {
-  if (value === 'low' || value === 'medium' || value === 'high') {
+  if (value === 'low' || value === 'medium' || value === 'high' || value === 'extreme') {
     return value
   }
 

@@ -74,10 +74,10 @@ declare global {
         ok: boolean
         message?: string
       }>
-      sendPetSnapshot?: (payload: { animation: PetAnimationId, bubbleText: string }) => Promise<{
+      sendPetSnapshot?: (payload: { animation: PetAnimationId, bubbleText: string, bubbleTtlMs?: number }) => Promise<{
         ok: boolean
       }>
-      onPetSnapshot?: (listener: (payload: { animation: PetAnimationId, bubbleText: string }) => void) => () => void
+      onPetSnapshot?: (listener: (payload: { animation: PetAnimationId, bubbleText: string, bubbleTtlMs?: number }) => void) => () => void
       onPetUAgentCommand?: (listener: (payload: { mode: 'latest' | 'new' }) => void) => () => void
       onPetHitPointerEvent?: (listener: (payload: {
         type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel' | 'contextmenu'
