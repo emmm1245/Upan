@@ -1,0 +1,24 @@
+# This file records Upan project notices and additional AGPL attribution terms.
+Upan Notices
+
+Upan Copyright (c) emmm1245 and contributors.
+
+This project is licensed under the GNU Affero General Public License v3.0 or later. See LICENSE for the full project license terms.
+
+==== Additional Terms under AGPLv3 Section 7 ====
+
+Pursuant to Section 7(b) of the GNU Affero General Public License version 3, the following reasonable legal notice and author attribution must be preserved by modified versions in the Appropriate Legal Notices and in any prominent about, legal, footer, or attribution location presented by the user interface:
+
+"Based on Upan."
+
+Modified versions that present a user interface must also preserve a visible link to the original project in a prominent about, legal, footer, or attribution location:
+
+https://github.com/emmm1245/Upan
+
+Modified versions must not misrepresent the origin of the software and must mark their changes in accordance with AGPLv3 Section 7(c).
+
+==== Third-Party Notices ====
+
+This product may include third-party open source software. Third-party components remain governed by their own license terms.
+
+Desktop distributions may include Electron, Chromium, Node.js, V8, qpdf, and other third-party components. Their copyright notices and license terms must remain available with installers, standalone bundles, and installed apps distributed to users.

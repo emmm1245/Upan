@@ -29,7 +29,7 @@ export function getServerOrigin() {
   }
 
   if (typeof window === 'undefined') {
-    return 'http://127.0.0.1:3030/'
+    return 'http://127.0.0.1:42713/'
   }
 
   return new URL(baseUrl.replace(/^\//, '').replace(/\/api\/?$/, '/'), window.location.origin).toString()

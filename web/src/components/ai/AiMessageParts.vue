@@ -17,14 +17,14 @@
         <div v-if="item.part.type === 'step-start'" class="assistant-step-start" />
 
         <AiReasoningPart
-          v-else-if="item.part.type === 'reasoning' && item.part.text.trim()"
+          v-else-if="item.part.type === 'reasoning' && shouldRenderReasoningPart(item.part)"
           :content="item.part.text"
           :part-state="item.part.state"
           :streaming="streaming"
           :storage-key="`upan.ai.reasoning.${chatId}.${message.id}.${item.index}`"
         />
 
-        <div v-else-if="item.part.type === 'text'" class="assistant-text-block">
+        <div v-else-if="item.part.type === 'text' && shouldRenderTextPart(item.part, item.index)" class="assistant-text-block">
           <AiTextPart
             :content="item.part.text"
             :streaming="shouldStreamTextPart(item.index)"
@@ -87,7 +87,19 @@
           </p>
         </div>
       </template>
+
+      <AiReasoningPart
+        v-if="shouldShowAssistantThinkingPlaceholder"
+        content=""
+        :streaming="true"
+      />
     </template>
+
+    <AiReasoningPart
+      v-else-if="streaming"
+      content=""
+      :streaming="true"
+    />
 
     <AiTextPart
       v-else
@@ -230,6 +242,12 @@ const intermediateVisiblePartCount = computed(() =>
 )
 
 const shouldShowIntermediateToggle = computed(() => shouldCollapseIntermediateParts.value)
+const hasVisibleAssistantContent = computed(() =>
+  visibleAssistantPartItems.value.some((item) => shouldRenderAssistantPartItem(item)),
+)
+const shouldShowAssistantThinkingPlaceholder = computed(() =>
+  props.streaming && !hasVisibleAssistantContent.value,
+)
 
 function isRenderableToolPart(part: UIMessage['parts'][number]) {
   return part.type === 'dynamic-tool' || part.type.startsWith('tool-')
@@ -255,6 +273,26 @@ function isVisibleIntermediatePart(part: UIMessage['parts'][number]) {
   }
 
   return isRenderableToolPart(part)
+}
+
+function shouldRenderAssistantPartItem(item: AssistantPartItem) {
+  if (item.part.type === 'text') {
+    return shouldRenderTextPart(item.part, item.index)
+  }
+
+  if (item.part.type === 'reasoning') {
+    return shouldRenderReasoningPart(item.part)
+  }
+
+  return isRenderableToolPart(item.part)
+}
+
+function shouldRenderReasoningPart(part: Extract<UIMessage['parts'][number], { type: 'reasoning' }>) {
+  return Boolean(part.text.trim()) || (props.streaming && part.state !== 'done')
+}
+
+function shouldRenderTextPart(part: Extract<UIMessage['parts'][number], { type: 'text' }>, index: number) {
+  return Boolean(part.text.trim()) || shouldStreamTextPart(index)
 }
 
 function getToolPartSummary(part: UIMessage['parts'][number]) {

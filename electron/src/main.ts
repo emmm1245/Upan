@@ -7,6 +7,7 @@ import { createRendererStateStore } from './renderer-state'
 import { exportDataMigrationZip, importDataMigrationZip } from './data-migration'
 import {
   closePetWindow,
+  forwardPetHitPointerEvent,
   getPetWindowBounds,
   movePetWindowFast,
   openPetWindow,
@@ -16,6 +17,7 @@ import {
   setPetWindowInteractiveRegions,
   sendPetWindowSnapshot,
   showPetWindowContextMenu,
+  type PetHitPointerEventPayload,
   type PetWindowInteractiveRegion,
 } from './pet/pet-window'
 
@@ -199,7 +201,7 @@ async function startEmbeddedServer() {
 
   return startServer({
     host: '127.0.0.1',
-    port: app.isPackaged ? 0 : 3030,
+    port: app.isPackaged ? 0 : 42713,
     dataDir,
     resourceDir: serverRoot,
     rendererDir,
@@ -220,7 +222,7 @@ async function stopEmbeddedServer() {
 }
 
 async function resolveRendererEntryUrl() {
-  const serverOrigin = localServer ? `http://${localServer.host}:${localServer.port}` : 'http://127.0.0.1:3030'
+  const serverOrigin = localServer ? `http://${localServer.host}:${localServer.port}` : 'http://127.0.0.1:42713'
   return serverOrigin
 }
 
@@ -596,6 +598,7 @@ function registerDesktopIpc() {
       await openPetWindow({
         rendererUrl: await resolveRendererEntryUrl(),
         preloadPath: path.join(__dirname, 'preload.js'),
+        hitPreloadPath: path.join(__dirname, 'pet', 'pet-hit-preload.js'),
         iconPath: resolveAppIconPath(),
         userDataDir: app.getPath('userData'),
       })
@@ -645,6 +648,16 @@ function registerDesktopIpc() {
 
   ipcMain.on('upan:finish-pet-window-drag', () => {
     persistCurrentPetWindowBounds()
+  })
+
+  ipcMain.on('upan:pet-hit-pointer-event', (_event, payload: unknown) => {
+    const normalized = normalizePetHitPointerEvent(payload)
+
+    if (!normalized) {
+      return
+    }
+
+    forwardPetHitPointerEvent(normalized)
   })
 
   ipcMain.handle('upan:resize-pet-window', async (_event, payload: unknown) => {
@@ -807,6 +820,7 @@ function normalizePetInteractiveRegion(input: unknown): PetWindowInteractiveRegi
     width?: unknown
     height?: unknown
     padding?: unknown
+    role?: unknown
   }
   const x = typeof record.x === 'number' ? record.x : NaN
   const y = typeof record.y === 'number' ? record.y : NaN
@@ -828,5 +842,61 @@ function normalizePetInteractiveRegion(input: unknown): PetWindowInteractiveRegi
     width,
     height,
     padding: Number.isFinite(padding) ? padding : 0,
+    role: record.role === 'pet' || record.role === 'bubble' || record.role === 'dialog' ? record.role : undefined,
+  }
+}
+
+function normalizePetHitPointerEvent(input: unknown): PetHitPointerEventPayload | null {
+  if (typeof input !== 'object' || input === null) {
+    return null
+  }
+
+  const record = input as {
+    type?: unknown
+    button?: unknown
+    pointerId?: unknown
+    clientX?: unknown
+    clientY?: unknown
+    screenX?: unknown
+    screenY?: unknown
+  }
+  const type = record.type
+
+  if (
+    type !== 'pointerdown'
+    && type !== 'pointermove'
+    && type !== 'pointerup'
+    && type !== 'pointercancel'
+    && type !== 'contextmenu'
+  ) {
+    return null
+  }
+
+  const button = typeof record.button === 'number' ? record.button : 0
+  const pointerId = typeof record.pointerId === 'number' ? record.pointerId : 1
+  const clientX = typeof record.clientX === 'number' ? record.clientX : NaN
+  const clientY = typeof record.clientY === 'number' ? record.clientY : NaN
+  const screenX = typeof record.screenX === 'number' ? record.screenX : NaN
+  const screenY = typeof record.screenY === 'number' ? record.screenY : NaN
+
+  if (
+    !Number.isFinite(button)
+    || !Number.isFinite(pointerId)
+    || !Number.isFinite(clientX)
+    || !Number.isFinite(clientY)
+    || !Number.isFinite(screenX)
+    || !Number.isFinite(screenY)
+  ) {
+    return null
+  }
+
+  return {
+    type,
+    button,
+    pointerId,
+    clientX,
+    clientY,
+    screenX,
+    screenY,
   }
 }

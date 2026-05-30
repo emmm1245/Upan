@@ -116,6 +116,33 @@ contextBridge.exposeInMainWorld('upanDesktop', {
       ipcRenderer.removeListener('upan:pet-uagent-command', wrappedListener)
     }
   },
+  onPetHitPointerEvent: (listener: (payload: {
+    type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel' | 'contextmenu'
+    button: number
+    pointerId: number
+    clientX: number
+    clientY: number
+    screenX: number
+    screenY: number
+  }) => void) => {
+    const wrappedListener = (_event: Electron.IpcRendererEvent, payload: {
+      type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel' | 'contextmenu'
+      button: number
+      pointerId: number
+      clientX: number
+      clientY: number
+      screenX: number
+      screenY: number
+    }) => {
+      listener(payload)
+    }
+
+    ipcRenderer.on('upan:pet-hit-pointer-event', wrappedListener)
+
+    return () => {
+      ipcRenderer.removeListener('upan:pet-hit-pointer-event', wrappedListener)
+    }
+  },
   setTitleBarTheme: (payload: { isDarkMode: boolean }) =>
     ipcRenderer.invoke('upan:set-title-bar-theme', payload) as Promise<{
       ok: boolean

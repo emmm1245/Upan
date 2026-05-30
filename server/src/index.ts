@@ -31,7 +31,7 @@ function resolveDesktopDataDir() {
 }
 
 async function start() {
-  const port = Number(process.env.PORT ?? 3030)
+  const port = Number(process.env.PORT ?? 42713)
   const host = process.env.HOST ?? '127.0.0.1'
   const serverRoot = path.resolve(__dirname, '..')
   const dataDir = resolveDesktopDataDir()

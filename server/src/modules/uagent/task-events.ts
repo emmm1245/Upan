@@ -1,16 +1,17 @@
-// 这个文件用于维护 UAgent 定时任务相关的轻量 SSE 事件广播。
+// 这个文件用于维护 UAgent 运行相关的轻量 SSE 事件广播与流恢复缓存。
 import type { UIMessageChunk } from 'ai'
 
-type UAgentTaskEventPayload = {
-  type: 'task-run-started' | 'task-run-finished'
-  taskId: string
+type UAgentRunEventPayload = {
+  type: 'uagent-run-started' | 'uagent-run-finished' | 'task-run-started' | 'task-run-finished'
+  taskId?: string
   sessionId: string
   runId: string
+  source?: 'chat' | 'task'
   runStatus?: 'running' | 'completed' | 'failed'
 }
 
-type UAgentTaskEventListener = (payload: UAgentTaskEventPayload) => void
-type ActiveTaskStream = {
+type UAgentRunEventListener = (payload: UAgentRunEventPayload) => void
+type ActiveRunStream = {
   sessionId: string
   runId: string
   chunks: UIMessageChunk[]
@@ -18,19 +19,19 @@ type ActiveTaskStream = {
   closed: boolean
 }
 
-const listeners = new Set<UAgentTaskEventListener>()
-const activeStreamsBySessionId = new Map<string, ActiveTaskStream>()
-const activeStreamsByRunId = new Map<string, ActiveTaskStream>()
+const listeners = new Set<UAgentRunEventListener>()
+const activeStreamsBySessionId = new Map<string, ActiveRunStream>()
+const activeStreamsByRunId = new Map<string, ActiveRunStream>()
 const ACTIVE_STREAM_REPLAY_MAX_CHUNKS = 5000
 const ACTIVE_STREAM_CLEANUP_DELAY_MS = 60_000
 
-export function emitUAgentTaskEvent(payload: UAgentTaskEventPayload) {
+export function emitUAgentRunEvent(payload: UAgentRunEventPayload) {
   for (const listener of listeners) {
     listener(payload)
   }
 }
 
-export function subscribeUAgentTaskEvents(listener: UAgentTaskEventListener) {
+export function subscribeUAgentRunEvents(listener: UAgentRunEventListener) {
   listeners.add(listener)
 
   return () => {
@@ -38,14 +39,14 @@ export function subscribeUAgentTaskEvents(listener: UAgentTaskEventListener) {
   }
 }
 
-export function beginUAgentTaskStream(sessionId: string, runId: string) {
+export function beginUAgentRunStream(sessionId: string, runId: string) {
   const previous = activeStreamsBySessionId.get(sessionId)
 
   if (previous) {
-    closeUAgentTaskStream(previous.runId)
+    closeUAgentRunStream(previous.runId)
   }
 
-  const stream: ActiveTaskStream = {
+  const stream: ActiveRunStream = {
     sessionId,
     runId,
     chunks: [],
@@ -57,7 +58,7 @@ export function beginUAgentTaskStream(sessionId: string, runId: string) {
   activeStreamsByRunId.set(runId, stream)
 }
 
-export function appendUAgentTaskStreamChunk(runId: string, chunk: UIMessageChunk) {
+export function appendUAgentRunStreamChunk(runId: string, chunk: UIMessageChunk) {
   const stream = activeStreamsByRunId.get(runId)
 
   if (!stream || stream.closed) {
@@ -75,7 +76,7 @@ export function appendUAgentTaskStreamChunk(runId: string, chunk: UIMessageChunk
   }
 }
 
-export function closeUAgentTaskStream(runId: string) {
+export function closeUAgentRunStream(runId: string) {
   const stream = activeStreamsByRunId.get(runId)
 
   if (!stream || stream.closed) {
@@ -97,7 +98,7 @@ export function closeUAgentTaskStream(runId: string) {
   }, ACTIVE_STREAM_CLEANUP_DELAY_MS)
 }
 
-export function openUAgentTaskStream(sessionId: string) {
+export function openUAgentRunStream(sessionId: string) {
   const stream = activeStreamsBySessionId.get(sessionId)
 
   if (!stream) {
@@ -128,3 +129,10 @@ export function openUAgentTaskStream(sessionId: string) {
     },
   })
 }
+
+export const emitUAgentTaskEvent = emitUAgentRunEvent
+export const subscribeUAgentTaskEvents = subscribeUAgentRunEvents
+export const beginUAgentTaskStream = beginUAgentRunStream
+export const appendUAgentTaskStreamChunk = appendUAgentRunStreamChunk
+export const closeUAgentTaskStream = closeUAgentRunStream
+export const openUAgentTaskStream = openUAgentRunStream

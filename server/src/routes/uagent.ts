@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises'
 
 import type { MultipartFile } from '@fastify/multipart'
 import type { FastifyPluginAsync } from 'fastify'
-import { pipeUIMessageStreamToResponse } from 'ai'
+import { pipeUIMessageStreamToResponse, type UIMessageChunk } from 'ai'
 
 import { getRuntimePaths } from '../config/paths'
 import { buildStreamResponseHeaders, type RuntimeMode } from '../config/runtime-mode'
@@ -32,10 +32,18 @@ import {
   listUAgentScheduleTasks,
   updateUAgentScheduleTask,
 } from '../modules/uagent/task-repository'
+import { getUAgentRunById } from '../modules/uagent/repository'
 import { runUAgentScheduleTaskNow } from '../modules/uagent/scheduler'
 import { readUAgentMemory, resetUAgentMemory, UAGENT_MEMORY_MAX_CHARS, writeUAgentMemory } from '../modules/uagent/memory'
 import { readUAgentSettings, writeUAgentSettings } from '../modules/uagent/settings'
-import { openUAgentTaskStream, subscribeUAgentTaskEvents } from '../modules/uagent/task-events'
+import {
+  appendUAgentRunStreamChunk,
+  beginUAgentRunStream,
+  closeUAgentRunStream,
+  emitUAgentRunEvent,
+  openUAgentRunStream,
+  subscribeUAgentTaskEvents,
+} from '../modules/uagent/task-events'
 import { buildUiMessageStreamHeaders } from './math/helpers'
 import { writeSseEvent } from './shared/sse'
 
@@ -816,7 +824,7 @@ export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = as
     },
   }, async (request, reply) => {
     const sessionId = String((request.params as { id?: string }).id ?? '')
-    const stream = sessionId ? openUAgentTaskStream(sessionId) : null
+    const stream = sessionId ? openUAgentRunStream(sessionId) : null
 
     if (!stream) {
       reply.code(204)
@@ -1031,16 +1039,32 @@ export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = as
       }, 'uagent chat input')
 
       reply.hijack()
-      prepared.result.pipeUIMessageStreamToResponse(reply.raw, {
-        headers: buildUiMessageStreamHeaders(
-          runtimeMode,
-          typeof request.headers.origin === 'string' ? request.headers.origin : undefined,
-        ),
+      const stream = prepared.result.toUIMessageStream({
         originalMessages: prepared.originalMessages,
         generateMessageId: () => randomUUID(),
         sendReasoning: true,
         onFinish: prepared.onFinish,
         onError: prepared.onError,
+      })
+      const [responseStream, replayStream] = stream.tee()
+
+      beginUAgentRunStream(input.id, prepared.runId)
+      emitUAgentRunEvent({
+        type: 'uagent-run-started',
+        source: 'chat',
+        sessionId: input.id,
+        runId: prepared.runId,
+        runStatus: 'running',
+      })
+      void cacheUAgentChatRunStream(input.id, prepared.runId, replayStream)
+
+      pipeUIMessageStreamToResponse({
+        response: reply.raw,
+        stream: responseStream,
+        headers: buildUiMessageStreamHeaders(
+          runtimeMode,
+          typeof request.headers.origin === 'string' ? request.headers.origin : undefined,
+        ),
       })
     } catch (error) {
       reply.code(error instanceof Error && error.message.includes('不存在') ? 404 : 400)
@@ -1050,6 +1074,49 @@ export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = as
       }
     }
   })
+}
+
+async function cacheUAgentChatRunStream(
+  sessionId: string,
+  runId: string,
+  stream: ReadableStream<UIMessageChunk>,
+) {
+  const reader = stream.getReader()
+
+  try {
+    while (true) {
+      const result = await reader.read()
+
+      if (result.done) {
+        break
+      }
+
+      appendUAgentRunStreamChunk(runId, result.value)
+    }
+
+    const run = getUAgentRunById(runId)
+    const runStatus = run?.status === 'failed' ? 'failed' : 'completed'
+
+    closeUAgentRunStream(runId)
+    emitUAgentRunEvent({
+      type: 'uagent-run-finished',
+      source: 'chat',
+      sessionId,
+      runId,
+      runStatus,
+    })
+  } catch {
+    closeUAgentRunStream(runId)
+    emitUAgentRunEvent({
+      type: 'uagent-run-finished',
+      source: 'chat',
+      sessionId,
+      runId,
+      runStatus: 'failed',
+    })
+  } finally {
+    reader.releaseLock()
+  }
 }
 
 const ALLOWED_UAGENT_UPLOAD_MIME_TYPES = new Set([

@@ -1219,10 +1219,10 @@ async function connectTaskEvents() {
 
   try {
     await subscribeUAgentTaskEvents(async (event) => {
-      if (
-        event.name !== 'task-run-started'
-        && event.name !== 'task-run-finished'
-      ) {
+      const isRunStarted = event.name === 'task-run-started' || event.name === 'uagent-run-started'
+      const isRunFinished = event.name === 'task-run-finished' || event.name === 'uagent-run-finished'
+
+      if (!isRunStarted && !isRunFinished) {
         return
       }
 
@@ -1236,9 +1236,16 @@ async function connectTaskEvents() {
         return
       }
 
-      if (event.name === 'task-run-started') {
+      if (isRunStarted) {
         markTaskSessionRunning(sessionId)
         await store.refreshSessions({ silent: true })
+        if (
+          sessionId === store.currentSessionId
+          && store.currentChat?.status !== 'submitted'
+          && store.currentChat?.status !== 'streaming'
+        ) {
+          await store.loadSession(sessionId)
+        }
         await resumeCurrentTaskStream(sessionId)
         return
       }

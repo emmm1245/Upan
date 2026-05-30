@@ -6,9 +6,9 @@ export default defineConfig({
   plugins: [vue()],
   server: {
     proxy: {
-      '/api': 'http://127.0.0.1:3030',
-      '/assets': 'http://127.0.0.1:3030',
-      '/docs': 'http://127.0.0.1:3030',
+      '/api': 'http://127.0.0.1:42713',
+      '/assets': 'http://127.0.0.1:42713',
+      '/docs': 'http://127.0.0.1:42713',
     },
   },
   build: {

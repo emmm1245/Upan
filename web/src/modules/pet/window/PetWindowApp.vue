@@ -15,7 +15,7 @@
         :text="item.text"
         :placement="bubblePlacement"
         :expanded="item.kind === 'uagent' && bubbleExpanded"
-        :expandable="item.kind === 'uagent' && uagentBubbleLines.length > 1"
+        :expandable="item.kind === 'uagent' && uagentBubbleExpandable"
         :status="item.status"
         @toggle="bubbleExpanded = !bubbleExpanded"
       />
@@ -73,10 +73,11 @@ import { Chat } from '@ai-sdk/vue'
 import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 
 import { fetchPetAssets, type PetAssetRecord } from '../../../app/api/pet'
-import { createUAgentSession, fetchUAgentSession, fetchUAgentSessions } from '../../../app/api/uagent'
+import { createUAgentSession, fetchUAgentRuntime, fetchUAgentSession, fetchUAgentSessions } from '../../../app/api/uagent'
 import { apiClient } from '../../../app/api/client'
 import { getApiBaseUrl } from '../../../app/config/runtime'
 import sendIcon from '../../../assets/Send.svg?raw'
+import { readToolStatusSummary } from '../../../components/ai/tool-display'
 import { getPetSpriteSize, type PetAnimationId } from '../core/animation'
 import PetBubble from './PetBubble.vue'
 import PetSprite from './PetSprite.vue'
@@ -98,6 +99,16 @@ type PetInteractiveRegion = {
   width: number
   height: number
   padding?: number
+  role?: 'pet' | 'bubble' | 'dialog'
+}
+type PetHitPointerEvent = {
+  type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel' | 'contextmenu'
+  button: number
+  pointerId: number
+  clientX: number
+  clientY: number
+  screenX: number
+  screenY: number
 }
 type UAgentLaunchMode = 'latest' | 'new'
 type BubbleStatus = 'idle' | 'running' | 'completed' | 'failed'
@@ -112,6 +123,9 @@ type VisibleBubble = {
   text: string
   status: BubbleStatus
 }
+type UAgentBubbleUpdate =
+  | { kind: 'answer'; text: string }
+  | { kind: 'progress'; text: string }
 
 const petScale = 0.6
 const bubbleReserveHeight = 112
@@ -131,9 +145,11 @@ const activePetId = ref('')
 const animation = ref<PetAnimationId>('idle')
 const ordinaryBubbles = ref<BubbleMessage[]>([])
 const bubbleQueue = ref<BubbleMessage[]>([])
-const uagentBubbleLines = ref<string[]>([])
+const uagentProgressLines = ref<string[]>([])
+const uagentAnswerText = ref('')
 const bubbleExpanded = ref(false)
 const uagentRunStatus = ref<BubbleStatus>('idle')
+const uagentToolDisplayNames = ref<Record<string, string>>({})
 const bubblePlacement = ref<'above' | 'below'>('above')
 const uagentDialogVisible = ref(false)
 const uagentDialogMode = ref<UAgentLaunchMode>('new')
@@ -147,10 +163,12 @@ const suppressNextClick = ref(false)
 const uagentChat = shallowRef<Chat<UIMessage> | null>(null)
 let removeSnapshotListener: (() => void) | undefined
 let removeUAgentCommandListener: (() => void) | undefined
+let removeHitPointerEventListener: (() => void) | undefined
 let localActionTimer = 0
 let bubbleSequence = 0
 let interactiveRegionSyncFrame = 0
 let interactiveRegionObserver: ResizeObserver | null = null
+let hitPointerDownTarget: 'pet' | 'bubble' | null = null
 const observedInteractiveRegionElements = new Set<HTMLElement>()
 const ordinaryBubbleTimers = new Map<number, number>()
 
@@ -172,13 +190,23 @@ const bubbleStyle = computed(() => ({
     ? `${bubbleAboveTop}px`
     : `${bubbleReserveHeight + spriteSize.value.height + 10}px`,
 }))
-const hasVisibleUAgentBubble = computed(() => uagentRunStatus.value !== 'idle' && uagentBubbleLines.value.length > 0)
+const hasVisibleUAgentBubble = computed(() => uagentRunStatus.value !== 'idle' && Boolean(uagentBubbleText.value))
 const uagentBubbleText = computed(() => {
-  const lines = bubbleExpanded.value ? bubbleLines.value.slice(-3) : bubbleLines.value.slice(-1)
+  const answer = uagentAnswerText.value.trim()
+
+  if (answer) {
+    return answer
+  }
+
+  const lines = bubbleExpanded.value ? uagentProgressLines.value : uagentProgressLines.value.slice(-1)
 
   return lines.join('\n')
 })
-const bubbleLines = computed(() => uagentBubbleLines.value)
+const uagentBubbleExpandable = computed(() =>
+  Boolean(uagentAnswerText.value.trim())
+  || uagentProgressLines.value.length > 1
+  || (uagentProgressLines.value[uagentProgressLines.value.length - 1]?.length ?? 0) > 28,
+)
 const visibleBubbles = computed<VisibleBubble[]>(() => {
   const items: VisibleBubble[] = []
   const ordinaryItems = ordinaryBubbles.value
@@ -222,6 +250,7 @@ const uagentTransport = markRaw(new DefaultChatTransport({
 
 onMounted(() => {
   void loadPets()
+  void loadUAgentRuntime()
   removeSnapshotListener = window.upanDesktop?.onPetSnapshot?.((snapshot) => {
     if (uagentRunStatus.value !== 'idle') {
       if (snapshot.bubbleText) {
@@ -243,6 +272,7 @@ onMounted(() => {
 
     void openUAgentDialog(payload.mode)
   })
+  removeHitPointerEventListener = window.upanDesktop?.onPetHitPointerEvent?.(handlePetHitPointerEvent)
   window.addEventListener('pointerdown', handleWindowPointerDown, true)
   window.addEventListener('resize', scheduleInteractiveRegionSync)
   interactiveRegionObserver = new ResizeObserver(() => {
@@ -255,6 +285,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   removeSnapshotListener?.()
   removeUAgentCommandListener?.()
+  removeHitPointerEventListener?.()
   window.clearTimeout(localActionTimer)
   if (interactiveRegionSyncFrame) {
     window.cancelAnimationFrame(interactiveRegionSyncFrame)
@@ -297,6 +328,17 @@ async function loadPets() {
   await nextTick()
   await requestWindowSize()
   await updateBubblePlacement()
+}
+
+async function loadUAgentRuntime() {
+  try {
+    const runtime = await fetchUAgentRuntime()
+    uagentToolDisplayNames.value = Object.fromEntries(
+      runtime.tools.map((tool) => [tool.name, tool.displayName]),
+    ) as Record<string, string>
+  } catch {
+    uagentToolDisplayNames.value = {}
+  }
 }
 
 async function requestWindowSize() {
@@ -344,6 +386,19 @@ async function handlePointerDown(event: PointerEvent) {
     return
   }
 
+  await beginPetDrag({
+    pointerId: event.pointerId,
+    screenX: event.screenX,
+    screenY: event.screenY,
+  })
+  try {
+    event.currentTarget instanceof HTMLElement && event.currentTarget.setPointerCapture(event.pointerId)
+  } catch {
+    // Synthetic input from the transparent hit window has no active pointer in this renderer.
+  }
+}
+
+async function beginPetDrag(input: { pointerId: number; screenX: number; screenY: number }) {
   const result = await window.upanDesktop?.getPetWindowBounds?.()
   const bounds = result?.bounds
 
@@ -353,11 +408,11 @@ async function handlePointerDown(event: PointerEvent) {
 
   window.clearTimeout(localActionTimer)
   dragState.value = {
-    pointerId: event.pointerId,
-    startScreenX: event.screenX,
-    startScreenY: event.screenY,
-    latestScreenX: event.screenX,
-    latestScreenY: event.screenY,
+    pointerId: input.pointerId,
+    startScreenX: input.screenX,
+    startScreenY: input.screenY,
+    latestScreenX: input.screenX,
+    latestScreenY: input.screenY,
     startWindowX: bounds.x,
     startWindowY: bounds.y,
     moved: false,
@@ -367,18 +422,25 @@ async function handlePointerDown(event: PointerEvent) {
     animation.value = 'jumping'
   }
   addDragListeners()
-  event.currentTarget instanceof HTMLElement && event.currentTarget.setPointerCapture(event.pointerId)
 }
 
 function handleGlobalPointerMove(event: PointerEvent) {
+  updatePetDrag({
+    pointerId: event.pointerId,
+    screenX: event.screenX,
+    screenY: event.screenY,
+  })
+}
+
+function updatePetDrag(input: { pointerId: number; screenX: number; screenY: number }) {
   const state = dragState.value
 
-  if (!state || state.pointerId !== event.pointerId) {
+  if (!state || state.pointerId !== input.pointerId) {
     return
   }
 
-  state.latestScreenX = event.screenX
-  state.latestScreenY = event.screenY
+  state.latestScreenX = input.screenX
+  state.latestScreenY = input.screenY
 
   if (!state.moved) {
     const distance = Math.hypot(
@@ -462,6 +524,77 @@ function openContextMenu() {
   void window.upanDesktop?.showPetContextMenu?.({ uagentEnabled: isPetUAgentEnabled() })
 }
 
+function handlePetHitPointerEvent(event: PetHitPointerEvent) {
+  if (uagentDialogVisible.value) {
+    return
+  }
+
+  if (event.type === 'contextmenu') {
+    openContextMenu()
+    return
+  }
+
+  if (event.type === 'pointerdown') {
+    hitPointerDownTarget = resolveHitTarget(event.clientX, event.clientY)
+    if (hitPointerDownTarget === 'pet' && event.button === 0) {
+      void beginPetDrag(event)
+    }
+    return
+  }
+
+  if (event.type === 'pointermove') {
+    updatePetDrag(event)
+    return
+  }
+
+  if (event.type === 'pointercancel') {
+    finishDrag()
+    hitPointerDownTarget = null
+    return
+  }
+
+  if (event.type === 'pointerup') {
+    const wasDragging = Boolean(dragState.value?.moved)
+    finishDrag()
+    if (!wasDragging && event.button === 0) {
+      handlePetHitClick(event)
+    }
+    hitPointerDownTarget = null
+  }
+}
+
+function resolveHitTarget(clientX: number, clientY: number) {
+  const target = document.elementFromPoint(clientX, clientY)
+
+  if (target instanceof Element && hitTargetRef.value?.contains(target)) {
+    return 'pet'
+  }
+
+  if (target instanceof Element && target.closest('.pet-bubble.is-clickable')) {
+    return 'bubble'
+  }
+
+  return null
+}
+
+function handlePetHitClick(event: PetHitPointerEvent) {
+  if (hitPointerDownTarget === 'pet') {
+    handlePetClick()
+    return
+  }
+
+  if (hitPointerDownTarget !== 'bubble') {
+    return
+  }
+
+  const target = document.elementFromPoint(event.clientX, event.clientY)
+  const bubble = target instanceof Element ? target.closest('.pet-bubble.is-clickable') : null
+
+  if (bubble) {
+    bubbleExpanded.value = !bubbleExpanded.value
+  }
+}
+
 function handleWindowPointerDown(event: PointerEvent) {
   if (!uagentDialogVisible.value) {
     return
@@ -500,9 +633,11 @@ async function submitUAgentPrompt() {
   }
 
   closeUAgentDialog()
-  uagentBubbleLines.value = []
+  uagentProgressLines.value = []
+  uagentAnswerText.value = ''
   bubbleExpanded.value = false
   setUAgentStatus('running')
+  appendUAgentProgressLine('正在思考')
 
   try {
     const sessionId = await resolveUAgentSessionId(uagentDialogMode.value)
@@ -515,7 +650,7 @@ async function submitUAgentPrompt() {
         setUAgentStatus('completed')
       },
       onError: (error) => {
-        setUAgentBubble(error instanceof Error ? error.message : 'UAgent 运行失败。', 'failed')
+        setUAgentProgressBubble(error instanceof Error ? error.message : 'UAgent 运行失败。', 'failed')
       },
     }))
 
@@ -523,7 +658,7 @@ async function submitUAgentPrompt() {
     window.upanDesktop?.storageSet?.(petUAgentSessionStorageKey, sessionId)
     await chat.sendMessage({ text: prompt })
   } catch (error) {
-    setUAgentBubble(error instanceof Error ? error.message : 'UAgent 启动失败。', 'failed')
+    setUAgentProgressBubble(error instanceof Error ? error.message : 'UAgent 启动失败。', 'failed')
   }
 }
 
@@ -544,9 +679,20 @@ async function resolveUAgentSessionId(mode: UAgentLaunchMode) {
   return target.id
 }
 
-function setUAgentBubble(text: string, status: BubbleStatus) {
+function setUAgentProgressBubble(text: string, status: BubbleStatus) {
   setUAgentStatus(status)
-  appendUAgentBubbleLine(text)
+  appendUAgentProgressLine(text)
+}
+
+function setUAgentAnswerBubble(text: string, status: BubbleStatus) {
+  const normalized = text.trim()
+
+  if (!normalized) {
+    return
+  }
+
+  setUAgentStatus(status)
+  uagentAnswerText.value = normalized
 }
 
 function setUAgentStatus(status: BubbleStatus) {
@@ -570,30 +716,31 @@ function clearCurrentBubble() {
   }
 
   if (uagentRunStatus.value !== 'idle') {
-    uagentBubbleLines.value = []
+    uagentProgressLines.value = []
+    uagentAnswerText.value = ''
     uagentRunStatus.value = 'idle'
     fillVisibleOrdinaryBubbles()
   }
 }
 
-function appendUAgentBubbleLine(text: string) {
+function appendUAgentProgressLine(text: string) {
   const normalized = text.trim()
-  const latestLine = uagentBubbleLines.value[uagentBubbleLines.value.length - 1]
+  const latestLine = uagentProgressLines.value[uagentProgressLines.value.length - 1]
 
   if (!normalized || normalized === latestLine) {
     return
   }
 
   if (latestLine && (normalized.startsWith(latestLine) || latestLine.startsWith(normalized))) {
-    uagentBubbleLines.value = [
-      ...uagentBubbleLines.value.slice(0, -1),
+    uagentProgressLines.value = [
+      ...uagentProgressLines.value.slice(0, -1),
       normalized.length >= latestLine.length ? normalized : latestLine,
     ]
     fillVisibleOrdinaryBubbles()
     return
   }
 
-  uagentBubbleLines.value = [...uagentBubbleLines.value, normalized].slice(-12)
+  uagentProgressLines.value = [...uagentProgressLines.value, normalized].slice(-12)
   fillVisibleOrdinaryBubbles()
 }
 
@@ -760,19 +907,19 @@ function collectInteractiveRegions() {
   const hitTargetRegion = getElementRegion(hitTargetRef.value, 6)
 
   if (hitTargetRegion) {
-    regions.push(hitTargetRegion)
+    regions.push({ ...hitTargetRegion, role: 'pet' })
   }
 
   const bubbleRegion = getElementRegion(bubbleStackRef.value, 24)
 
   if (bubbleRegion) {
-    regions.push(bubbleRegion)
+    regions.push({ ...bubbleRegion, role: 'bubble' })
   }
 
   const dialogRegion = getElementRegion(uagentDialogRef.value, 24)
 
   if (dialogRegion) {
-    regions.push(dialogRegion)
+    regions.push({ ...dialogRegion, role: 'dialog' })
   }
 
   return regions
@@ -823,11 +970,11 @@ function observeInteractiveRegionElements() {
   }
 }
 
-function readLatestAssistantStatus(chat: Chat<UIMessage> | null) {
+function readLatestAssistantStatus(chat: Chat<UIMessage> | null): UAgentBubbleUpdate | null {
   const lastMessage = chat?.messages[chat.messages.length - 1]
 
   if (!lastMessage || lastMessage.role !== 'assistant') {
-    return ''
+    return null
   }
 
   for (let index = lastMessage.parts.length - 1; index >= 0; index -= 1) {
@@ -838,25 +985,65 @@ function readLatestAssistantStatus(chat: Chat<UIMessage> | null) {
     }
 
     if (part.type === 'text' && part.text.trim()) {
-      return part.text.trim()
+      return {
+        kind: 'answer',
+        text: part.text.trim(),
+      }
     }
 
-    if (part.type.startsWith('tool-')) {
-      const record = part as Record<string, unknown>
-      const toolName = part.type.slice('tool-'.length)
-      const state = typeof record.state === 'string' ? record.state : ''
+    if (part.type === 'reasoning') {
+      const state = typeof part.state === 'string' ? part.state : ''
 
-      if (state === 'output-available') {
-        return `工具完成：${toolName}`
+      if (state === 'streaming' || (chat?.status === 'streaming' && state !== 'done')) {
+        return {
+          kind: 'progress',
+          text: '正在思考',
+        }
       }
 
-      if (state === 'input-available' || state === 'input-streaming') {
-        return `调用工具：${toolName}`
+      if (part.text.trim()) {
+        return {
+          kind: 'progress',
+          text: '已思考',
+        }
+      }
+    }
+
+    if (isRenderableToolPart(part)) {
+      const record = part as Record<string, unknown>
+      const toolName = readToolPartName(part)
+      const state = typeof record.state === 'string' ? record.state : ''
+
+      if (state) {
+        return {
+          kind: 'progress',
+          text: readToolStatusSummary({
+            toolName,
+            state,
+            displayNames: uagentToolDisplayNames.value,
+          }),
+        }
       }
     }
   }
 
-  return ''
+  return chat?.status === 'streaming' || chat?.status === 'submitted'
+    ? { kind: 'progress', text: '正在思考' }
+    : null
+}
+
+function isRenderableToolPart(part: UIMessage['parts'][number]) {
+  return part.type === 'dynamic-tool' || part.type.startsWith('tool-')
+}
+
+function readToolPartName(part: UIMessage['parts'][number]) {
+  if (!isRenderableToolPart(part)) {
+    return ''
+  }
+
+  return part.type === 'dynamic-tool'
+    ? ('toolName' in part && typeof part.toolName === 'string' ? part.toolName : '')
+    : part.type.slice('tool-'.length)
 }
 
 watch(
@@ -872,7 +1059,11 @@ watch(
     const latest = readLatestAssistantStatus(uagentChat.value)
 
     if (latest) {
-      setUAgentBubble(latest, 'running')
+      if (latest.kind === 'answer') {
+        setUAgentAnswerBubble(latest.text, 'running')
+      } else {
+        setUAgentProgressBubble(latest.text, 'running')
+      }
     }
   },
   { deep: true },

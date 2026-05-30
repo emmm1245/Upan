@@ -55,7 +55,7 @@ type DesktopBridge = {
     bounds?: { x: number, y: number, width: number, height: number } | null
   }>
   setPetInteractiveRegions?: (payload: {
-    regions: Array<{ x: number, y: number, width: number, height: number, padding?: number }>
+    regions: Array<{ x: number, y: number, width: number, height: number, padding?: number, role?: 'pet' | 'bubble' | 'dialog' }>
   }) => Promise<{
     ok: boolean
   }>
@@ -71,6 +71,15 @@ type DesktopBridge = {
   }>
   onPetSnapshot?: (listener: (payload: { animation: PetAnimationId, bubbleText: string }) => void) => () => void
   onPetUAgentCommand?: (listener: (payload: { mode: 'latest' | 'new' }) => void) => () => void
+  onPetHitPointerEvent?: (listener: (payload: {
+    type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel' | 'contextmenu'
+    button: number
+    pointerId: number
+    clientX: number
+    clientY: number
+    screenX: number
+    screenY: number
+  }) => void) => () => void
   setTitleBarTheme: (payload: { isDarkMode: boolean }) => Promise<{
     ok: boolean
   }>

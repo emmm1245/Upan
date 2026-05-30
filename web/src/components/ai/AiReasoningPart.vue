@@ -1,6 +1,6 @@
 <!-- 这个文件用于展示 AI 的思考状态与可展开的思考内容。 -->
 <template>
-  <section v-if="normalizedContent" class="ai-reasoning">
+  <section v-if="shouldShowReasoning" class="ai-reasoning">
     <button
       type="button"
       class="ai-reasoning-toggle"
@@ -10,7 +10,7 @@
       <span :class="isThinking ? 'btn-shine' : 'ai-reasoning-label'">{{ displayLabel }}</span>
     </button>
 
-    <div v-if="expanded" class="ai-reasoning-body">
+    <div v-if="expanded && normalizedContent" class="ai-reasoning-body">
       <pre class="ai-reasoning-text">{{ normalizedContent }}</pre>
     </div>
   </section>
@@ -46,6 +46,7 @@ const emit = defineEmits<{
 
 const normalizedContent = computed(() => props.content.trim())
 const isThinking = computed(() => props.partState === 'streaming' || (props.streaming && props.partState !== 'done'))
+const shouldShowReasoning = computed(() => Boolean(normalizedContent.value) || isThinking.value)
 const expanded = ref(props.defaultExpanded)
 const startedAt = ref<number | null>(null)
 const elapsedMs = ref(0)

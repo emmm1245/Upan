@@ -14,19 +14,34 @@ export type PetWindowInteractiveRegion = {
   width: number
   height: number
   padding?: number
+  role?: 'pet' | 'bubble' | 'dialog'
 }
 
 type PetWindowOpenInput = {
   rendererUrl: string
   preloadPath: string
+  hitPreloadPath: string
   iconPath: string
   userDataDir: string
 }
 
+export type PetHitPointerEventPayload = {
+  type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel' | 'contextmenu'
+  button: number
+  pointerId: number
+  clientX: number
+  clientY: number
+  screenX: number
+  screenY: number
+}
+
 let petWindow: BrowserWindow | null = null
+let petHitWindow: BrowserWindow | null = null
 let petUserDataDir = ''
 let petInteractiveRegions: PetWindowInteractiveRegion[] = []
-let petWindowShapeSignature = ''
+let petInputModeEnabled = false
+let petHitWindowShapeSignature = ''
+let petVisualWindowShapeSignature = ''
 let petIdleMonitorTimer: NodeJS.Timeout | null = null
 let petPowerListenersRegistered = false
 let lastPetWindowOpenInput: PetWindowOpenInput | null = null
@@ -42,16 +57,88 @@ const petActiveIdleThresholdSeconds = 2
 const petRecoveryDelayMs = 800
 const petRecoveryCooldownMs = 60_000
 const emptyPetWindowShape: Rectangle[] = [{ x: 0, y: 0, width: 1, height: 1 }]
+const petAlwaysOnTopLevel = process.platform === 'win32' ? 'pop-up-menu' : 'screen-saver'
+const petHitWindowHtml = encodeURIComponent(`<!doctype html>
+<html>
+<head>
+<meta charset="UTF-8">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body, #hit-area { width: 100%; height: 100%; overflow: hidden; background: transparent; }
+#hit-area { cursor: grab; }
+#hit-area.dragging { cursor: grabbing; }
+</style>
+</head>
+<body>
+<div id="hit-area"></div>
+<script>
+const area = document.getElementById('hit-area')
+let dragging = false
+function send(type, event) {
+  window.upanPetHit?.sendPointerEvent({
+    type,
+    button: event.button ?? 0,
+    pointerId: event.pointerId ?? 1,
+    clientX: event.clientX,
+    clientY: event.clientY,
+    screenX: event.screenX,
+    screenY: event.screenY,
+  })
+}
+area.addEventListener('pointerdown', (event) => {
+  if (event.button === 0) {
+    dragging = true
+    area.classList.add('dragging')
+    area.setPointerCapture?.(event.pointerId)
+  }
+  send('pointerdown', event)
+})
+document.addEventListener('pointermove', (event) => {
+  if (!dragging) return
+  send('pointermove', event)
+})
+document.addEventListener('pointerup', (event) => {
+  send('pointerup', event)
+  if (event.button === 0) {
+    dragging = false
+    area.classList.remove('dragging')
+  }
+})
+document.addEventListener('pointercancel', (event) => {
+  send('pointercancel', event)
+  dragging = false
+  area.classList.remove('dragging')
+})
+window.addEventListener('blur', () => {
+  if (!dragging) return
+  dragging = false
+  area.classList.remove('dragging')
+  window.upanPetHit?.sendPointerEvent({
+    type: 'pointercancel',
+    button: 0,
+    pointerId: 1,
+    clientX: 0,
+    clientY: 0,
+    screenX: 0,
+    screenY: 0,
+  })
+})
+document.addEventListener('contextmenu', (event) => {
+  event.preventDefault()
+  send('contextmenu', event)
+})
+</script>
+</body>
+</html>`)
 
 export async function openPetWindow(input: PetWindowOpenInput) {
   lastPetWindowOpenInput = input
   petUserDataDir = input.userDataDir
 
   if (petWindow && !petWindow.isDestroyed()) {
-    petWindow.showInactive()
-    petWindow.setAlwaysOnTop(true, 'screen-saver')
+    reassertPetWindowTopmost({ showInactive: true })
     startPetInteractionMonitors()
-    applyPetWindowShape()
+    applyPetInputRouting()
     return petWindow
   }
 
@@ -84,14 +171,15 @@ export async function openPetWindow(input: PetWindowOpenInput) {
   })
   const activeWindow = petWindow
 
-  activeWindow.setAlwaysOnTop(true, 'screen-saver')
-  activeWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-  applyPetWindowShape()
+  applyPetTopmost(activeWindow)
+  activeWindow.setIgnoreMouseEvents(true)
   startPetInteractionMonitors()
+  createPetHitWindow(input)
+  applyPetInputRouting()
 
   activeWindow.once('ready-to-show', () => {
-    activeWindow.showInactive()
-    applyPetWindowShape()
+    reassertPetWindowTopmost({ showInactive: true })
+    applyPetInputRouting()
   })
 
   activeWindow.on('closed', () => {
@@ -100,6 +188,7 @@ export async function openPetWindow(input: PetWindowOpenInput) {
     }
 
     petWindow = null
+    closePetHitWindow()
     stopPetInteractionMonitors()
     resetPetInteractionState()
   })
@@ -109,7 +198,12 @@ export async function openPetWindow(input: PetWindowOpenInput) {
   })
   activeWindow.on('resized', () => {
     persistPetWindowBounds()
-    applyPetWindowShape()
+    applyPetInputRouting()
+  })
+  activeWindow.on('always-on-top-changed', (_event, isAlwaysOnTop) => {
+    if (!isAlwaysOnTop) {
+      reassertPetWindowTopmost({ showInactive: true })
+    }
   })
 
   await activeWindow.loadURL(new URL('/pet-window', input.rendererUrl).toString())
@@ -124,9 +218,82 @@ export function sendPetWindowSnapshot(snapshot: PetWindowSnapshot) {
   petWindow.webContents.send('upan:pet-snapshot', snapshot)
 }
 
+function createPetHitWindow(input: PetWindowOpenInput) {
+  if (petHitWindow && !petHitWindow.isDestroyed()) {
+    return petHitWindow
+  }
+
+  const bounds = getPetWindowBounds()
+
+  if (!bounds) {
+    return null
+  }
+
+  petHitWindow = new BrowserWindow({
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    minWidth: 1,
+    minHeight: 1,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    resizable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    focusable: process.platform !== 'linux',
+    hasShadow: false,
+    show: false,
+    icon: input.iconPath,
+    webPreferences: {
+      preload: input.hitPreloadPath,
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
+  })
+  const activeHitWindow = petHitWindow
+
+  applyPetTopmost(activeHitWindow)
+  activeHitWindow.loadURL(`data:text/html;charset=utf-8,${petHitWindowHtml}`)
+  activeHitWindow.once('ready-to-show', () => {
+    activeHitWindow.showInactive()
+    applyPetInputRouting()
+  })
+  activeHitWindow.on('closed', () => {
+    if (petHitWindow !== activeHitWindow) {
+      return
+    }
+
+    petHitWindow = null
+    petHitWindowShapeSignature = ''
+  })
+  activeHitWindow.on('always-on-top-changed', (_event, isAlwaysOnTop) => {
+    if (!isAlwaysOnTop) {
+      reassertPetWindowTopmost({ showInactive: true })
+    }
+  })
+
+  return activeHitWindow
+}
+
+function closePetHitWindow() {
+  const activeHitWindow = petHitWindow
+  petHitWindow = null
+  petHitWindowShapeSignature = ''
+
+  if (!activeHitWindow || activeHitWindow.isDestroyed()) {
+    return
+  }
+
+  activeHitWindow.close()
+}
+
 export function closePetWindow() {
   if (!petWindow || petWindow.isDestroyed()) {
     petWindow = null
+    closePetHitWindow()
     stopPetInteractionMonitors()
     resetPetInteractionState()
     return
@@ -135,6 +302,7 @@ export function closePetWindow() {
   const activeWindow = petWindow
 
   petWindow = null
+  closePetHitWindow()
   stopPetInteractionMonitors()
   resetPetInteractionState()
   activeWindow.close()
@@ -178,7 +346,7 @@ export function showPetWindowContextMenu(options: { uagentEnabled: boolean }) {
   ])
 
   menu.popup({
-    window: activeWindow,
+    window: petHitWindow && !petHitWindow.isDestroyed() ? petHitWindow : activeWindow,
   })
 }
 
@@ -187,8 +355,10 @@ export function setPetWindowInputMode(enabled: boolean) {
     return
   }
 
+  petInputModeEnabled = enabled
   petWindow.setFocusable(enabled)
   petWindow.setSkipTaskbar(true)
+  applyPetInputRouting()
 
   if (enabled) {
     petWindow.focus()
@@ -197,7 +367,15 @@ export function setPetWindowInputMode(enabled: boolean) {
 
 export function setPetWindowInteractiveRegions(regions: PetWindowInteractiveRegion[]) {
   petInteractiveRegions = regions
-  applyPetWindowShape()
+  applyPetInputRouting()
+}
+
+export function forwardPetHitPointerEvent(payload: PetHitPointerEventPayload) {
+  if (!petWindow || petWindow.isDestroyed()) {
+    return
+  }
+
+  petWindow.webContents.send('upan:pet-hit-pointer-event', payload)
 }
 
 export function getPetWindowBounds(): Rectangle | null {
@@ -218,6 +396,7 @@ export function movePetWindowFast(x: number, y: number) {
 
 export function persistCurrentPetWindowBounds() {
   persistPetWindowBounds()
+  applyPetInputRouting()
 }
 
 function setPetWindowPosition(x: number, y: number) {
@@ -252,7 +431,7 @@ export function resizePetWindow(width: number, height: number) {
 
   petWindow.setBounds(nextBounds, false)
   persistPetWindowBounds()
-  applyPetWindowShape()
+  applyPetInputRouting()
   return nextBounds
 }
 
@@ -267,6 +446,7 @@ function persistPetWindowBounds() {
 function startPetInteractionMonitors() {
   if (!petIdleMonitorTimer) {
     petIdleMonitorTimer = setInterval(() => {
+      reassertPetWindowTopmost({ showInactive: true })
       monitorPetWindowIdleRecovery()
     }, petIdleMonitorIntervalMs)
     petIdleMonitorTimer.unref?.()
@@ -312,9 +492,8 @@ function handlePetPowerStateChange() {
     return
   }
 
-  petWindow.setAlwaysOnTop(true, 'screen-saver')
-  petWindow.showInactive()
-  applyPetWindowShape()
+  reassertPetWindowTopmost({ showInactive: true })
+  applyPetInputRouting()
   schedulePetWindowRecovery('power-state-change')
 }
 
@@ -376,7 +555,8 @@ async function recreatePetWindowForRecovery(reason: string) {
       visible: activeWindow.isVisible(),
       focused: activeWindow.isFocused(),
       alwaysOnTop: activeWindow.isAlwaysOnTop(),
-      shape: petWindowShapeSignature,
+      hitShape: petHitWindowShapeSignature,
+      visualShape: petVisualWindowShapeSignature,
     })
     persistPetWindowBounds()
 
@@ -401,34 +581,116 @@ async function recreatePetWindowForRecovery(reason: string) {
 
 function resetPetInteractionState() {
   petInteractiveRegions = []
-  petWindowShapeSignature = ''
+  petInputModeEnabled = false
+  petHitWindowShapeSignature = ''
+  petVisualWindowShapeSignature = ''
   petWasLongIdle = false
   lastLongIdleSeconds = 0
 }
 
-function applyPetWindowShape() {
-  if (!petWindow || petWindow.isDestroyed()) {
-    petWindowShapeSignature = ''
-    return
-  }
-
-  const shape = getPetWindowShape()
-  const signature = JSON.stringify(shape)
-
-  if (petWindowShapeSignature === signature) {
-    return
-  }
-
-  petWindowShapeSignature = signature
-  petWindow.setShape(shape)
+function applyPetInputRouting() {
+  reassertPetWindowTopmost()
+  applyPetHitWindowShape()
+  applyPetVisualWindowInputMode()
 }
 
-function getPetWindowShape(): Rectangle[] {
+function reassertPetWindowTopmost(options: { showInactive?: boolean } = {}) {
+  if (petWindow && !petWindow.isDestroyed()) {
+    applyPetTopmost(petWindow)
+    showPetWindowInactiveIfNeeded(petWindow, options)
+  }
+
+  if (petHitWindow && !petHitWindow.isDestroyed()) {
+    applyPetTopmost(petHitWindow)
+    showPetWindowInactiveIfNeeded(petHitWindow, options)
+  }
+}
+
+function showPetWindowInactiveIfNeeded(window: BrowserWindow, options: { showInactive?: boolean }) {
+  if (!options.showInactive || window.isVisible()) {
+    return
+  }
+
+  if (window.isMinimized()) {
+    window.restore()
+  }
+
+  window.showInactive()
+}
+
+function applyPetTopmost(window: BrowserWindow) {
+  window.setAlwaysOnTop(true, petAlwaysOnTopLevel)
+  window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  window.setSkipTaskbar(true)
+}
+
+function getPetInteractiveShape(options: { role?: PetWindowInteractiveRegion['role'] } = {}): Rectangle[] {
   const shape = petInteractiveRegions
+    .filter((region) => !options.role || region.role === options.role)
     .map(toPetWindowShapeRect)
     .filter((rect): rect is Rectangle => Boolean(rect))
 
   return shape.length > 0 ? shape : emptyPetWindowShape
+}
+
+function applyPetHitWindowShape() {
+  const activeHitWindow = petHitWindow
+
+  if (!activeHitWindow || activeHitWindow.isDestroyed()) {
+    petHitWindowShapeSignature = ''
+    return
+  }
+
+  const bounds = getPetWindowBounds()
+
+  if (!bounds) {
+    return
+  }
+
+  activeHitWindow.setBounds(bounds, false)
+  activeHitWindow.setIgnoreMouseEvents(petInputModeEnabled)
+
+  if (petInputModeEnabled) {
+    petHitWindowShapeSignature = ''
+    return
+  }
+
+  const shape = getPetInteractiveShape()
+  const signature = JSON.stringify(shape)
+
+  if (petHitWindowShapeSignature !== signature) {
+    petHitWindowShapeSignature = signature
+    activeHitWindow.setShape(shape)
+  }
+
+  showPetWindowInactiveIfNeeded(activeHitWindow, { showInactive: true })
+}
+
+function applyPetVisualWindowInputMode() {
+  if (!petWindow || petWindow.isDestroyed()) {
+    petVisualWindowShapeSignature = ''
+    return
+  }
+
+  petWindow.setIgnoreMouseEvents(!petInputModeEnabled)
+
+  if (!petInputModeEnabled) {
+    if (petVisualWindowShapeSignature !== 'default') {
+      petVisualWindowShapeSignature = 'default'
+      petWindow.setShape([])
+    }
+    return
+  }
+
+  const shape = getPetInteractiveShape()
+  const signature = JSON.stringify(shape)
+
+  if (petVisualWindowShapeSignature === signature) {
+    return
+  }
+
+  petVisualWindowShapeSignature = signature
+  petWindow.setShape(shape)
 }
 
 function toPetWindowShapeRect(region: PetWindowInteractiveRegion): Rectangle | null {
