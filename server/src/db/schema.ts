@@ -188,6 +188,16 @@ export function createCoreTables(db: Database.Database) {
       FOREIGN KEY (book_id) REFERENCES bookshelf_books(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS bookshelf_reader_assistant_sessions (
+      book_id TEXT NOT NULL,
+      slot TEXT NOT NULL CHECK (slot IN ('main', 'copy')),
+      session_id TEXT NOT NULL DEFAULT '',
+      messages_json TEXT NOT NULL DEFAULT '[]',
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (book_id, slot),
+      FOREIGN KEY (book_id) REFERENCES bookshelf_books(id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS bookshelf_mineru_jobs (
       book_id TEXT PRIMARY KEY,
       state TEXT NOT NULL,

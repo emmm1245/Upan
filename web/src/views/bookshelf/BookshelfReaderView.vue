@@ -188,9 +188,10 @@
       </aside>
 
       <BookshelfReaderAssistantModal
-        :key="book.id"
+        :key="`${book.id}:${readingSlot}`"
         v-model:show="showAssistant"
         :book-id="book.id"
+        :slot="readingSlot"
         :current-page="currentPage"
         :display-page="assistantDisplayPage"
       />

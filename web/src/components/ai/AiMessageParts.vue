@@ -241,7 +241,7 @@ const intermediateVisiblePartCount = computed(() =>
     .length,
 )
 
-const shouldShowIntermediateToggle = computed(() => shouldCollapseIntermediateParts.value)
+const shouldShowIntermediateToggle = computed(() => shouldCollapseIntermediateParts.value && intermediateVisiblePartCount.value > 1)
 const hasVisibleAssistantContent = computed(() =>
   visibleAssistantPartItems.value.some((item) => shouldRenderAssistantPartItem(item)),
 )

@@ -1,6 +1,7 @@
 // 这个文件用于封装书架模块的前端接口请求。
 import { getServerOrigin } from '../config/runtime'
 import { apiClient } from './client'
+import type { UIMessage } from 'ai'
 
 export type BookshelfBookRecord = {
   id: string
@@ -74,6 +75,11 @@ export type BookshelfAssistantRuntimeRecord = {
     defaultEffort?: BookshelfAssistantReasoningEffort
     efforts?: BookshelfAssistantReasoningEffort[]
   }
+}
+
+export type BookshelfReaderAssistantSessionRecord = {
+  sessionId: string
+  messages: UIMessage[]
 }
 
 export type BookshelfNotebookRecord = {
@@ -178,6 +184,41 @@ export async function fetchBookshelfAssistantRuntime(bookId: string) {
   const response = await apiClient.get<{ item: BookshelfAssistantRuntimeRecord }>(`/bookshelf/books/${bookId}/assistant/runtime`)
 
   return response.data.item
+}
+
+export async function fetchBookshelfReaderAssistantSession(
+  bookId: string,
+  slot: BookshelfReadingSlot = 'main',
+) {
+  const response = await apiClient.get<BookshelfReaderAssistantSessionRecord>(
+    `/bookshelf/books/${bookId}/assistant/session`,
+    { params: { slot } },
+  )
+
+  return response.data
+}
+
+export async function saveBookshelfReaderAssistantSession(
+  bookId: string,
+  input: BookshelfReaderAssistantSessionRecord,
+  slot: BookshelfReadingSlot = 'main',
+) {
+  const response = await apiClient.put<BookshelfReaderAssistantSessionRecord>(
+    `/bookshelf/books/${bookId}/assistant/session`,
+    input,
+    { params: { slot } },
+  )
+
+  return response.data
+}
+
+export async function deleteBookshelfReaderAssistantSession(
+  bookId: string,
+  slot: BookshelfReadingSlot = 'main',
+) {
+  await apiClient.delete(`/bookshelf/books/${bookId}/assistant/session`, {
+    params: { slot },
+  })
 }
 
 export async function deleteBookshelfBook(bookId: string) {

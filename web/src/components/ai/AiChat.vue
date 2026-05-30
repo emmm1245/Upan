@@ -295,15 +295,15 @@ async function handleSubmit() {
     }
 
     clearPendingFiles()
-    emit('requestStart')
 
-    if (files && text) {
-      await chat.sendMessage({ text, files })
-    } else if (files) {
-      await chat.sendMessage({ files })
-    } else {
-      await chat.sendMessage({ text })
-    }
+    const request = files && text
+      ? chat.sendMessage({ text, files })
+      : files
+        ? chat.sendMessage({ files })
+        : chat.sendMessage({ text })
+
+    emit('requestStart')
+    await request
   } catch (error) {
     localError.value = error instanceof Error ? error.message : '发送失败，请稍后重试。'
   }

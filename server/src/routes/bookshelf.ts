@@ -39,6 +39,11 @@ import {
   type BookshelfReadingSlot,
 } from '../modules/bookshelf/repository'
 import {
+  deleteBookshelfReaderAssistantSession,
+  getBookshelfReaderAssistantSession,
+  saveBookshelfReaderAssistantSession,
+} from '../modules/bookshelf/assistant-session-repository'
+import {
   normalizeBookshelfFolderCreateInput,
   normalizeBookshelfNodeMoveInput,
   normalizeBookshelfNodeRenameInput,
@@ -249,6 +254,18 @@ const bookshelfAssistantRuntimeSchema = {
     },
   },
   required: ['featureKey', 'templateId', 'templateName', 'model', 'contextWindowTokens', 'providerType', 'reasoningControl', 'tools'],
+} as const
+
+const bookshelfAssistantSessionSchema = {
+  type: 'object',
+  properties: {
+    sessionId: { type: 'string' },
+    messages: {
+      type: 'array',
+      items: { type: 'object', additionalProperties: true },
+    },
+  },
+  required: ['sessionId', 'messages'],
 } as const
 
 export const bookshelfRoutes: FastifyPluginAsync<{ runtimeMode?: RuntimeMode }> = async (app, options) => {
@@ -1192,10 +1209,126 @@ export const bookshelfRoutes: FastifyPluginAsync<{ runtimeMode?: RuntimeMode }> 
     }
   })
 
+  app.get('/books/:id/assistant/session', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '获取 PDF 阅读助手会话',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      querystring: bookshelfReadingSlotQuerySchema,
+      response: {
+        200: bookshelfAssistantSessionSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '')
+    const slot = readReadingSlot(request.query)
+    const book = id ? getBookshelfBookById(id, slot) : null
+
+    if (!book) {
+      reply.code(404)
+      return { message: '书籍不存在。' }
+    }
+
+    return getBookshelfReaderAssistantSession(id, slot)
+  })
+
+  app.put('/books/:id/assistant/session', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '保存 PDF 阅读助手会话',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      querystring: bookshelfReadingSlotQuerySchema,
+      body: bookshelfAssistantSessionSchema,
+      response: {
+        200: bookshelfAssistantSessionSchema,
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '')
+    const slot = readReadingSlot(request.query)
+    const book = id ? getBookshelfBookById(id, slot) : null
+
+    if (!book) {
+      reply.code(404)
+      return { message: '书籍不存在。' }
+    }
+
+    try {
+      const input = normalizeAssistantSessionInput(request.body)
+
+      return saveBookshelfReaderAssistantSession({
+        bookId: id,
+        slot,
+        sessionId: input.sessionId,
+        messages: input.messages,
+        updatedAt: new Date().toISOString(),
+      })
+    } catch (error) {
+      reply.code(400)
+      return {
+        message: error instanceof Error ? error.message : '保存 PDF 助手会话失败。',
+      }
+    }
+  })
+
+  app.delete('/books/:id/assistant/session', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '删除 PDF 阅读助手会话',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      querystring: bookshelfReadingSlotQuerySchema,
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            ok: { type: 'boolean' },
+          },
+          required: ['ok'],
+        },
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '')
+    const slot = readReadingSlot(request.query)
+    const book = id ? getBookshelfBookById(id, slot) : null
+
+    if (!book) {
+      reply.code(404)
+      return { message: '书籍不存在。' }
+    }
+
+    deleteBookshelfReaderAssistantSession(id, slot)
+
+    return { ok: true }
+  })
+
   app.post('/books/:id/assistant/chat', {
     schema: {
       tags: ['Bookshelf'],
       summary: 'PDF 阅读助手临时对话',
+      querystring: bookshelfReadingSlotQuerySchema,
       body: {
         type: 'object',
         properties: {
@@ -1212,7 +1345,7 @@ export const bookshelfRoutes: FastifyPluginAsync<{ runtimeMode?: RuntimeMode }> 
           message: { type: 'object' },
           messages: {
             type: 'array',
-            items: { type: 'object' },
+            items: { type: 'object', additionalProperties: true },
           },
         },
         required: ['id', 'currentPage'],
@@ -1229,8 +1362,9 @@ export const bookshelfRoutes: FastifyPluginAsync<{ runtimeMode?: RuntimeMode }> 
   }, async (request, reply) => {
     try {
       const id = String((request.params as { id?: string }).id ?? '')
+      const slot = readReadingSlot(request.query)
       let latestInputTokens: number | null = null
-      const input = normalizeAssistantChatInput(id, request.body)
+      const input = normalizeAssistantChatInput(id, slot, request.body)
       const prepared = await prepareBookshelfReaderAssistantChat({
         ...input,
         onStepFinish: ({ usage }) => {
@@ -1535,7 +1669,31 @@ function readBooleanFormValue(value: unknown) {
   return value === true || value === 'true' || value === '1'
 }
 
-function normalizeAssistantChatInput(bookId: string, body: unknown) {
+function normalizeAssistantSessionInput(body: unknown) {
+  if (typeof body !== 'object' || body === null) {
+    throw new Error('会话数据无效。')
+  }
+
+  const record = body as {
+    sessionId?: unknown
+    messages?: unknown
+  }
+
+  if (typeof record.sessionId !== 'string') {
+    throw new Error('会话 ID 无效。')
+  }
+
+  if (!Array.isArray(record.messages)) {
+    throw new Error('会话消息无效。')
+  }
+
+  return {
+    sessionId: record.sessionId,
+    messages: record.messages as UIMessage[],
+  }
+}
+
+function normalizeAssistantChatInput(bookId: string, slot: BookshelfReadingSlot, body: unknown) {
   if (typeof body !== 'object' || body === null) {
     throw new Error('请求体无效。')
   }
@@ -1569,6 +1727,7 @@ function normalizeAssistantChatInput(bookId: string, body: unknown) {
 
   return {
     bookId,
+    slot,
     currentPage: Math.floor(currentPage),
     contextMode: (record.contextMode === 'deep' ? 'deep' : 'nearby') as 'nearby' | 'deep',
     reasoning: normalizeAssistantReasoning(record.reasoning),

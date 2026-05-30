@@ -9,6 +9,7 @@ import { getAiApiBindingByKey } from '../../ai/repository'
 import { resolveAiFeatureConfig, resolveTemplateModelCapability } from '../../ai/provider'
 import { resolveAiReasoningControl, type AiReasoningEffort } from '../../ai/reasoning-controls'
 import { getBookshelfBookById } from '../repository'
+import type { BookshelfReadingSlot } from '../repository'
 import { getBookshelfMineruJob } from '../mineru-repository'
 import { createReadAgent } from './agent'
 import { buildReadAgentSystemPrompt } from './prompt'
@@ -23,6 +24,7 @@ type ReadAgent = ReturnType<typeof createReadAgent>
 
 export async function prepareBookshelfReaderAssistantChat(input: {
   bookId: string
+  slot: BookshelfReadingSlot
   currentPage: number
   contextMode: 'nearby' | 'deep'
   reasoning: {
@@ -32,7 +34,7 @@ export async function prepareBookshelfReaderAssistantChat(input: {
   messages: UIMessage[]
   onStepFinish?: Parameters<ReadAgent['stream']>[0]['onStepFinish']
 }) {
-  const book = getBookshelfBookById(input.bookId)
+  const book = getBookshelfBookById(input.bookId, input.slot)
 
   if (!book) {
     throw new Error('书籍不存在。')

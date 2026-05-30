@@ -11,6 +11,7 @@ import {
   ensureAiTemplateColumns,
   ensureBookshelfBookColumns,
   ensureBookshelfBookReadingSessionsTable,
+  ensureBookshelfReaderAssistantSessionsTable,
   ensureBookshelfMineruTables,
   ensureBookshelfNotebookColumns,
   ensureCalendarEventColumns,
@@ -54,6 +55,7 @@ function createDatabase() {
   ensureUAgentColumns(db)
   ensureBookshelfBookColumns(db)
   ensureBookshelfBookReadingSessionsTable(db)
+  ensureBookshelfReaderAssistantSessionsTable(db)
   ensureBookshelfMineruTables(db)
   ensureBookshelfNotebookColumns(db)
   applyDatabaseMigrations(db, runtimePaths)

@@ -401,6 +401,20 @@ export function ensureBookshelfBookReadingSessionsTable(db: Database.Database) {
   `)
 }
 
+export function ensureBookshelfReaderAssistantSessionsTable(db: Database.Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS bookshelf_reader_assistant_sessions (
+      book_id TEXT NOT NULL,
+      slot TEXT NOT NULL CHECK (slot IN ('main', 'copy')),
+      session_id TEXT NOT NULL DEFAULT '',
+      messages_json TEXT NOT NULL DEFAULT '[]',
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (book_id, slot),
+      FOREIGN KEY (book_id) REFERENCES bookshelf_books(id) ON DELETE CASCADE
+    )
+  `)
+}
+
 export function ensureBookshelfMineruTables(db: Database.Database) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS bookshelf_mineru_jobs (

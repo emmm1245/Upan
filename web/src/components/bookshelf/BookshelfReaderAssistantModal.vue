@@ -23,7 +23,7 @@
             :used-tokens-text="contextStatus.usedTokensText"
             :total-tokens-text="contextStatus.windowTokensText"
           />
-          <n-button secondary size="small" @click.stop="resetChat">新会话</n-button>
+          <n-button secondary size="small" @click.stop="handleNewSession">新会话</n-button>
           <n-button quaternary size="small" @click.stop="emit('update:show', false)">关闭</n-button>
         </div>
       </div>
@@ -93,7 +93,7 @@
 <script setup lang="ts">
 import { DefaultChatTransport, type UIMessage } from 'ai'
 import { Chat } from '@ai-sdk/vue'
-import { computed, markRaw, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, markRaw, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { NAlert, NButton, NModal, NSelect, NText } from 'naive-ui'
 
 import { getApiBaseUrl } from '../../app/config/runtime'
@@ -101,8 +101,12 @@ import { apiClient } from '../../app/api/client'
 import {
   fetchBookshelfAssistantRuntime,
   fetchBookshelfMineruJob,
+  fetchBookshelfReaderAssistantSession,
+  deleteBookshelfReaderAssistantSession,
+  saveBookshelfReaderAssistantSession,
   type BookshelfAssistantReasoningEffort,
   type BookshelfAssistantRuntimeRecord,
+  type BookshelfReadingSlot,
 } from '../../app/api/bookshelf'
 import { getErrorMessage } from '../../app/utils/error'
 import { AiChat, AiContextMeter } from '../ai'
@@ -110,6 +114,7 @@ import { AiChat, AiContextMeter } from '../ai'
 const props = defineProps<{
   show: boolean
   bookId: string
+  slot: BookshelfReadingSlot
   currentPage: number
   displayPage: number
 }>()
@@ -124,6 +129,7 @@ const loadingStatus = ref(false)
 const statusMessage = ref('')
 const statusType = ref<'default' | 'error' | 'info' | 'success' | 'warning'>('info')
 const runtime = ref<BookshelfAssistantRuntimeRecord | null>(null)
+const sessionLoaded = ref(false)
 const latestInputTokens = ref<number | null>(null)
 const contextMode = ref<'nearby' | 'deep'>('nearby')
 const reasoning = ref<{
@@ -190,11 +196,15 @@ watch(() => props.show, (value) => {
   }
 })
 
-watch(() => props.bookId, () => {
+watch(() => [props.bookId, props.slot] as const, () => {
   runtime.value = null
+  sessionLoaded.value = false
   latestInputTokens.value = null
   reasoning.value = {}
   resetChat()
+  if (props.show) {
+    void loadAssistantState()
+  }
 })
 
 watch(runtime, (value) => {
@@ -215,12 +225,15 @@ async function loadAssistantState() {
   statusType.value = 'info'
 
   try {
-    const [job, runtimeInfo] = await Promise.all([
+    const [job, runtimeInfo, session] = await Promise.all([
       fetchBookshelfMineruJob(props.bookId),
       fetchBookshelfAssistantRuntime(props.bookId),
+      fetchBookshelfReaderAssistantSession(props.bookId, props.slot),
     ])
 
     runtime.value = runtimeInfo
+    sessionLoaded.value = true
+    resetChat(session.sessionId || createChatId(), session.messages)
 
     if (!job) {
       statusMessage.value = '请先在书架总览页完成 MinerU 解析。'
@@ -239,6 +252,7 @@ async function loadAssistantState() {
     statusMessage.value = ''
     statusType.value = 'success'
   } catch (error) {
+    sessionLoaded.value = false
     statusMessage.value = getErrorMessage(error, '读取 MinerU 解析状态失败。')
     statusType.value = 'error'
   } finally {
@@ -246,17 +260,33 @@ async function loadAssistantState() {
   }
 }
 
-function resetChat() {
-  const nextChatId = createChatId()
-
+function resetChat(nextChatId = createChatId(), messages: UIMessage[] = []) {
   chatId.value = nextChatId
   chatKey.value += 1
-  latestInputTokens.value = null
+  latestInputTokens.value = readInputTokensFromMessages(messages)
   chatTransport.value = createChatTransport()
-  assistantChat.value = createAssistantChat(nextChatId)
+  assistantChat.value = createAssistantChat(nextChatId, messages)
 }
 
-function handleChatRequestStart() {
+async function handleChatRequestStart() {
+  await nextTick()
+  await persistAssistantSession()
+}
+
+async function handleNewSession() {
+  if (!props.bookId) {
+    resetChat()
+    return
+  }
+
+  try {
+    await deleteBookshelfReaderAssistantSession(props.bookId, props.slot)
+    sessionLoaded.value = true
+    resetChat()
+  } catch (error) {
+    statusMessage.value = getErrorMessage(error, '清理阅读助手会话失败。')
+    statusType.value = 'error'
+  }
 }
 
 function toggleDeepReference() {
@@ -299,20 +329,21 @@ function buildDefaultReasoning(nextRuntime: BookshelfAssistantRuntimeRecord | nu
   return {}
 }
 
-function createAssistantChat(id: string) {
+function createAssistantChat(id: string, messages: UIMessage[] = []) {
   return markRaw(new Chat<UIMessage>({
     id,
-    messages: [],
+    messages,
     transport: chatTransport.value,
     onFinish: ({ message, messages }) => {
       latestInputTokens.value = readInputTokensFromMessages([message]) ?? readInputTokensFromMessages(messages)
+      void persistAssistantSession(messages)
     },
   }))
 }
 
 function createChatTransport() {
   return markRaw(new DefaultChatTransport({
-    api: `${String(apiClient.defaults.baseURL ?? getApiBaseUrl())}/bookshelf/books/${props.bookId}/assistant/chat`,
+    api: `${String(apiClient.defaults.baseURL ?? getApiBaseUrl())}/bookshelf/books/${props.bookId}/assistant/chat?slot=${props.slot}`,
     prepareSendMessagesRequest: ({ id, messages }: { id: string; messages: UIMessage[] }) => ({
       body: {
         id,
@@ -324,6 +355,21 @@ function createChatTransport() {
       },
     }),
   }))
+}
+
+async function persistAssistantSession(messages: UIMessage[] = assistantChat.value.messages) {
+  if (!props.bookId || !sessionLoaded.value) {
+    return
+  }
+
+  try {
+    await saveBookshelfReaderAssistantSession(props.bookId, {
+      sessionId: chatId.value,
+      messages,
+    }, props.slot)
+  } catch (error) {
+    console.warn('[bookshelf] save reader assistant session failed', error)
+  }
 }
 
 function readInputTokensFromMessages(messages: UIMessage[]) {
