@@ -25,6 +25,8 @@ type SearchResult = {
   page: number
   lineNumber: number
   matchCount: number
+  matchedPatterns: string[]
+  matchedPatternCount: number
   matchType: 'literal' | 'regex'
   before: string[]
   line: string
@@ -199,6 +201,7 @@ function buildPageResults(input: {
       continue
     }
 
+    const matchedPatterns = input.matcher.findMatchedPatterns(line.text)
     const beforeStart = Math.max(0, index - input.contextLines)
     const afterEnd = Math.min(input.lines.length, index + input.contextLines + 1)
 
@@ -206,6 +209,8 @@ function buildPageResults(input: {
       page: input.page,
       lineNumber: line.lineNumber,
       matchCount,
+      matchedPatterns,
+      matchedPatternCount: matchedPatterns.length,
       matchType: input.matchType,
       before: input.lines.slice(beforeStart, index).map((item) => item.text),
       line: line.text,
@@ -219,6 +224,7 @@ function buildPageResults(input: {
 type SearchMatcher = {
   caseSensitive: boolean
   countMatches: (text: string) => number
+  findMatchedPatterns: (text: string) => string[]
 }
 
 function createMatcher(input: {
@@ -235,15 +241,27 @@ function createMatcher(input: {
         input.caseSensitive ? text : text.toLowerCase(),
         needle,
       ),
+      findMatchedPatterns: (text) => countLiteralMatches(
+        input.caseSensitive ? text : text.toLowerCase(),
+        needle,
+      ) > 0 ? [input.query] : [],
     }
   }
 
   const flags = input.caseSensitive ? 'g' : 'gi'
   const pattern = new RegExp(input.query, flags)
+  const branchPatterns = splitRegexAlternatives(input.query)
+    .map((source) => ({
+      source,
+      pattern: new RegExp(source, flags),
+    }))
 
   return {
     caseSensitive: input.caseSensitive,
     countMatches: (text) => countRegexMatches(text, pattern),
+    findMatchedPatterns: (text) => branchPatterns
+      .filter((item) => countRegexMatches(text, item.pattern) > 0)
+      .map((item) => item.source),
   }
 }
 
@@ -282,6 +300,12 @@ function shouldUseCaseSensitiveSearch(query: string) {
 }
 
 function compareResults(left: SearchResult, right: SearchResult, currentPage: number) {
+  const patternDiff = right.matchedPatternCount - left.matchedPatternCount
+
+  if (patternDiff !== 0) {
+    return patternDiff
+  }
+
   const matchDiff = right.matchCount - left.matchCount
 
   if (matchDiff !== 0) {
@@ -297,4 +321,64 @@ function compareResults(left: SearchResult, right: SearchResult, currentPage: nu
   }
 
   return left.page - right.page || left.lineNumber - right.lineNumber
+}
+
+function splitRegexAlternatives(query: string) {
+  const alternatives: string[] = []
+  let current = ''
+  let escaping = false
+  let inCharacterClass = false
+  let groupDepth = 0
+
+  for (const char of query) {
+    if (escaping) {
+      current += char
+      escaping = false
+      continue
+    }
+
+    if (char === '\\') {
+      current += char
+      escaping = true
+      continue
+    }
+
+    if (char === '[') {
+      current += char
+      inCharacterClass = true
+      continue
+    }
+
+    if (char === ']') {
+      current += char
+      inCharacterClass = false
+      continue
+    }
+
+    if (char === '(' && !inCharacterClass) {
+      current += char
+      groupDepth += 1
+      continue
+    }
+
+    if (char === ')' && !inCharacterClass) {
+      current += char
+      groupDepth = Math.max(0, groupDepth - 1)
+      continue
+    }
+
+    if (char === '|' && !inCharacterClass && groupDepth === 0) {
+      alternatives.push(current)
+      current = ''
+      continue
+    }
+
+    current += char
+  }
+
+  alternatives.push(current)
+
+  const unique = Array.from(new Set(alternatives.map((item) => item.trim()).filter(Boolean)))
+
+  return unique.length > 0 ? unique : [query]
 }
