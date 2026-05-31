@@ -207,49 +207,60 @@
         </div>
 
         <div class="setting-block">
-          <div class="setting-title">离开阅读后保留边缘停靠</div>
-          <n-switch
-            :value="dockStore.enabled"
-            @update:value="dockStore.setEnabled"
-          />
+          <div class="setting-row">
+            <div class="setting-title">离开阅读后保留边缘停靠</div>
+            <n-switch
+              :value="dockStore.enabled"
+              @update:value="dockStore.setEnabled"
+            />
+          </div>
           <n-text depth="3">返回书架或上一页后，会在右侧边缘保留这本书的快速入口。</n-text>
         </div>
 
         <div class="setting-block">
-          <div class="setting-title">双开快速切换</div>
-          <n-switch
-            :value="dockStore.fastSwitchEnabled"
-            @update:value="handleFastSwitchEnabledChange"
-          />
+          <div class="setting-row">
+            <div class="setting-title">双开快速切换</div>
+            <n-switch
+              :value="dockStore.fastSwitchEnabled"
+              @update:value="handleFastSwitchEnabledChange"
+            />
+          </div>
           <n-text depth="3">开启后切换更快，但会增加部分性能消耗。</n-text>
         </div>
 
         <div class="setting-block">
-          <div class="setting-title">复制时包含前后页</div>
-          <n-switch
-            :value="copyNearbyPages"
-            @update:value="handleCopyNearbyPagesChange"
-          />
+          <div class="setting-row">
+            <div class="setting-title">复制时包含前后页</div>
+            <n-switch
+              :value="copyNearbyPages"
+              @update:value="handleCopyNearbyPagesChange"
+            />
+          </div>
           <n-text depth="3">复制 MD 或图片时，一并包含当前页前后各一页。</n-text>
         </div>
 
         <div class="setting-block">
-          <div class="setting-title">首页修正</div>
-          <n-input-number
-            :value="book.coverOffset + 1"
-            :min="1"
-            :max="book.pageCount"
-            @update:value="handleCoverPageChange"
-          />
+          <div class="setting-row">
+            <div class="setting-title">首页修正</div>
+            <n-input-number
+              class="setting-number-input"
+              :value="book.coverOffset + 1"
+              :min="1"
+              :max="book.pageCount"
+              @update:value="handleCoverPageChange"
+            />
+          </div>
           <n-text depth="3">把这个真实页码视为修正页码 1。</n-text>
         </div>
 
         <div class="setting-block">
-          <div class="setting-title">优先按修正页码跳转</div>
-          <n-switch
-            :value="book.preferCorrectedPageJump"
-            @update:value="handlePreferCorrectedChange"
-          />
+          <div class="setting-row">
+            <div class="setting-title">优先按修正页码跳转</div>
+            <n-switch
+              :value="book.preferCorrectedPageJump"
+              @update:value="handlePreferCorrectedChange"
+            />
+          </div>
         </div>
       </aside>
 
@@ -2081,7 +2092,7 @@ function destroyFastViewer(slot: BookshelfReadingSlot) {
 .setting-block {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   padding: 14px;
   border: 1px solid var(--upan-surface-border);
   border-radius: 14px;
@@ -2093,8 +2104,25 @@ function destroyFastViewer(slot: BookshelfReadingSlot) {
 }
 
 .setting-title {
+  min-width: 0;
   font-size: 14px;
   font-weight: 600;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.setting-row :deep(.n-switch) {
+  flex: 0 0 auto;
+}
+
+.setting-number-input {
+  width: 112px;
+  flex: 0 0 auto;
 }
 
 .setting-actions {
