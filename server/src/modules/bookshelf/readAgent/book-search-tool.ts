@@ -7,21 +7,28 @@ import { normalizeCoverOffset, toReaderPage, toReaderPageCount } from './page-ma
 import type { MineruPage, MineruPagesJson } from './types'
 
 const inputSchema = z.object({
-  query: z.string().trim().min(2).max(200),
-  maxResults: z.number().int().min(1).max(12).optional(),
+  query: z.string().trim().min(2).max(200).describe('ripgrep 风格搜索模式。默认按正则搜索；多个候选词用 |，不要用空格堆关键词。'),
+  maxResults: z.number().int().min(1).max(10).optional().describe('本次最多返回几条结果，默认 5，最多 10。'),
+  offset: z.number().int().min(0).optional().describe('分页起点；当 hasMore 为 true 时，用 nextOffset 查看更多。'),
+  regex: z.boolean().optional().describe('是否按正则搜索，默认 true；设为 false 时等同纯文本搜索。'),
+  caseSensitive: z.boolean().optional().describe('是否大小写敏感；不传时使用 smart case。'),
+  contextLines: z.number().int().min(0).max(3).optional().describe('命中行前后返回的上下文行数，默认 1。'),
 })
 
-type SearchBlock = {
+type SearchLine = {
   page: number
+  lineNumber: number
   text: string
 }
 
-type SearchCandidate = {
+type SearchResult = {
   page: number
-  score: number
-  matchType: 'exact' | 'keywords' | 'similarity'
-  snippet: string
-  matchedTerms: string[]
+  lineNumber: number
+  matchCount: number
+  matchType: 'literal' | 'regex'
+  before: string[]
+  line: string
+  after: string[]
 }
 
 export function createBookSearchTool(input: {
@@ -31,19 +38,26 @@ export function createBookSearchTool(input: {
 }) {
   return tool({
     description: [
-      '搜索当前阅读书籍的解析全文，返回带当前提示词显示页码的候选文本片段。',
+      '像 ripgrep 一样搜索当前阅读书籍的解析全文，返回少量命中行和上下文。',
+      'query 默认按正则表达式处理；多个候选词用 | 连接，例如“命令接口|命令行接口|用户接口”。',
+      '不要用空格堆关键词；如果要按原文短语搜索，可设置 regex=false。',
       '仅在当前页上下文不足，需要在全书中定位概念、人物、术语、段落或证据位置时使用。',
-      '若结果过多，应根据返回片段继续缩小关键词；如需完整上下文，再使用 read_book_pages_tool 读取对应页。',
+      '默认只返回第一屏结果；若 hasMore 为 true 且当前结果不足以回答，可用 nextOffset 继续搜索更多。',
+      '如需完整上下文，再使用 read_book_pages_tool 读取对应页。',
       '推荐和 read_book_pages_tool 结合使用，以获取更详细的内容。',
     ].join(''),
     inputSchema,
-    execute: async ({ query, maxResults }) => searchBookPages({
+    execute: async ({ query, maxResults, offset, regex, caseSensitive, contextLines }) => searchBookPages({
       pages: input.pagesJson.pages,
       pageCount: input.pagesJson.pageCount,
       currentPage: input.currentPage,
       coverOffset: input.coverOffset,
       query,
-      maxResults: maxResults ?? 8,
+      maxResults: maxResults ?? 5,
+      offset: offset ?? 0,
+      regex: regex ?? true,
+      caseSensitive,
+      contextLines: contextLines ?? 1,
     }),
   })
 }
@@ -51,7 +65,7 @@ export function createBookSearchTool(input: {
 export const bookSearchToolDefinition = {
   name: 'book_search_tool',
   displayName: '书内搜索',
-  description: '搜索当前 PDF 书籍全文，返回相关页码和文本片段。',
+  description: '搜索当前 PDF 书籍全文，分页返回命中行和上下文片段。',
 }
 
 function searchBookPages(input: {
@@ -61,47 +75,70 @@ function searchBookPages(input: {
   coverOffset: number
   query: string
   maxResults: number
+  offset: number
+  regex: boolean
+  caseSensitive: boolean | undefined
+  contextLines: number
 }) {
   const query = input.query.trim()
   const coverOffset = normalizeCoverOffset(input.coverOffset)
-  const normalizedQuery = normalizeText(query)
-  const terms = extractSearchTerms(query)
-  const blocks = input.pages.filter((page) => page.page > coverOffset).flatMap(splitPageBlocks)
-  const candidates = blocks
-    .map((block) => scoreBlock({
-      block,
-      normalizedQuery,
-      terms,
-      currentPage: input.currentPage,
-    }))
-    .filter((candidate): candidate is SearchCandidate => candidate !== null)
-    .sort((left, right) => right.score - left.score)
+  let matcher: SearchMatcher
 
-  const pageCounts = new Map<number, number>()
-  const results: SearchCandidate[] = []
-
-  for (const candidate of candidates) {
-    const count = pageCounts.get(candidate.page) ?? 0
-
-    if (count >= 2) {
-      continue
-    }
-
-    results.push(candidate)
-    pageCounts.set(candidate.page, count + 1)
-
-    if (results.length >= input.maxResults) {
-      break
+  try {
+    matcher = createMatcher({
+      query,
+      regex: input.regex,
+      caseSensitive: input.caseSensitive ?? shouldUseCaseSensitiveSearch(query),
+    })
+  } catch (error) {
+    return {
+      query,
+      pageCount: toReaderPageCount(input.pageCount, coverOffset),
+      offset: 0,
+      nextOffset: null,
+      hasMore: false,
+      totalMatches: 0,
+      returned: 0,
+      searchMode: 'regex',
+      caseSensitive: input.caseSensitive ?? shouldUseCaseSensitiveSearch(query),
+      error: 'invalid_regex',
+      message: error instanceof Error ? error.message : '正则表达式无效。',
+      results: [],
     }
   }
+
+  const indexedPages = input.pages
+    .filter((page) => page.page > coverOffset)
+    .map((page) => ({
+      page: page.page,
+      lines: splitPageLines(page),
+    }))
+
+  const candidates = indexedPages
+    .flatMap((page) => buildPageResults({
+      page: page.page,
+      lines: page.lines,
+      matcher,
+      matchType: input.regex ? 'regex' : 'literal',
+      contextLines: input.contextLines,
+    }))
+    .sort((left, right) => compareResults(left, right, input.currentPage))
+
+  const start = Math.min(input.offset, candidates.length)
+  const end = Math.min(start + input.maxResults, candidates.length)
+  const results = candidates.slice(start, end)
+  const hasMore = end < candidates.length
 
   return {
     query,
     pageCount: toReaderPageCount(input.pageCount, coverOffset),
+    offset: start,
+    nextOffset: hasMore ? end : null,
+    hasMore,
     totalMatches: candidates.length,
     returned: results.length,
-    truncated: candidates.length > results.length,
-    searchMode: resolveSearchMode(results),
+    searchMode: input.regex ? 'regex' : 'literal',
+    caseSensitive: matcher.caseSensitive,
     results: results.map((result) => ({
       ...result,
       page: toReaderPage(result.page, coverOffset),
@@ -109,23 +146,34 @@ function searchBookPages(input: {
   }
 }
 
-function splitPageBlocks(page: MineruPage): SearchBlock[] {
+function splitPageLines(page: MineruPage): SearchLine[] {
   const content = omitMineruImagePlaceholders(page.content).trim()
 
   if (!content) {
     return []
   }
 
-  const paragraphs = content.split(/\n{2,}/).map((item) => item.trim()).filter(Boolean)
-  const source = paragraphs.length > 1 ? paragraphs : chunkText(content, 900)
+  const source = content
+    .split(/\r?\n/)
+    .flatMap((line) => splitLongLine(line.trim(), 220))
+    .filter(Boolean)
 
-  return source.map((text) => ({
+  return source.map((text, index) => ({
     page: page.page,
+    lineNumber: index + 1,
     text,
   }))
 }
 
-function chunkText(text: string, size: number) {
+function splitLongLine(text: string, size: number) {
+  if (!text) {
+    return []
+  }
+
+  if (text.length <= size) {
+    return [text]
+  }
+
   const chunks: string[] = []
 
   for (let index = 0; index < text.length; index += size) {
@@ -135,107 +183,118 @@ function chunkText(text: string, size: number) {
   return chunks
 }
 
-function scoreBlock(input: {
-  block: SearchBlock
-  normalizedQuery: string
-  terms: string[]
-  currentPage: number
-}): SearchCandidate | null {
-  const normalizedText = normalizeText(input.block.text)
-  const pageDistancePenalty = Math.min(Math.abs(input.block.page - input.currentPage), 40) * 0.2
+function buildPageResults(input: {
+  page: number
+  lines: SearchLine[]
+  matcher: SearchMatcher
+  matchType: SearchResult['matchType']
+  contextLines: number
+}) {
+  const results: SearchResult[] = []
 
-  if (input.normalizedQuery && normalizedText.includes(input.normalizedQuery)) {
+  for (const [index, line] of input.lines.entries()) {
+    const matchCount = input.matcher.countMatches(line.text)
+
+    if (matchCount === 0) {
+      continue
+    }
+
+    const beforeStart = Math.max(0, index - input.contextLines)
+    const afterEnd = Math.min(input.lines.length, index + input.contextLines + 1)
+
+    results.push({
+      page: input.page,
+      lineNumber: line.lineNumber,
+      matchCount,
+      matchType: input.matchType,
+      before: input.lines.slice(beforeStart, index).map((item) => item.text),
+      line: line.text,
+      after: input.lines.slice(index + 1, afterEnd).map((item) => item.text),
+    })
+  }
+
+  return results
+}
+
+type SearchMatcher = {
+  caseSensitive: boolean
+  countMatches: (text: string) => number
+}
+
+function createMatcher(input: {
+  query: string
+  regex: boolean
+  caseSensitive: boolean
+}): SearchMatcher {
+  if (!input.regex) {
+    const needle = input.caseSensitive ? input.query : input.query.toLowerCase()
+
     return {
-      page: input.block.page,
-      score: 1000 - pageDistancePenalty,
-      matchType: 'exact',
-      snippet: buildSnippet(input.block.text, input.normalizedQuery, input.terms),
-      matchedTerms: input.terms.length > 0 ? input.terms : [input.normalizedQuery],
+      caseSensitive: input.caseSensitive,
+      countMatches: (text) => countLiteralMatches(
+        input.caseSensitive ? text : text.toLowerCase(),
+        needle,
+      ),
     }
   }
 
-  const matchedTerms = input.terms.filter((term) => normalizedText.includes(normalizeText(term)))
-
-  if (matchedTerms.length === 0) {
-    return null
-  }
-
-  const coverage = matchedTerms.length / Math.max(input.terms.length, 1)
-
-  if (coverage < 0.35 && matchedTerms.length < 2) {
-    return null
-  }
-
-  const matchType = coverage >= 0.6 ? 'keywords' : 'similarity'
+  const flags = input.caseSensitive ? 'g' : 'gi'
+  const pattern = new RegExp(input.query, flags)
 
   return {
-    page: input.block.page,
-    score: (matchType === 'keywords' ? 500 : 260) + coverage * 120 + matchedTerms.length * 8 - pageDistancePenalty,
-    matchType,
-    snippet: buildSnippet(input.block.text, '', matchedTerms),
-    matchedTerms,
+    caseSensitive: input.caseSensitive,
+    countMatches: (text) => countRegexMatches(text, pattern),
   }
 }
 
-function extractSearchTerms(query: string) {
-  const normalized = normalizeText(query)
-  const words = normalized.match(/[a-z0-9][a-z0-9_-]{1,}|[\u4e00-\u9fff]{2,}/g) ?? []
-  const unique = Array.from(new Set(words))
-
-  if (unique.length > 0 && unique.join('').length >= Math.min(normalized.length, 6)) {
-    return unique.slice(0, 16)
+function countLiteralMatches(text: string, query: string) {
+  if (!query) {
+    return 0
   }
 
-  return Array.from(new Set(buildShingles(normalized, normalized.length > 24 ? 4 : 3))).slice(0, 20)
-}
+  let count = 0
+  let index = 0
 
-function buildShingles(text: string, size: number) {
-  const compact = text.replace(/\s+/g, '')
-  const shingles: string[] = []
+  while (index < text.length) {
+    const found = text.indexOf(query, index)
 
-  for (let index = 0; index <= compact.length - size; index += 1) {
-    shingles.push(compact.slice(index, index + size))
+    if (found === -1) {
+      break
+    }
+
+    count += 1
+    index = found + Math.max(query.length, 1)
   }
 
-  return shingles
+  return count
 }
 
-function buildSnippet(text: string, normalizedQuery: string, terms: string[]) {
-  const normalizedText = normalizeText(text)
-  const anchors = [
-    normalizedQuery,
-    ...terms.map(normalizeText),
-  ].filter(Boolean)
-  const anchor = anchors.find((item) => normalizedText.includes(item)) ?? ''
-  const normalizedIndex = anchor ? normalizedText.indexOf(anchor) : 0
-  const approximateIndex = normalizedText.length > 0
-    ? Math.floor((normalizedIndex / normalizedText.length) * text.length)
-    : 0
-  const start = Math.max(0, approximateIndex - 220)
-  const end = Math.min(text.length, approximateIndex + 380)
-  const prefix = start > 0 ? '...' : ''
-  const suffix = end < text.length ? '...' : ''
+function countRegexMatches(text: string, pattern: RegExp) {
+  pattern.lastIndex = 0
 
-  return `${prefix}${text.slice(start, end).trim()}${suffix}`
+  const matches = text.match(pattern)
+
+  return matches?.length ?? 0
 }
 
-function resolveSearchMode(results: SearchCandidate[]) {
-  if (results.some((item) => item.matchType === 'exact')) {
-    return 'exact'
+function shouldUseCaseSensitiveSearch(query: string) {
+  return /[A-Z]/.test(query)
+}
+
+function compareResults(left: SearchResult, right: SearchResult, currentPage: number) {
+  const matchDiff = right.matchCount - left.matchCount
+
+  if (matchDiff !== 0) {
+    return matchDiff
   }
 
-  if (results.some((item) => item.matchType === 'keywords')) {
-    return 'keywords'
+  const leftDistance = Math.abs(left.page - currentPage)
+  const rightDistance = Math.abs(right.page - currentPage)
+  const distanceDiff = leftDistance - rightDistance
+
+  if (distanceDiff !== 0) {
+    return distanceDiff
   }
 
-  return results.length > 0 ? 'similarity' : 'none'
-}
-
-function normalizeText(text: string) {
-  return text
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
+  return left.page - right.page || left.lineNumber - right.lineNumber
 }
