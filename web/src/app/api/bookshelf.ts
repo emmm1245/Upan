@@ -82,6 +82,14 @@ export type BookshelfReaderAssistantSessionRecord = {
   messages: UIMessage[]
 }
 
+export type BookshelfPageMarkdownRecord = {
+  markdown: string
+  pages: Array<{
+    page: number
+    current: boolean
+  }>
+}
+
 export type BookshelfNotebookRecord = {
   id: string
   name: string
@@ -178,6 +186,29 @@ export async function retryBookshelfMineruChunk(bookId: string, chunkIndex: numb
   )
 
   return response.data.item
+}
+
+export async function fetchBookshelfPageMarkdownAvailability(bookId: string) {
+  const response = await apiClient.get<{ available: boolean }>(
+    `/bookshelf/books/${bookId}/pages/markdown/availability`,
+  )
+
+  return response.data.available
+}
+
+export async function fetchBookshelfPageMarkdown(
+  bookId: string,
+  input: { page: number; includeNearby: boolean; slot?: BookshelfReadingSlot },
+) {
+  const response = await apiClient.get<BookshelfPageMarkdownRecord>(`/bookshelf/books/${bookId}/pages/markdown`, {
+    params: {
+      page: input.page,
+      includeNearby: input.includeNearby ? 'true' : 'false',
+      slot: input.slot ?? 'main',
+    },
+  })
+
+  return response.data
 }
 
 export async function fetchBookshelfAssistantRuntime(bookId: string) {

@@ -68,6 +68,10 @@ import {
   prepareBookshelfReaderAssistantChat,
   getBookshelfReaderAssistantRuntimeInfo,
 } from '../modules/bookshelf/readAgent/runtime'
+import {
+  buildBookshelfPagesMarkdown,
+  hasBookshelfPagesMarkdown,
+} from '../modules/bookshelf/page-copy'
 import { buildUiMessageStreamHeaders } from './math/helpers'
 
 const errorSchema = {
@@ -254,6 +258,33 @@ const bookshelfAssistantRuntimeSchema = {
     },
   },
   required: ['featureKey', 'templateId', 'templateName', 'model', 'contextWindowTokens', 'providerType', 'reasoningControl', 'tools'],
+} as const
+
+const bookshelfPageMarkdownAvailabilitySchema = {
+  type: 'object',
+  properties: {
+    available: { type: 'boolean' },
+  },
+  required: ['available'],
+} as const
+
+const bookshelfPageMarkdownSchema = {
+  type: 'object',
+  properties: {
+    markdown: { type: 'string' },
+    pages: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          page: { type: 'number' },
+          current: { type: 'boolean' },
+        },
+        required: ['page', 'current'],
+      },
+    },
+  },
+  required: ['markdown', 'pages'],
 } as const
 
 const bookshelfAssistantSessionSchema = {
@@ -1205,6 +1236,94 @@ export const bookshelfRoutes: FastifyPluginAsync<{ runtimeMode?: RuntimeMode }> 
       reply.code(error instanceof Error && error.message.includes('不存在') ? 404 : 400)
       return {
         message: error instanceof Error ? error.message : '重试 MinerU 分片失败。',
+      }
+    }
+  })
+
+  app.get('/books/:id/pages/markdown/availability', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '获取 PDF 页面 Markdown 复制可用状态',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      response: {
+        200: bookshelfPageMarkdownAvailabilitySchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '')
+    const book = id ? getBookshelfBookById(id) : null
+
+    if (!book) {
+      reply.code(404)
+      return { message: '书籍不存在。' }
+    }
+
+    return {
+      available: hasBookshelfPagesMarkdown(id),
+    }
+  })
+
+  app.get('/books/:id/pages/markdown', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '复制 PDF 页面 Markdown 内容',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+        },
+        required: ['id'],
+      },
+      querystring: {
+        type: 'object',
+        properties: {
+          page: { type: 'number' },
+          includeNearby: { type: 'string' },
+          slot: { type: 'string', enum: ['main', 'copy'] },
+        },
+        required: ['page'],
+      },
+      response: {
+        200: bookshelfPageMarkdownSchema,
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const id = String((request.params as { id?: string }).id ?? '')
+      const query = request.query as { page?: number | string; includeNearby?: string }
+      const slot = readReadingSlot(request.query)
+      const book = id ? getBookshelfBookById(id, slot) : null
+
+      if (!book) {
+        reply.code(404)
+        return { message: '书籍不存在。' }
+      }
+
+      const page = Number(query.page)
+      if (!Number.isInteger(page) || page < 1 || page > book.pageCount) {
+        reply.code(400)
+        return { message: '页码无效。' }
+      }
+
+      return buildBookshelfPagesMarkdown({
+        bookId: id,
+        currentPage: page,
+        coverOffset: book.coverOffset,
+        includeNearby: query.includeNearby === 'true',
+      })
+    } catch (error) {
+      reply.code(400)
+      return {
+        message: error instanceof Error ? error.message : '复制页面 Markdown 失败。',
       }
     }
   })

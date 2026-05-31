@@ -38,9 +38,17 @@
           </n-text>
 
           <div class="zoom-actions">
-            <n-button @click="decreaseScale">缩小</n-button>
+            <n-button circle title="缩小" aria-label="缩小" @click="decreaseScale">
+              <template #icon>
+                <n-icon><ZoomOut /></n-icon>
+              </template>
+            </n-button>
             <n-text class="zoom-value">{{ Math.round(currentScale * 100) }}%</n-text>
-            <n-button @click="increaseScale">放大</n-button>
+            <n-button circle title="放大" aria-label="放大" @click="increaseScale">
+              <template #icon>
+                <n-icon><ZoomIn /></n-icon>
+              </template>
+            </n-button>
             <n-button @click="fitToWidth">适应宽度</n-button>
           </div>
 
@@ -58,14 +66,63 @@
             <n-text depth="3" class="find-status">{{ findStatusText }}</n-text>
           </div>
 
-          <n-button secondary @click="showOutline = true">目录</n-button>
-          <n-button secondary @click="showAssistant = true">阅读助手</n-button>
-          <n-button secondary @click="showSettings = true">设置</n-button>
+          <div class="copy-actions">
+            <n-button
+              v-if="markdownCopyAvailable"
+              secondary
+              circle
+              title="复制本页MD"
+              aria-label="复制本页MD"
+              :loading="copyingMarkdown"
+              @click="copyCurrentPageMarkdown"
+            >
+              <template #icon>
+                <n-icon><CopyOutline /></n-icon>
+              </template>
+            </n-button>
+            <n-button
+              secondary
+              circle
+              title="复制本页图片"
+              aria-label="复制本页图片"
+              :loading="copyingImage"
+              @click="copyCurrentPageImage"
+            >
+              <template #icon>
+                <n-icon><ImagesOutline /></n-icon>
+              </template>
+            </n-button>
+          </div>
+
+          <n-button secondary circle title="目录" aria-label="目录" @click="showOutline = true">
+            <template #icon>
+              <n-icon><Catalog /></n-icon>
+            </template>
+          </n-button>
+          <n-button secondary circle title="阅读助手" aria-label="阅读助手" @click="showAssistant = true">
+            <template #icon>
+              <n-icon><Bot /></n-icon>
+            </template>
+          </n-button>
           <n-button v-if="isCopyReader" secondary @click="returnToMainReader">
             返回原书
           </n-button>
-          <n-button v-else secondary @click="openCopyReader">
-            双开
+          <n-button
+            v-else
+            secondary
+            circle
+            title="双开"
+            aria-label="双开"
+            @click="openCopyReader"
+          >
+            <template #icon>
+              <n-icon><DualScreenGroup24Regular /></n-icon>
+            </template>
+          </n-button>
+          <n-button secondary circle title="设置" aria-label="设置" @click="showSettings = true">
+            <template #icon>
+              <n-icon><SettingsSharp /></n-icon>
+            </template>
           </n-button>
         </div>
       </div>
@@ -168,6 +225,15 @@
         </div>
 
         <div class="setting-block">
+          <div class="setting-title">复制时包含前后页</div>
+          <n-switch
+            :value="copyNearbyPages"
+            @update:value="handleCopyNearbyPagesChange"
+          />
+          <n-text depth="3">复制 MD 或图片时，一并包含当前页前后各一页。</n-text>
+        </div>
+
+        <div class="setting-block">
           <div class="setting-title">首页修正</div>
           <n-input-number
             :value="book.coverOffset + 1"
@@ -212,6 +278,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   NAlert,
   NButton,
+  NIcon,
   NInput,
   NInputNumber,
   NSwitch,
@@ -225,10 +292,15 @@ import {
   PDFLinkService,
   PDFViewer,
 } from 'pdfjs-dist/legacy/web/pdf_viewer.mjs'
-import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import 'pdfjs-dist/legacy/web/pdf_viewer.css'
+import { Bot, Catalog, ZoomIn, ZoomOut } from '@vicons/carbon'
+import { DualScreenGroup24Regular } from '@vicons/fluent'
+import { CopyOutline, ImagesOutline, SettingsSharp } from '@vicons/ionicons5'
 
 import {
+  fetchBookshelfPageMarkdown,
+  fetchBookshelfPageMarkdownAvailability,
   fetchBookshelfBook,
   updateBookshelfBookReading,
   type BookshelfBookRecord,
@@ -239,12 +311,18 @@ import BookshelfPageLoader from '../../components/bookshelf/BookshelfPageLoader.
 import BookshelfReaderAssistantModal from '../../components/bookshelf/BookshelfReaderAssistantModal.vue'
 import BookshelfWorkspaceShell from '../../components/bookshelf/BookshelfWorkspaceShell.vue'
 import { getErrorMessage } from '../../app/utils/error'
+import { readBooleanPreference, writeBooleanPreference } from '../../app/utils/storage'
 import { createPdfDocumentTask, resolvePdfOutline, type PdfOutlineNode } from '../../app/utils/pdf'
 
 const route = useRoute()
 const router = useRouter()
 const message = useMessage()
 const dockStore = useBookshelfReaderDockStore()
+const COPY_NEARBY_PAGES_STORAGE_KEY = 'upan.bookshelf.reader-copy-nearby-pages'
+const COPY_IMAGE_DPI = 220
+const COPY_IMAGE_MAX_DIMENSION = 3200
+const COPY_IMAGE_MAX_PIXELS = 10_000_000
+const COPY_IMAGE_GAP = 24
 
 const loading = ref(false)
 const errorMessage = ref('')
@@ -262,6 +340,10 @@ const findQuery = ref('')
 const findMatchesCurrent = ref(0)
 const findMatchesTotal = ref(0)
 const findPending = ref(false)
+const markdownCopyAvailable = ref(false)
+const copyingMarkdown = ref(false)
+const copyingImage = ref(false)
+const copyNearbyPages = ref(readBooleanPreference(COPY_NEARBY_PAGES_STORAGE_KEY, false))
 const viewerContainerRef = ref<HTMLDivElement | null>(null)
 const viewerRef = ref<HTMLDivElement | null>(null)
 const isManualScale = ref(false)
@@ -477,6 +559,7 @@ function resetSharedReaderState() {
   outlineItems.value = []
   outlineMap.value = new Map()
   outlineLoading.value = false
+  markdownCopyAvailable.value = false
   showOutline.value = false
   showAssistant.value = false
   showSettings.value = false
@@ -563,6 +646,7 @@ async function loadFastReaderSlot(slot: BookshelfReadingSlot, options: { backgro
       if (context.pdfViewer && context.book?.id === bookId) {
         visibleReadingSlot.value = slot
         applyFastContextState(context)
+        void refreshMarkdownCopyAvailability(context.book.id)
         dockStore.syncBookSession({
           bookId: context.book.id,
           bookName: context.book.name,
@@ -588,6 +672,7 @@ async function loadFastReaderSlot(slot: BookshelfReadingSlot, options: { backgro
     if (!options.background) {
       visibleReadingSlot.value = slot
       applyFastContextState(context)
+      void refreshMarkdownCopyAvailability(context.book.id)
       dockStore.syncBookSession({
         bookId: context.book.id,
         bookName: context.book.name,
@@ -614,6 +699,7 @@ async function loadFastReaderSlot(slot: BookshelfReadingSlot, options: { backgro
     context.isManualScale = false
     if (!options.background) {
       applyFastContextState(context)
+      void refreshMarkdownCopyAvailability(nextBook.id)
 
       dockStore.syncBookSession({
         bookId: nextBook.id,
@@ -634,6 +720,7 @@ async function loadFastReaderSlot(slot: BookshelfReadingSlot, options: { backgro
     if (!options.background) {
       visibleReadingSlot.value = slot
       applyFastContextState(context)
+      void refreshMarkdownCopyAvailability(nextBook.id)
     }
     scheduleFastOutlineLoad(context, document)
     logPdfPerf(`${slot} viewer first page rendered`, loadStartedAt)
@@ -756,6 +843,7 @@ async function loadReader() {
   findMatchesCurrent.value = 0
   findMatchesTotal.value = 0
   findPending.value = false
+  markdownCopyAvailable.value = false
   activeFindQuery = ''
 
   let loadingTask: PDFDocumentLoadingTask | null = null
@@ -787,6 +875,7 @@ async function loadReader() {
     jumpInput.value = nextBook.preferCorrectedPageJump
       ? Math.max(nextBook.currentPage - nextBook.coverOffset, 1)
       : nextBook.currentPage
+    void refreshMarkdownCopyAvailability(nextBook.id)
 
     loading.value = false
     await nextTick()
@@ -1385,6 +1474,171 @@ function handlePreferCorrectedChange(value: boolean) {
   scheduleReadingSave({ preferCorrectedPageJump: value })
 }
 
+function handleCopyNearbyPagesChange(value: boolean) {
+  copyNearbyPages.value = value
+  writeBooleanPreference(COPY_NEARBY_PAGES_STORAGE_KEY, value)
+}
+
+async function refreshMarkdownCopyAvailability(bookId: string) {
+  try {
+    markdownCopyAvailable.value = await fetchBookshelfPageMarkdownAvailability(bookId)
+  } catch {
+    markdownCopyAvailable.value = false
+  }
+}
+
+async function copyCurrentPageMarkdown() {
+  if (!book.value || copyingMarkdown.value) {
+    return
+  }
+
+  copyingMarkdown.value = true
+  try {
+    const result = await fetchBookshelfPageMarkdown(book.value.id, {
+      page: currentPage.value,
+      includeNearby: copyNearbyPages.value,
+      slot: readingSlot.value,
+    })
+    await navigator.clipboard.writeText(result.markdown)
+    message.success(copyNearbyPages.value && result.pages.length > 1 ? '已复制附近页面 MD。' : '已复制本页 MD。')
+  } catch (error) {
+    message.error(getErrorMessage(error, '复制页面 MD 失败。'))
+  } finally {
+    copyingMarkdown.value = false
+  }
+}
+
+async function copyCurrentPageImage() {
+  if (!book.value || copyingImage.value) {
+    return
+  }
+
+  const document = getActivePdfDocument()
+  if (!document) {
+    message.error('PDF 尚未加载完成。')
+    return
+  }
+
+  copyingImage.value = true
+  try {
+    const pageNumbers = resolveCopyImagePages(currentPage.value, book.value.pageCount, copyNearbyPages.value)
+    const blob = await renderPagesToClipboardImage(document, pageNumbers)
+    await writeImageBlobToClipboard(blob)
+    message.success(copyNearbyPages.value && pageNumbers.length > 1 ? '已复制附近页面图片。' : '已复制本页图片。')
+  } catch (error) {
+    message.error(getErrorMessage(error, '复制页面图片失败。'))
+  } finally {
+    copyingImage.value = false
+  }
+}
+
+function getActivePdfDocument() {
+  return getActiveViewerContext()?.pdfDocument ?? pdfDocument
+}
+
+function resolveCopyImagePages(page: number, pageCount: number, includeNearby: boolean) {
+  const pages = includeNearby ? [page - 1, page, page + 1] : [page]
+  return Array.from(new Set(pages))
+    .filter((pageNumber) => pageNumber >= 1 && pageNumber <= pageCount)
+}
+
+async function renderPagesToClipboardImage(sourceDocument: PDFDocumentProxy, pageNumbers: number[]) {
+  const pageCanvases = []
+  for (const pageNumber of pageNumbers) {
+    const page = await sourceDocument.getPage(pageNumber)
+    pageCanvases.push({
+      pageNumber,
+      canvas: await renderPdfPageForClipboard(page),
+    })
+  }
+
+  const maxWidth = Math.max(...pageCanvases.map((page) => page.canvas.width))
+  const totalHeight = pageCanvases.reduce((sum, page, index) => {
+    return sum + page.canvas.height + (index === 0 ? 0 : COPY_IMAGE_GAP)
+  }, 0)
+  const targetCanvas = document.createElement('canvas')
+  targetCanvas.width = maxWidth
+  targetCanvas.height = totalHeight
+  const context = getCanvasContext(targetCanvas)
+  context.fillStyle = '#ffffff'
+  context.fillRect(0, 0, targetCanvas.width, targetCanvas.height)
+
+  let offsetY = 0
+  for (const [index, page] of pageCanvases.entries()) {
+    if (index > 0) {
+      offsetY += COPY_IMAGE_GAP
+    }
+
+    const offsetX = Math.floor((maxWidth - page.canvas.width) / 2)
+    context.drawImage(page.canvas, offsetX, offsetY)
+    offsetY += page.canvas.height
+  }
+
+  return canvasToPngBlob(targetCanvas)
+}
+
+async function renderPdfPageForClipboard(page: PDFPageProxy) {
+  const baseScale = COPY_IMAGE_DPI / 72
+  const baseViewport = page.getViewport({ scale: baseScale })
+  const dimensionScale = Math.min(1, COPY_IMAGE_MAX_DIMENSION / Math.max(baseViewport.width, baseViewport.height))
+  const pixelScale = Math.min(1, Math.sqrt(COPY_IMAGE_MAX_PIXELS / (baseViewport.width * baseViewport.height)))
+  const viewport = page.getViewport({ scale: baseScale * Math.min(dimensionScale, pixelScale) })
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(Math.floor(viewport.width), 1)
+  canvas.height = Math.max(Math.floor(viewport.height), 1)
+  const context = getCanvasContext(canvas)
+  context.fillStyle = '#ffffff'
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  await page.render({ canvas, canvasContext: context, viewport }).promise
+  page.cleanup()
+
+  return canvas
+}
+
+function getCanvasContext(canvas: HTMLCanvasElement) {
+  const context = canvas.getContext('2d', { alpha: false })
+  if (!context) {
+    throw new Error('无法创建图片画布。')
+  }
+
+  return context
+}
+
+function canvasToPngBlob(canvas: HTMLCanvasElement) {
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) {
+        resolve(blob)
+        return
+      }
+
+      reject(new Error('生成图片失败。'))
+    }, 'image/png')
+  })
+}
+
+async function writeImageBlobToClipboard(blob: Blob) {
+  if (window.upanDesktop?.writeImageToClipboard) {
+    const result = await window.upanDesktop.writeImageToClipboard({
+      png: new Uint8Array(await blob.arrayBuffer()),
+    })
+    if (!result.ok) {
+      throw new Error(result.message || '写入系统剪贴板失败。')
+    }
+    return
+  }
+
+  if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+    throw new Error('当前环境不支持复制图片到剪贴板。')
+  }
+
+  await navigator.clipboard.write([
+    new ClipboardItem({
+      [blob.type]: blob,
+    }),
+  ])
+}
+
 function scheduleReadingSave(patch: {
   currentPage?: number
   coverOffset?: number
@@ -1684,7 +1938,8 @@ function destroyFastViewer(slot: BookshelfReadingSlot) {
 
 .page-jump,
 .zoom-actions,
-.find-actions {
+.find-actions,
+.copy-actions {
   display: flex;
   align-items: center;
   gap: 8px;

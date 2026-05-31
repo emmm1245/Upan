@@ -1,7 +1,7 @@
 // 这个文件用于启动 Electron 主进程并托管本地 server 与主窗口。
 import path from 'node:path'
 import fs from 'node:fs'
-import { app, BrowserWindow, ipcMain, shell, Menu, Notification, dialog, session, Tray } from 'electron'
+import { app, BrowserWindow, ipcMain, shell, Menu, Notification, dialog, session, Tray, clipboard, nativeImage } from 'electron'
 import type { OpenDialogOptions, SaveDialogOptions } from 'electron'
 import { createRendererStateStore } from './renderer-state'
 import { exportDataMigrationZip, importDataMigrationZip } from './data-migration'
@@ -419,6 +419,33 @@ function registerDesktopIpc() {
       && (payload as { isDarkMode?: unknown }).isDarkMode === true
 
     mainWindow?.setTitleBarOverlay(getTitleBarOverlayOptions(isDarkMode))
+
+    return { ok: true }
+  })
+
+  ipcMain.handle('upan:write-image-to-clipboard', (_event, payload: unknown) => {
+    const png = typeof payload === 'object'
+      && payload !== null
+      && (payload as { png?: unknown }).png instanceof Uint8Array
+      ? (payload as { png: Uint8Array }).png
+      : null
+
+    if (!png || png.byteLength === 0) {
+      return {
+        ok: false,
+        message: '图片数据为空。',
+      }
+    }
+
+    const image = nativeImage.createFromBuffer(Buffer.from(png))
+    if (image.isEmpty()) {
+      return {
+        ok: false,
+        message: '图片数据无效。',
+      }
+    }
+
+    clipboard.writeImage(image)
 
     return { ok: true }
   })

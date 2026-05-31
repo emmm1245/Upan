@@ -91,6 +91,10 @@ declare global {
       setTitleBarTheme: (payload: { isDarkMode: boolean }) => Promise<{
         ok: boolean
       }>
+      writeImageToClipboard?: (payload: { png: Uint8Array }) => Promise<{
+        ok: boolean
+        message?: string
+      }>
       storageGet: (key: string) => string | null
       storageSet: (key: string, value: string) => void
       storageRemove: (key: string) => void

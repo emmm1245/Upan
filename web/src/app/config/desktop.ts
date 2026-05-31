@@ -83,6 +83,10 @@ type DesktopBridge = {
   setTitleBarTheme: (payload: { isDarkMode: boolean }) => Promise<{
     ok: boolean
   }>
+  writeImageToClipboard?: (payload: { png: Uint8Array }) => Promise<{
+    ok: boolean
+    message?: string
+  }>
 }
 
 export function getDesktopBridge(): DesktopBridge {
