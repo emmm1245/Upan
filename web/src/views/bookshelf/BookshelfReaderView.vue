@@ -172,32 +172,36 @@
         </div>
       </div>
 
-      <div v-if="showOutline" class="overlay-mask" @click="showOutline = false"></div>
-      <aside v-if="showOutline" class="overlay-panel overlay-panel-left">
-        <div class="overlay-header">
-          <span>目录</span>
-          <n-button quaternary @click="showOutline = false">关闭</n-button>
-        </div>
+      <transition name="reader-outline-mask">
+        <div v-if="showOutline" class="overlay-mask" @click="showOutline = false"></div>
+      </transition>
+      <transition name="reader-outline-panel">
+        <aside v-if="showOutline" class="overlay-panel overlay-panel-left">
+          <div class="overlay-header">
+            <span>目录</span>
+            <n-button quaternary @click="showOutline = false">关闭</n-button>
+          </div>
 
-        <div v-if="outlineLoading" class="overlay-empty">
-          <n-spin size="small" />
-        </div>
+          <div v-if="outlineLoading" class="overlay-empty">
+            <n-spin size="small" />
+          </div>
 
-        <div v-else-if="outlineItems.length === 0" class="overlay-empty">
-          这份 PDF 没有目录。
-        </div>
+          <div v-else-if="outlineItems.length === 0" class="overlay-empty">
+            这份 PDF 没有目录。
+          </div>
 
-        <n-tree
-          v-else
-          block-line
-          selectable
-          :data="outlineItems"
-          key-field="key"
-          label-field="label"
-          children-field="children"
-          @update:selected-keys="handleOutlineSelected"
-        />
-      </aside>
+          <n-tree
+            v-else
+            block-line
+            selectable
+            :data="outlineItems"
+            key-field="key"
+            label-field="label"
+            children-field="children"
+            @update:selected-keys="handleOutlineSelected"
+          />
+        </aside>
+      </transition>
 
       <div v-if="showSettings" class="overlay-mask" @click="showSettings = false"></div>
       <aside v-if="showSettings" class="overlay-panel overlay-panel-right">
@@ -2076,6 +2080,29 @@ function destroyFastViewer(slot: BookshelfReadingSlot) {
   right: 20px;
 }
 
+.reader-outline-mask-enter-active,
+.reader-outline-mask-leave-active {
+  transition: opacity 120ms ease;
+}
+
+.reader-outline-mask-enter-from,
+.reader-outline-mask-leave-to {
+  opacity: 0;
+}
+
+.reader-outline-panel-enter-active,
+.reader-outline-panel-leave-active {
+  transition:
+    opacity 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reader-outline-panel-enter-from,
+.reader-outline-panel-leave-to {
+  opacity: 0;
+  transform: translate3d(-12px, 0, 0);
+}
+
 .overlay-header {
   display: flex;
   align-items: center;
@@ -2144,6 +2171,20 @@ function destroyFastViewer(slot: BookshelfReadingSlot) {
     left: 12px;
     right: 12px;
     width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reader-outline-mask-enter-active,
+  .reader-outline-mask-leave-active,
+  .reader-outline-panel-enter-active,
+  .reader-outline-panel-leave-active {
+    transition-duration: 0.01ms;
+  }
+
+  .reader-outline-panel-enter-from,
+  .reader-outline-panel-leave-to {
+    transform: none;
   }
 }
 </style>
