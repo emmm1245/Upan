@@ -259,9 +259,12 @@ function createMatcher(input: {
   return {
     caseSensitive: input.caseSensitive,
     countMatches: (text) => countRegexMatches(text, pattern),
-    findMatchedPatterns: (text) => branchPatterns
-      .filter((item) => countRegexMatches(text, item.pattern) > 0)
-      .map((item) => item.source),
+    findMatchedPatterns: (text) => pruneContainedPatternMatches(branchPatterns
+      .map((item) => ({
+        source: item.source,
+        spans: collectRegexMatchSpans(text, item.pattern),
+      }))
+      .filter((item) => item.spans.length > 0)),
   }
 }
 
@@ -293,6 +296,44 @@ function countRegexMatches(text: string, pattern: RegExp) {
   const matches = text.match(pattern)
 
   return matches?.length ?? 0
+}
+
+function collectRegexMatchSpans(text: string, pattern: RegExp) {
+  const spans: Array<{ start: number, end: number }> = []
+  pattern.lastIndex = 0
+
+  for (;;) {
+    const match = pattern.exec(text)
+
+    if (!match) {
+      break
+    }
+
+    const start = match.index
+    const end = start + match[0].length
+    spans.push({ start, end })
+
+    if (match[0].length === 0) {
+      pattern.lastIndex += 1
+    }
+  }
+
+  return spans
+}
+
+function pruneContainedPatternMatches(matches: Array<{
+  source: string
+  spans: Array<{ start: number, end: number }>
+}>) {
+  return matches
+    .filter((match) => match.spans.some((span) => !matches.some((other) => {
+      if (other.source === match.source || other.source.length <= match.source.length) {
+        return false
+      }
+
+      return other.spans.some((otherSpan) => otherSpan.start <= span.start && otherSpan.end >= span.end)
+    })))
+    .map((match) => match.source)
 }
 
 function shouldUseCaseSensitiveSearch(query: string) {
