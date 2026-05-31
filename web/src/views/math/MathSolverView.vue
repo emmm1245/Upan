@@ -131,10 +131,12 @@ import {
 } from '../../app/api/math'
 import { formatDateTime } from '../../app/utils/date'
 import { getErrorMessage } from '../../app/utils/error'
+import { readAiReasoningPreference, writeAiReasoningPreference } from '../../app/composables/use-ai-reasoning-preference'
 import { readStorageValue, removeStorageValue, writeStorageValue } from '../../app/utils/storage'
 import { AiChat, AiContextMeter, AiModelSelector, AiSessionMenu, type AISessionOption } from '../../components/ai'
 
 const ACTIVE_SESSION_STORAGE_KEY = 'upan.math.solver.active-session-id'
+const REASONING_STORAGE_KEY = 'upan.ai-reasoning.math-solver'
 
 const message = useMessage()
 const runtime = ref<MathSolverRuntimeRecord | null>(null)
@@ -245,7 +247,7 @@ async function loadRuntime() {
 
   try {
     runtime.value = await fetchMathSolverRuntime()
-    composerReasoning.value = buildDefaultReasoning(runtime.value)
+    composerReasoning.value = readAiReasoningPreference(REASONING_STORAGE_KEY, runtime.value.reasoningControl)
   } catch (error) {
     runtime.value = null
     runtimeError.value = getErrorMessage(error, '数学解题助手还没有绑定模板和模型，请先去设置页配置 AI 功能绑定。')
@@ -253,9 +255,9 @@ async function loadRuntime() {
 }
 
 function handleToggleReasoning() {
-  composerReasoning.value = {
+  composerReasoning.value = writeAiReasoningPreference(REASONING_STORAGE_KEY, reasoningControl.value, {
     enabled: !reasoningEnabled.value,
-  }
+  })
 }
 
 function handleSelectReasoningEffort(value: string | null) {
@@ -263,9 +265,9 @@ function handleSelectReasoningEffort(value: string | null) {
     return
   }
 
-  composerReasoning.value = {
+  composerReasoning.value = writeAiReasoningPreference(REASONING_STORAGE_KEY, reasoningControl.value, {
     effort: value,
-  }
+  })
 }
 
 async function loadSolverFeature() {
@@ -422,26 +424,6 @@ function isCurrentSessionEmpty() {
   }
 
   return detail.messages.length === 0 && detail.session.messageCount === 0
-}
-
-function buildDefaultReasoning(nextRuntime: MathSolverRuntimeRecord | null): typeof composerReasoning.value {
-  if (!nextRuntime) {
-    return {}
-  }
-
-  if (nextRuntime.reasoningControl.mode === 'toggle') {
-    return {
-      enabled: Boolean(nextRuntime.reasoningControl.defaultEnabled),
-    }
-  }
-
-  if (nextRuntime.reasoningControl.mode === 'effort') {
-    return {
-      effort: nextRuntime.reasoningControl.defaultEffort ?? 'medium',
-    }
-  }
-
-  return {}
 }
 
 function formatTokenCount(value: number) {

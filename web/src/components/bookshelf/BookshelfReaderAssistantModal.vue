@@ -98,6 +98,7 @@ import { NAlert, NButton, NModal, NSelect, NText } from 'naive-ui'
 
 import { getApiBaseUrl } from '../../app/config/runtime'
 import { apiClient } from '../../app/api/client'
+import { readAiReasoningPreference, writeAiReasoningPreference } from '../../app/composables/use-ai-reasoning-preference'
 import {
   fetchBookshelfAssistantRuntime,
   fetchBookshelfMineruJob,
@@ -110,6 +111,8 @@ import {
 } from '../../app/api/bookshelf'
 import { getErrorMessage } from '../../app/utils/error'
 import { AiChat, AiContextMeter } from '../ai'
+
+const REASONING_STORAGE_KEY = 'upan.ai-reasoning.bookshelf-reader-assistant'
 
 const props = defineProps<{
   show: boolean
@@ -208,7 +211,9 @@ watch(() => [props.bookId, props.slot] as const, () => {
 })
 
 watch(runtime, (value) => {
-  reasoning.value = buildDefaultReasoning(value)
+  reasoning.value = value
+    ? readAiReasoningPreference(REASONING_STORAGE_KEY, value.reasoningControl)
+    : {}
 })
 
 onBeforeUnmount(() => {
@@ -294,9 +299,9 @@ function toggleDeepReference() {
 }
 
 function handleToggleReasoning() {
-  reasoning.value = {
+  reasoning.value = writeAiReasoningPreference(REASONING_STORAGE_KEY, reasoningControl.value, {
     enabled: !reasoningEnabled.value,
-  }
+  })
 }
 
 function handleSelectReasoningEffort(value: string | null) {
@@ -304,29 +309,9 @@ function handleSelectReasoningEffort(value: string | null) {
     return
   }
 
-  reasoning.value = {
+  reasoning.value = writeAiReasoningPreference(REASONING_STORAGE_KEY, reasoningControl.value, {
     effort: value,
-  }
-}
-
-function buildDefaultReasoning(nextRuntime: BookshelfAssistantRuntimeRecord | null) {
-  if (!nextRuntime) {
-    return {}
-  }
-
-  if (nextRuntime.reasoningControl.mode === 'toggle') {
-    return {
-      enabled: Boolean(nextRuntime.reasoningControl.defaultEnabled),
-    }
-  }
-
-  if (nextRuntime.reasoningControl.mode === 'effort') {
-    return {
-      effort: nextRuntime.reasoningControl.defaultEffort ?? 'medium',
-    }
-  }
-
-  return {}
+  })
 }
 
 function createAssistantChat(id: string, messages: UIMessage[] = []) {

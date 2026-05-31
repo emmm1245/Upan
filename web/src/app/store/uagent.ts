@@ -18,9 +18,11 @@ import {
   type UAgentSessionDetailRecord,
   type UAgentSessionRecord,
 } from '../api/uagent'
+import { readAiReasoningPreference, writeAiReasoningPreference } from '../composables/use-ai-reasoning-preference'
 import { readStorageValue, removeStorageValue, writeStorageValue } from '../utils/storage'
 
 const ACTIVE_SESSION_STORAGE_KEY = 'upan.uagent.active-session-id'
+const REASONING_STORAGE_KEY = 'upan.ai-reasoning.uagent'
 const chatMap = new Map<string, Chat<UIMessage>>()
 
 export const useUAgentStore = defineStore('uagent', () => {
@@ -72,7 +74,7 @@ export const useUAgentStore = defineStore('uagent', () => {
 
     try {
       runtime.value = await fetchUAgentRuntime()
-      composerReasoning.value = buildDefaultReasoning(runtime.value)
+      composerReasoning.value = readAiReasoningPreference(REASONING_STORAGE_KEY, runtime.value.reasoningControl)
     } catch (error) {
       runtime.value = null
       runtimeError.value = error instanceof Error ? error.message : 'UAgent 还没有绑定模板和模型。'
@@ -273,27 +275,11 @@ export const useUAgentStore = defineStore('uagent', () => {
   }
 
   function setComposerReasoning(value: UAgentReasoningInput) {
-    composerReasoning.value = value
-  }
-
-  function buildDefaultReasoning(nextRuntime: UAgentRuntimeRecord | null): UAgentReasoningInput {
-    if (!nextRuntime) {
-      return {}
-    }
-
-    if (nextRuntime.reasoningControl.mode === 'toggle') {
-      return {
-        enabled: Boolean(nextRuntime.reasoningControl.defaultEnabled),
-      }
-    }
-
-    if (nextRuntime.reasoningControl.mode === 'effort') {
-      return {
-        effort: nextRuntime.reasoningControl.defaultEffort ?? 'medium',
-      }
-    }
-
-    return {}
+    composerReasoning.value = writeAiReasoningPreference(
+      REASONING_STORAGE_KEY,
+      runtime.value?.reasoningControl ?? { mode: 'none' },
+      value,
+    )
   }
 
   function isChatStreaming(chat: Chat<UIMessage>) {
