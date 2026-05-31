@@ -194,10 +194,11 @@
             v-else
             block-line
             selectable
-            :data="outlineItems"
+            :data="outlineDisplayItems"
             key-field="key"
             label-field="label"
             children-field="children"
+            :render-label="renderOutlineLabel"
             @update:selected-keys="handleOutlineSelected"
           />
         </aside>
@@ -288,7 +289,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NAlert,
@@ -301,6 +302,7 @@ import {
   NTree,
   useMessage,
 } from 'naive-ui'
+import type { TreeOption } from 'naive-ui'
 import {
   EventBus,
   PDFFindController,
@@ -373,6 +375,7 @@ const assistantDisplayPage = computed(() => {
   const correctedPage = currentPage.value - book.value.coverOffset
   return Math.max(correctedPage, 0)
 })
+const outlineDisplayItems = computed(() => mapOutlineDisplayItems(outlineItems.value))
 
 type ReaderViewerContext = {
   slot: BookshelfReadingSlot
@@ -403,6 +406,11 @@ type ReaderViewerContext = {
   currentScale: number
   isManualScale: boolean
   loadPromise: Promise<void> | null
+}
+
+type PdfOutlineDisplayNode = PdfOutlineNode & {
+  displayPageNumber: number | null
+  children: PdfOutlineDisplayNode[]
 }
 
 let pdfDocument: PDFDocumentProxy | null = null
@@ -1448,6 +1456,33 @@ function updateFindMatches(matchesCount?: { current?: number; total?: number }) 
   findMatchesTotal.value = matchesCount?.total ?? 0
 }
 
+function renderOutlineLabel({ option }: { option: TreeOption }) {
+  const displayPageNumber = typeof option.displayPageNumber === 'number' ? option.displayPageNumber : null
+
+  return h('span', { class: 'outline-node-label' }, [
+    h('span', { class: 'outline-node-title' }, String(option.label ?? '')),
+    displayPageNumber == null
+      ? null
+      : h('span', { class: 'outline-node-page' }, String(displayPageNumber)),
+  ])
+}
+
+function mapOutlineDisplayItems(items: PdfOutlineNode[]): PdfOutlineDisplayNode[] {
+  return items.map((item) => ({
+    ...item,
+    displayPageNumber: getOutlineDisplayPageNumber(item.pageNumber),
+    children: mapOutlineDisplayItems(item.children),
+  }))
+}
+
+function getOutlineDisplayPageNumber(pageNumber: number | null) {
+  if (pageNumber == null || !book.value?.coverOffset) {
+    return pageNumber
+  }
+
+  return Math.max(pageNumber - book.value.coverOffset, 0)
+}
+
 async function handleOutlineSelected(keys: Array<string | number>) {
   const key = String(keys[0] ?? '')
   const pageNumber = outlineMap.value.get(key) ?? null
@@ -2114,6 +2149,30 @@ function destroyFastViewer(slot: BookshelfReadingSlot) {
 
 .overlay-empty {
   color: var(--upan-muted-text);
+}
+
+:deep(.outline-node-label) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+:deep(.outline-node-title) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:deep(.outline-node-page) {
+  flex: 0 0 auto;
+  min-width: 28px;
+  color: var(--upan-muted-text);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .setting-block {
