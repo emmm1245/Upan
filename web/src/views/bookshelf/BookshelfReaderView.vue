@@ -101,7 +101,7 @@
           </n-button>
           <n-button secondary circle title="阅读助手" aria-label="阅读助手" @click="showAssistant = true">
             <template #icon>
-              <n-icon><Bot /></n-icon>
+              <n-icon><Bot20Filled /></n-icon>
             </template>
           </n-button>
           <n-button v-if="isCopyReader" secondary @click="returnToMainReader">
@@ -305,8 +305,8 @@ import {
 } from 'pdfjs-dist/legacy/web/pdf_viewer.mjs'
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import 'pdfjs-dist/legacy/web/pdf_viewer.css'
-import { Bot, Catalog, ZoomIn, ZoomOut } from '@vicons/carbon'
-import { DualScreenGroup24Regular } from '@vicons/fluent'
+import { Catalog, ZoomIn, ZoomOut } from '@vicons/carbon'
+import { Bot20Filled, DualScreenGroup24Regular } from '@vicons/fluent'
 import { CopyOutline, ImagesOutline, SettingsSharp } from '@vicons/ionicons5'
 
 import {
