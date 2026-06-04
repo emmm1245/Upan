@@ -1,5 +1,7 @@
 // 这个文件用于驱动 UAgent 定时任务检查、补跑与实际执行。
 import { randomUUID } from 'node:crypto'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 
 import { type UIMessage } from 'ai'
 
@@ -24,6 +26,8 @@ import {
 
 let schedulerTimer: NodeJS.Timeout | null = null
 let checkingPromise: Promise<void> | null = null
+const execFileAsync = promisify(execFile)
+const UAGENT_NETWORK_CHECK_HOST = 'www.baidu.com'
 
 export function startUAgentTaskScheduler() {
   if (schedulerTimer) {
@@ -77,6 +81,8 @@ async function checkAndRunDueUAgentTasks() {
 }
 
 async function startUAgentScheduleTask(task: UAgentScheduleTaskRecord) {
+  await assertSystemNetworkAvailable()
+
   const now = new Date()
   const session = createUAgentSessionRecord({
     title: formatUAgentTaskSessionTitle(task.name, now),
@@ -184,6 +190,18 @@ function shouldRunUAgentTask(task: UAgentScheduleTaskRecord, now: Date) {
   }
 
   return now.getHours() * 60 + now.getMinutes() >= scheduledMinutes
+}
+
+async function assertSystemNetworkAvailable() {
+  const args = process.platform === 'win32'
+    ? ['-n', '1', '-w', '3000', UAGENT_NETWORK_CHECK_HOST]
+    : ['-c', '1', '-W', '3', UAGENT_NETWORK_CHECK_HOST]
+
+  try {
+    await execFileAsync('ping', args)
+  } catch {
+    throw new Error('系统网络预检失败，已跳过本次 UAgent 定时任务，将在下次轮询重试。')
+  }
 }
 
 function buildScheduledTaskMessage(prompt: string): UIMessage {
