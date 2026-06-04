@@ -198,7 +198,9 @@
             key-field="key"
             label-field="label"
             children-field="children"
+            :expanded-keys="outlineExpandedKeys"
             :render-label="renderOutlineLabel"
+            @update:expanded-keys="handleOutlineExpandedKeysUpdate"
             @update:selected-keys="handleOutlineSelected"
           />
         </aside>
@@ -328,7 +330,7 @@ import BookshelfPageLoader from '../../components/bookshelf/BookshelfPageLoader.
 import BookshelfReaderAssistantModal from '../../components/bookshelf/BookshelfReaderAssistantModal.vue'
 import BookshelfWorkspaceShell from '../../components/bookshelf/BookshelfWorkspaceShell.vue'
 import { getErrorMessage } from '../../app/utils/error'
-import { readBooleanPreference, writeBooleanPreference } from '../../app/utils/storage'
+import { readBooleanPreference, readStorageValue, writeBooleanPreference, writeStorageValue } from '../../app/utils/storage'
 import { createPdfDocumentTask, resolvePdfOutline, type PdfOutlineNode } from '../../app/utils/pdf'
 
 const route = useRoute()
@@ -336,6 +338,7 @@ const router = useRouter()
 const message = useMessage()
 const dockStore = useBookshelfReaderDockStore()
 const COPY_NEARBY_PAGES_STORAGE_KEY = 'upan.bookshelf.reader-copy-nearby-pages'
+const OUTLINE_EXPANDED_STORAGE_KEY_PREFIX = 'upan.bookshelf.reader-outline-expanded'
 const COPY_IMAGE_DPI = 220
 const COPY_IMAGE_MAX_DIMENSION = 3200
 const COPY_IMAGE_MAX_PIXELS = 10_000_000
@@ -352,6 +355,7 @@ const showAssistant = ref(false)
 const showSettings = ref(false)
 const outlineItems = ref<PdfOutlineNode[]>([])
 const outlineMap = ref(new Map<string, number | null>())
+const outlineExpandedKeys = ref<string[]>([])
 const outlineLoading = ref(false)
 const findQuery = ref('')
 const findMatchesCurrent = ref(0)
@@ -581,6 +585,7 @@ function resetSharedReaderState() {
   errorMessage.value = ''
   outlineItems.value = []
   outlineMap.value = new Map()
+  outlineExpandedKeys.value = []
   outlineLoading.value = false
   markdownCopyAvailable.value = false
   showOutline.value = false
@@ -596,6 +601,7 @@ function resetSharedReaderState() {
 function applyFastContextState(context: ReaderViewerContext) {
   if (context.book) {
     book.value = context.book
+    restoreOutlineExpandedState(context.book.id)
   }
 
   currentPage.value = context.currentPage
@@ -721,6 +727,7 @@ async function loadFastReaderSlot(slot: BookshelfReadingSlot, options: { backgro
     context.currentScale = 1
     context.isManualScale = false
     if (!options.background) {
+      restoreOutlineExpandedState(nextBook.id)
       applyFastContextState(context)
       void refreshMarkdownCopyAvailability(nextBook.id)
 
@@ -886,6 +893,7 @@ async function loadReader() {
     logPdfPerf('document loaded', loadStartedAt)
 
     book.value = nextBook
+    restoreOutlineExpandedState(nextBook.id)
     dockStore.syncBookSession({
       bookId: nextBook.id,
       bookName: nextBook.name,
@@ -1166,6 +1174,7 @@ async function loadOutline(document: PDFDocumentProxy) {
     const items = await resolvePdfOutline(document)
     outlineItems.value = items
     outlineMap.value = buildOutlineMap(items)
+    filterOutlineExpandedKeys(items)
   } finally {
     outlineLoading.value = false
   }
@@ -1184,6 +1193,7 @@ async function loadFastOutline(context: ReaderViewerContext, document: PDFDocume
     if (readingSlot.value === context.slot) {
       outlineItems.value = items
       outlineMap.value = context.outlineMap
+      filterOutlineExpandedKeys(items)
     }
   } finally {
     context.outlineLoading = false
@@ -1456,6 +1466,15 @@ function updateFindMatches(matchesCount?: { current?: number; total?: number }) 
   findMatchesTotal.value = matchesCount?.total ?? 0
 }
 
+function handleOutlineExpandedKeysUpdate(keys: Array<string | number>) {
+  const nextKeys = normalizeOutlineExpandedKeys(keys)
+  outlineExpandedKeys.value = nextKeys
+
+  if (book.value) {
+    persistOutlineExpandedKeys(book.value.id, nextKeys)
+  }
+}
+
 function renderOutlineLabel({ option }: { option: TreeOption }) {
   const displayPageNumber = typeof option.displayPageNumber === 'number' ? option.displayPageNumber : null
 
@@ -1522,6 +1541,75 @@ function handlePreferCorrectedChange(value: boolean) {
   jumpInput.value = value ? Math.max(currentPage.value - book.value.coverOffset, 1) : currentPage.value
   syncActiveFastContextFromRefs()
   scheduleReadingSave({ preferCorrectedPageJump: value })
+}
+
+function restoreOutlineExpandedState(bookId: string) {
+  outlineExpandedKeys.value = restoreOutlineExpandedKeys(bookId)
+}
+
+function restoreOutlineExpandedKeys(bookId: string) {
+  const rawValue = readStorageValue(getOutlineExpandedStorageKey(bookId))
+
+  if (!rawValue) {
+    return []
+  }
+
+  try {
+    const value = JSON.parse(rawValue) as unknown
+    if (!Array.isArray(value)) {
+      return []
+    }
+
+    return normalizeOutlineExpandedKeys(value)
+  } catch {
+    return []
+  }
+}
+
+function persistOutlineExpandedKeys(bookId: string, keys: string[]) {
+  writeStorageValue(getOutlineExpandedStorageKey(bookId), JSON.stringify(keys))
+}
+
+function getOutlineExpandedStorageKey(bookId: string) {
+  return `${OUTLINE_EXPANDED_STORAGE_KEY_PREFIX}:${bookId}`
+}
+
+function normalizeOutlineExpandedKeys(keys: unknown[]) {
+  return Array.from(new Set(
+    keys
+      .filter((key): key is string | number => typeof key === 'string' || typeof key === 'number')
+      .map((key) => String(key))
+      .filter(Boolean),
+  ))
+}
+
+function filterOutlineExpandedKeys(items: PdfOutlineNode[]) {
+  if (!book.value || outlineExpandedKeys.value.length === 0) {
+    return
+  }
+
+  const validKeys = collectOutlineKeys(items)
+  const filteredKeys = outlineExpandedKeys.value.filter((key) => validKeys.has(key))
+  if (filteredKeys.length === outlineExpandedKeys.value.length) {
+    return
+  }
+
+  outlineExpandedKeys.value = filteredKeys
+  persistOutlineExpandedKeys(book.value.id, filteredKeys)
+}
+
+function collectOutlineKeys(items: PdfOutlineNode[]) {
+  const keys = new Set<string>()
+
+  const walk = (nodes: PdfOutlineNode[]) => {
+    for (const node of nodes) {
+      keys.add(node.key)
+      walk(node.children)
+    }
+  }
+
+  walk(items)
+  return keys
 }
 
 function handleCopyNearbyPagesChange(value: boolean) {
