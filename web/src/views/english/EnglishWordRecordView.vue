@@ -17,9 +17,45 @@
       </div>
       <div class="switch-row">
         <span class="switch-label">侧栏高频词轮播</span>
-        <n-switch v-model:value="highFrequencyWordStore.enabled" />
+        <div class="switch-actions">
+          <n-button
+            size="tiny"
+            secondary
+            :loading="wordPoolModalLoading"
+            @click="openWordPoolModal"
+          >
+            查看词池
+          </n-button>
+          <n-switch v-model:value="highFrequencyWordStore.enabled" />
+        </div>
       </div>
     </section>
+
+    <n-modal
+      v-model:show="wordPoolModalVisible"
+      preset="card"
+      title="当前单词池子"
+      class="word-pool-modal"
+    >
+      <div class="word-pool-list">
+        <section v-for="pool in wordPools" :key="pool.count" class="word-pool-section">
+          <div class="word-pool-header">
+            <span class="word-pool-title">{{ pool.count }} 次池</span>
+            <span class="word-pool-count">{{ pool.words.length }} 个词</span>
+          </div>
+
+          <div v-if="pool.words.length > 0" class="word-pool-cloud">
+            <span v-for="word in pool.words" :key="word" class="word-pool-chip">
+              {{ word }}
+            </span>
+          </div>
+
+          <div v-else class="word-pool-empty">
+            暂无单词
+          </div>
+        </section>
+      </div>
+    </n-modal>
 
     <section class="panel">
       <header class="panel-header">按日期记录</header>
@@ -60,8 +96,8 @@
 </template>
 
 <script setup lang="ts">
-import { h, nextTick, onActivated, onMounted, ref, watch } from 'vue'
-import { NAlert, NInput, NSpin, NSwitch, useMessage } from 'naive-ui'
+import { computed, h, nextTick, onActivated, onMounted, ref, watch } from 'vue'
+import { NAlert, NButton, NInput, NModal, NSpin, NSwitch, useMessage } from 'naive-ui'
 
 import {
   checkEnglishWordAiDictionary,
@@ -86,6 +122,20 @@ const submitting = ref(false)
 const errorMessage = ref('')
 const wordInputRef = ref<InstanceType<typeof NInput> | null>(null)
 const autoCheckAiDictionaryEnabled = ref(false)
+const wordPoolModalVisible = ref(false)
+const wordPoolModalLoading = ref(false)
+
+const wordPools = computed(() => Array.from({ length: 7 }, (_, index) => {
+  const count = index + 1
+  const words = highFrequencyWordStore.items
+    .filter((item) => item.count === count)
+    .map((item) => item.word)
+
+  return {
+    count,
+    words,
+  }
+}))
 
 onMounted(() => {
   restoreAutoCheckAiDictionary()
@@ -154,6 +204,22 @@ async function handleDelete(id: string) {
 function refreshHighFrequencyWords() {
   if (highFrequencyWordStore.enabled) {
     void highFrequencyWordStore.refreshHighFrequencyWords()
+  }
+}
+
+async function openWordPoolModal() {
+  wordPoolModalVisible.value = true
+
+  if (highFrequencyWordStore.items.length > 0) {
+    return
+  }
+
+  wordPoolModalLoading.value = true
+
+  try {
+    await highFrequencyWordStore.refreshHighFrequencyWords()
+  } finally {
+    wordPoolModalLoading.value = false
   }
 }
 
@@ -243,6 +309,12 @@ function persistAutoCheckAiDictionary() {
   line-height: 1.6;
 }
 
+.switch-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .loading-state,
 .empty-state {
   display: flex;
@@ -305,5 +377,61 @@ function persistAutoCheckAiDictionary() {
   border-color: var(--upan-ai-input-focus-border);
   background: var(--upan-surface-bg-hover);
   color: #d67298;
+}
+
+:global(.word-pool-modal) {
+  width: min(720px, calc(100vw - 32px));
+}
+
+.word-pool-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.word-pool-section {
+  padding: 14px;
+  border: 1px solid var(--upan-surface-border);
+  border-radius: 12px;
+  background: var(--upan-surface-bg);
+}
+
+.word-pool-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.word-pool-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--upan-strong-text);
+}
+
+.word-pool-count,
+.word-pool-empty {
+  font-size: 12px;
+  color: var(--upan-soft-text);
+}
+
+.word-pool-cloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.word-pool-chip {
+  padding: 6px 10px;
+  border: 1px solid var(--upan-surface-border);
+  border-radius: 999px;
+  background: var(--upan-panel-bg);
+  color: var(--upan-strong-text);
+  font-size: 13px;
+}
+
+.word-pool-empty {
+  margin-top: 12px;
 }
 </style>

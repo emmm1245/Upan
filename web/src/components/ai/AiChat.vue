@@ -121,6 +121,7 @@ const props = withDefaults(defineProps<{
   assistantEmptyText?: string
   toolDisplayNames?: Record<string, string>
   autoCollapseIntermediateParts?: boolean
+  autoScroll?: boolean
   acceptedFileTypes?: string
   attachmentTriggerTooltip?: string
   hiddenMessageIds?: string[]
@@ -139,6 +140,7 @@ const props = withDefaults(defineProps<{
   assistantEmptyText: '正在组织回答~',
   toolDisplayNames: () => ({}),
   autoCollapseIntermediateParts: false,
+  autoScroll: false,
   acceptedFileTypes: 'image/*',
   attachmentTriggerTooltip: '添加图片',
   hiddenMessageIds: () => [],
@@ -231,6 +233,11 @@ watch(
 
     conversationRef.value?.syncScrollState()
 
+    if (!props.autoScroll) {
+      shouldStickToBottom.value = readIsNearBottom()
+      return
+    }
+
     const isNearBottom = readIsNearBottom()
 
     if (messages !== oldMessages) {
@@ -254,9 +261,9 @@ onBeforeUnmount(() => {
 })
 
 watch(
-  () => chat.status,
-  (status) => {
-    if (status === 'streaming' || status === 'submitted') {
+  () => ({ status: chat.status, autoScroll: props.autoScroll }),
+  ({ status, autoScroll }) => {
+    if (autoScroll && (status === 'streaming' || status === 'submitted')) {
       startTypewriterScrollLoop()
       return
     }
@@ -288,7 +295,7 @@ async function handleSubmit() {
     }
 
     inputValue.value = ''
-    shouldStickToBottom.value = true
+    shouldStickToBottom.value = props.autoScroll
 
     if (props.draftStorageKey) {
       removeStorageValue(props.draftStorageKey)
@@ -422,7 +429,7 @@ function startTypewriterScrollLoop() {
 function syncTypewriterScroll() {
   typewriterScrollFrameId = null
 
-  if (chat.status !== 'streaming' && chat.status !== 'submitted') {
+  if (!props.autoScroll || (chat.status !== 'streaming' && chat.status !== 'submitted')) {
     return
   }
 

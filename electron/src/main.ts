@@ -291,6 +291,9 @@ function initializeTray() {
   tray = new Tray(resolveAppIconPath())
   tray.setToolTip('Upan')
   tray.setContextMenu(createTrayMenu())
+  tray.on('click', () => {
+    showMainWindow()
+  })
   tray.on('double-click', () => {
     showMainWindow()
   })

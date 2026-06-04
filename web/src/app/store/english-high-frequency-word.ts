@@ -256,7 +256,7 @@ export const useEnglishHighFrequencyWordStore = defineStore('english-high-freque
     const selectablePools = [...pools.entries()].filter(([count, pool]) => (
       count > 0 && pool.available.length > 0
     ))
-    const totalWeight = selectablePools.reduce((total, [count]) => total + count ** 2, 0)
+    const totalWeight = selectablePools.reduce((total, [count]) => total + getPoolWeight(count), 0)
 
     if (totalWeight <= 0) {
       return null
@@ -265,7 +265,7 @@ export const useEnglishHighFrequencyWordStore = defineStore('english-high-freque
     let cursor = Math.random() * totalWeight
 
     for (const [count, pool] of selectablePools) {
-      cursor -= count ** 2
+      cursor -= getPoolWeight(count)
 
       if (cursor <= 0) {
         return pool
@@ -273,6 +273,10 @@ export const useEnglishHighFrequencyWordStore = defineStore('english-high-freque
     }
 
     return selectablePools.at(-1)?.[1] ?? null
+  }
+
+  function getPoolWeight(count: number) {
+    return 1 + Math.log2(count)
   }
 
   function getPool(count: number) {

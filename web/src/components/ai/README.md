@@ -36,7 +36,10 @@ import { AiChat, AiModelSelector, AiSessionMenu, type AISessionOption } from '..
 - `draft-storage-key`
 - `disabled` / `disabled-reason`
 - `auto-collapse-intermediate-parts`
+- `auto-scroll`
 - `persisted`
+
+`auto-scroll` 默认关闭，需要生成内容时自动追底的页面显式传 `true`。
 
 ## 公开边界
 
