@@ -330,13 +330,93 @@
       <n-drawer-content title="UAgent 设置" closable>
         <div class="settings-layout">
           <aside class="settings-sidebar">
-            <button type="button" class="settings-nav-item settings-nav-item-active">
+            <button
+              type="button"
+              class="settings-nav-item"
+              :class="{ 'settings-nav-item-active': activeSettingsSection === 'model' }"
+              @click="activeSettingsSection = 'model'"
+            >
+              <span>模型</span>
+              <small>{{ modelDraft.model || '未绑定' }}</small>
+            </button>
+            <button
+              type="button"
+              class="settings-nav-item"
+              :class="{ 'settings-nav-item-active': activeSettingsSection === 'memory' }"
+              @click="activeSettingsSection = 'memory'"
+            >
               <span>记忆</span>
               <small>{{ memoryEnabledDraft ? '开启' : '关闭' }}</small>
             </button>
           </aside>
 
-          <section class="settings-content">
+          <section v-if="activeSettingsSection === 'model'" class="settings-content settings-content-model">
+            <header class="settings-section-head">
+              <div>
+                <h3>模型</h3>
+                <p>这里会同步修改 AI 功能绑定里的 UAgent 主工作台。</p>
+              </div>
+              <span class="save-state" :class="modelBindingDirty ? 'save-state-dirty' : 'save-state-saved'">
+                {{ modelBindingDirty ? '有未保存更改' : '已同步' }}
+              </span>
+            </header>
+
+            <div v-if="loadingModelBinding" class="settings-loading">
+              <n-spin size="small" />
+            </div>
+
+            <template v-else>
+              <div class="setting-row model-setting-row">
+                <div>
+                  <h4 class="settings-item-title">供应商</h4>
+                  <p class="settings-item-copy">{{ selectedModelTemplate?.providerType ?? '请选择模板' }}</p>
+                </div>
+                <n-select
+                  :value="modelDraft.templateId || null"
+                  :options="modelTemplateOptions"
+                  placeholder="选择供应商模板"
+                  :fallback-option="false"
+                  @update:value="handleModelTemplateChange"
+                />
+              </div>
+
+              <div class="setting-row model-setting-row">
+                <div>
+                  <h4 class="settings-item-title">模型</h4>
+                  <p class="settings-item-copy">{{ selectedModelHint }}</p>
+                </div>
+                <n-select
+                  :value="modelDraft.model || null"
+                  :options="modelOptions"
+                  placeholder="选择模型"
+                  :disabled="!modelDraft.templateId"
+                  :fallback-option="false"
+                  @update:value="handleModelChange"
+                />
+              </div>
+
+              <div class="model-binding-current">
+                当前绑定：{{ currentModelBindingText }}
+              </div>
+
+              <n-alert v-if="modelErrorMessage" type="error" :show-icon="false">
+                {{ modelErrorMessage }}
+              </n-alert>
+
+              <div class="settings-actions">
+                <n-button
+                  type="primary"
+                  :disabled="!modelBindingDirty"
+                  :loading="savingModelBinding"
+                  @click="handleSaveModelBinding"
+                >
+                  保存模型
+                </n-button>
+              </div>
+            </template>
+          </section>
+
+          <section v-else class="settings-content">
             <header class="settings-section-head">
               <div>
                 <h3>长期记忆</h3>
@@ -391,6 +471,11 @@ import { useRouter } from 'vue-router'
 
 import type { UAgentScheduleTaskRecord, UAgentSessionRecord } from '../../app/api/uagent'
 import {
+  fetchAiFeatures,
+  saveAiFeatureBinding,
+  type AiTemplate,
+} from '../../app/api/ai'
+import {
   createUAgentScheduleTask,
   deleteUAgentScheduleTask,
   fetchUAgentSettings,
@@ -433,6 +518,16 @@ type TaskDraft = {
   prompt: string
   enabled: boolean
 }
+type SettingsSection = 'model' | 'memory'
+type ModelBindingDraft = {
+  templateId: string
+  model: string
+  temperature: number
+  timeoutMs: number
+}
+type ModelTemplateOption = Pick<AiTemplate, 'id' | 'providerType' | 'name' | 'models' | 'defaultModel'>
+
+const UAGENT_FEATURE_KEY = 'uagent.main'
 
 const router = useRouter()
 const dialog = useDialog()
@@ -450,6 +545,7 @@ const renamingSession = ref(false)
 const deletingSession = ref(false)
 const showTaskDrawer = ref(false)
 const showSettingsDrawer = ref(false)
+const activeSettingsSection = ref<SettingsSection>('model')
 const loadingTasks = ref(false)
 const savingTask = ref(false)
 const deletingTask = ref(false)
@@ -458,6 +554,17 @@ const scheduleTasks = ref<UAgentScheduleTaskRecord[]>([])
 const selectedTaskId = ref('')
 const taskDraft = ref<TaskDraft>(createEmptyTaskDraft())
 const loadingSettings = ref(false)
+const loadingModelBinding = ref(false)
+const savingModelBinding = ref(false)
+const modelTemplates = ref<ModelTemplateOption[]>([])
+const modelBinding = ref<ModelBindingDraft | null>(null)
+const modelDraft = ref<ModelBindingDraft>({
+  templateId: '',
+  model: '',
+  temperature: 0.7,
+  timeoutMs: 30000,
+})
+const modelErrorMessage = ref('')
 const memoryEnabledDraft = ref(true)
 const memoryTextDraft = ref('')
 const memoryMaxChars = ref(10_000)
@@ -512,6 +619,55 @@ const reasoningEffortOptions = computed(() =>
     value: effort,
   })),
 )
+const selectedModelTemplate = computed(() =>
+  modelTemplates.value.find((template) => template.id === modelDraft.value.templateId) ?? null,
+)
+const modelTemplateOptions = computed(() =>
+  modelTemplates.value.map((template) => ({
+    label: template.name,
+    value: template.id,
+  })),
+)
+const modelOptions = computed(() =>
+  (selectedModelTemplate.value?.models ?? []).map((model) => ({
+    label: model.id,
+    value: model.id,
+  })),
+)
+const modelBindingDirty = computed(() => {
+  const binding = modelBinding.value
+
+  if (!binding) {
+    return Boolean(modelDraft.value.templateId || modelDraft.value.model)
+  }
+
+  return (
+    binding.templateId !== modelDraft.value.templateId ||
+    binding.model !== modelDraft.value.model ||
+    binding.temperature !== modelDraft.value.temperature ||
+    binding.timeoutMs !== modelDraft.value.timeoutMs
+  )
+})
+const selectedModelHint = computed(() => {
+  const template = selectedModelTemplate.value
+
+  if (!template) {
+    return '先选择供应商模板。'
+  }
+
+  return `${template.models.length} 个可用模型`
+})
+const currentModelBindingText = computed(() => {
+  const binding = modelBinding.value
+
+  if (!binding) {
+    return '未绑定'
+  }
+
+  const templateName = modelTemplates.value.find((template) => template.id === binding.templateId)?.name ?? '未知模板'
+
+  return `${templateName} / ${binding.model}`
+})
 const sessionMap = computed(() => new Map(store.sessions.map((session) => [session.id, session])))
 const contextMenuItems = computed<AppContextMenuItem[]>(() => ([
   { key: 'rename', label: '重命名' },
@@ -743,11 +899,117 @@ async function handleOpenTaskDrawer() {
 
 async function handleOpenSettingsDrawer() {
   showSettingsDrawer.value = true
-  await refreshUAgentSettingsFromServer({ preserveDirty: true })
+  await Promise.all([
+    refreshUAgentModelBindingFromServer(),
+    refreshUAgentSettingsFromServer({ preserveDirty: true }),
+  ])
 }
 
 function handleSettingsDrawerAfterLeave() {
   void flushPendingMemorySave()
+}
+
+async function refreshUAgentModelBindingFromServer() {
+  loadingModelBinding.value = true
+  modelErrorMessage.value = ''
+
+  try {
+    const data = await fetchAiFeatures()
+    const feature = data.items.find((item) => item.key === UAGENT_FEATURE_KEY) ?? null
+    const binding = feature?.binding ?? null
+    modelTemplates.value = data.templates
+
+    if (!binding) {
+      const fallbackTemplate = data.templates[0] ?? null
+      const fallbackDraft = {
+        templateId: fallbackTemplate?.id ?? '',
+        model: fallbackTemplate?.defaultModel ?? '',
+        temperature: 0.7,
+        timeoutMs: 30000,
+      }
+
+      modelBinding.value = null
+      modelDraft.value = fallbackDraft
+      return
+    }
+
+    const nextBinding = {
+      templateId: binding.templateId,
+      model: binding.model,
+      temperature: binding.temperature,
+      timeoutMs: binding.timeoutMs,
+    }
+
+    modelBinding.value = nextBinding
+    modelDraft.value = { ...nextBinding }
+  } catch (error) {
+    modelErrorMessage.value = getErrorMessage(error, '刷新 UAgent 模型绑定失败。')
+  } finally {
+    loadingModelBinding.value = false
+  }
+}
+
+function handleModelTemplateChange(value: string | null) {
+  const templateId = value ?? ''
+  const template = modelTemplates.value.find((item) => item.id === templateId) ?? null
+  const currentModel = modelDraft.value.model
+
+  modelDraft.value = {
+    ...modelDraft.value,
+    templateId,
+    model: template?.models.some((model) => model.id === currentModel)
+      ? currentModel
+      : (template?.defaultModel ?? ''),
+  }
+}
+
+function handleModelChange(value: string | null) {
+  modelDraft.value = {
+    ...modelDraft.value,
+    model: value ?? '',
+  }
+}
+
+async function handleSaveModelBinding() {
+  if (!modelDraft.value.templateId || !modelDraft.value.model) {
+    modelErrorMessage.value = '请先选择供应商模板和模型。'
+    message.error(modelErrorMessage.value)
+    return
+  }
+
+  savingModelBinding.value = true
+  modelErrorMessage.value = ''
+
+  try {
+    const item = await saveAiFeatureBinding(UAGENT_FEATURE_KEY, {
+      templateId: modelDraft.value.templateId,
+      model: modelDraft.value.model,
+      temperature: modelDraft.value.temperature,
+      timeoutMs: modelDraft.value.timeoutMs,
+    })
+
+    if (!item.binding) {
+      throw new Error('保存后未读取到 UAgent 模型绑定。')
+    }
+
+    const nextBinding = {
+      templateId: item.binding.templateId,
+      model: item.binding.model,
+      temperature: item.binding.temperature,
+      timeoutMs: item.binding.timeoutMs,
+    }
+
+    modelBinding.value = nextBinding
+    modelDraft.value = { ...nextBinding }
+    await store.loadRuntime()
+    await store.refreshSessions({ silent: true })
+    message.success('UAgent 模型已切换。')
+  } catch (error) {
+    modelErrorMessage.value = getErrorMessage(error, '保存 UAgent 模型绑定失败。')
+    message.error(modelErrorMessage.value)
+  } finally {
+    savingModelBinding.value = false
+  }
 }
 
 async function refreshUAgentSettingsFromServer(options: { preserveDirty?: boolean } = {}) {
@@ -1891,6 +2153,9 @@ async function resumeCurrentTaskStream(sessionId: string) {
   min-height: 0;
   padding-right: 8px;
   border-right: 1px solid color-mix(in srgb, var(--n-border-color) 82%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .settings-nav-item {
@@ -1923,6 +2188,11 @@ async function resumeCurrentTaskStream(sessionId: string) {
   display: grid;
   grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   gap: 14px;
+}
+
+.settings-content-model {
+  grid-template-rows: auto auto auto auto minmax(0, 1fr);
+  align-content: start;
 }
 
 .settings-section-head {
@@ -1958,6 +2228,33 @@ async function resumeCurrentTaskStream(sessionId: string) {
 
 .compact-row {
   min-height: 64px;
+}
+
+.model-setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+  align-items: center;
+}
+
+.settings-loading {
+  min-height: 160px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.model-binding-current {
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--n-border-color) 72%, transparent);
+  border-radius: 10px;
+  color: var(--upan-muted-text);
+  font-size: 13px;
+}
+
+.settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
 }
 
 .settings-item-title {

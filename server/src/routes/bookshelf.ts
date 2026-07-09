@@ -68,6 +68,7 @@ import {
   prepareBookshelfReaderAssistantChat,
   getBookshelfReaderAssistantRuntimeInfo,
 } from '../modules/bookshelf/readAgent/runtime'
+import type { ReadAgentOutlineNode } from '../modules/bookshelf/readAgent/types'
 import {
   buildBookshelfPagesMarkdown,
   hasBookshelfPagesMarkdown,
@@ -1466,6 +1467,10 @@ export const bookshelfRoutes: FastifyPluginAsync<{ runtimeMode?: RuntimeMode }> 
             type: 'array',
             items: { type: 'object', additionalProperties: true },
           },
+          outlineItems: {
+            type: 'array',
+            items: { type: 'object', additionalProperties: true },
+          },
         },
         required: ['id', 'currentPage'],
       },
@@ -1851,6 +1856,42 @@ function normalizeAssistantChatInput(bookId: string, slot: BookshelfReadingSlot,
     contextMode: (record.contextMode === 'deep' ? 'deep' : 'nearby') as 'nearby' | 'deep',
     reasoning: normalizeAssistantReasoning(record.reasoning),
     messages: messages as UIMessage[],
+    outlineItems: normalizeAssistantOutlineItems((record as { outlineItems?: unknown }).outlineItems),
+  }
+}
+
+function normalizeAssistantOutlineItems(input: unknown): ReadAgentOutlineNode[] {
+  if (!Array.isArray(input)) {
+    return []
+  }
+
+  return input
+    .map((item) => normalizeAssistantOutlineNode(item))
+    .filter((item): item is ReadAgentOutlineNode => Boolean(item))
+}
+
+function normalizeAssistantOutlineNode(input: unknown): ReadAgentOutlineNode | null {
+  if (typeof input !== 'object' || input === null) {
+    return null
+  }
+
+  const record = input as {
+    label?: unknown
+    pageNumber?: unknown
+    children?: unknown
+  }
+  const label = typeof record.label === 'string' ? record.label.trim() : ''
+
+  if (!label) {
+    return null
+  }
+
+  return {
+    label,
+    pageNumber: typeof record.pageNumber === 'number' && Number.isFinite(record.pageNumber)
+      ? Math.floor(record.pageNumber)
+      : null,
+    children: normalizeAssistantOutlineItems(record.children),
   }
 }
 

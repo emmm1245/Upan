@@ -73,6 +73,7 @@
               <h4 class="card-title">看到这些线索，你应该立刻想到什么？</h4>
               <n-button
                 v-if="showSourceButton"
+                type="success"
                 secondary
                 size="small"
                 class="source-button"

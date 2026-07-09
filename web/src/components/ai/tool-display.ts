@@ -18,6 +18,7 @@ export const TOOL_DISPLAY_NAME_MAP: Record<string, string> = {
   web_fetch_tool: '网页正文',
   book_search_tool: '书内搜索',
   read_book_pages_tool: '读取页码',
+  read_book_outline_tool: '查看目录',
 }
 
 export function readToolDisplayName(toolName: string) {

@@ -10,3 +10,8 @@ export type MineruPagesJson = {
   pages: MineruPage[]
 }
 
+export type ReadAgentOutlineNode = {
+  label: string
+  pageNumber: number | null
+  children: ReadAgentOutlineNode[]
+}

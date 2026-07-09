@@ -71,8 +71,8 @@
               v-if="markdownCopyAvailable"
               secondary
               circle
-              title="复制本页MD"
-              aria-label="复制本页MD"
+              title="复制本页md"
+              aria-label="复制本页md"
               :loading="copyingMarkdown"
               @click="copyCurrentPageMarkdown"
             >
@@ -99,7 +99,7 @@
               <n-icon><Catalog /></n-icon>
             </template>
           </n-button>
-          <n-button secondary circle title="阅读助手" aria-label="阅读助手" @click="showAssistant = true">
+          <n-button secondary circle title="阅读助手" aria-label="阅读助手" @click="openAssistant">
             <template #icon>
               <n-icon><Bot20Filled /></n-icon>
             </template>
@@ -243,7 +243,7 @@
               @update:value="handleCopyNearbyPagesChange"
             />
           </div>
-          <n-text depth="3">复制 MD 或图片时，一并包含当前页前后各一页。</n-text>
+          <n-text depth="3">复制 Markdown 或图片时，一并包含当前页前后各一页。</n-text>
         </div>
 
         <div class="setting-block">
@@ -278,6 +278,7 @@
         :slot="readingSlot"
         :current-page="currentPage"
         :display-page="assistantDisplayPage"
+        :outline-items="outlineItems"
       />
     </template>
 
@@ -343,6 +344,7 @@ const COPY_IMAGE_DPI = 220
 const COPY_IMAGE_MAX_DIMENSION = 3200
 const COPY_IMAGE_MAX_PIXELS = 10_000_000
 const COPY_IMAGE_GAP = 24
+const KEYBOARD_SCROLL_STEP = 72
 
 const loading = ref(false)
 const errorMessage = ref('')
@@ -460,6 +462,7 @@ const maxJumpPage = computed(() => {
 })
 
 onMounted(() => {
+  window.addEventListener('keydown', handleWindowKeyDown)
   window.addEventListener('mousemove', handleWindowMouseMove)
   window.addEventListener('mouseup', handleWindowMouseUp)
   void loadActiveReader()
@@ -504,6 +507,7 @@ watch(() => dockStore.fastSwitchEnabled, (enabled) => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleWindowKeyDown)
   window.removeEventListener('mousemove', handleWindowMouseMove)
   window.removeEventListener('mouseup', handleWindowMouseUp)
 
@@ -1233,6 +1237,28 @@ function scheduleFastOutlineLoad(context: ReaderViewerContext, document: PDFDocu
   }, 180)
 }
 
+function openAssistant() {
+  showAssistant.value = true
+  ensureAssistantOutlineLoaded()
+}
+
+function ensureAssistantOutlineLoaded() {
+  if (outlineItems.value.length > 0 || outlineLoading.value) {
+    return
+  }
+
+  const context = getActiveViewerContext()
+  if (context?.pdfDocument) {
+    void loadFastOutline(context, context.pdfDocument)
+    return
+  }
+
+  const document = getActivePdfDocument()
+  if (document) {
+    void loadOutline(document)
+  }
+}
+
 function openCopyReader() {
   void router.replace({
     path: route.path,
@@ -1339,6 +1365,57 @@ function handleViewerWheel(event: WheelEvent) {
     context.isManualScale = true
     context.currentScale = currentScale.value
   }
+}
+
+function handleWindowKeyDown(event: KeyboardEvent) {
+  if (event.altKey || event.ctrlKey || event.metaKey || isReaderKeyboardInputBlocked(event.target)) {
+    return
+  }
+
+  if (!book.value || showOutline.value || showAssistant.value || showSettings.value) {
+    return
+  }
+
+  const container = getActiveViewerContainer()
+  const offset = getKeyboardScrollOffset(event.key)
+  if (!container || !offset) {
+    return
+  }
+
+  event.preventDefault()
+  container.scrollBy(offset)
+}
+
+function getKeyboardScrollOffset(key: string): ScrollToOptions | null {
+  switch (key.toLowerCase()) {
+    case 'arrowup':
+    case 'w':
+      return { top: -KEYBOARD_SCROLL_STEP }
+    case 'arrowdown':
+    case 's':
+      return { top: KEYBOARD_SCROLL_STEP }
+    case 'arrowleft':
+    case 'a':
+      return { left: -KEYBOARD_SCROLL_STEP }
+    case 'arrowright':
+    case 'd':
+      return { left: KEYBOARD_SCROLL_STEP }
+    default:
+      return null
+  }
+}
+
+function isReaderKeyboardInputBlocked(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) {
+    return false
+  }
+
+  const tagName = target.tagName.toLowerCase()
+  return target.isContentEditable
+    || tagName === 'input'
+    || tagName === 'textarea'
+    || tagName === 'select'
+    || tagName === 'button'
 }
 
 function handleViewerMouseDown(event: MouseEvent) {

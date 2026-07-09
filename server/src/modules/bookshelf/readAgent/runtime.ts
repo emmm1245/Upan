@@ -13,10 +13,10 @@ import type { BookshelfReadingSlot } from '../repository'
 import { getBookshelfMineruJob } from '../mineru-repository'
 import { createReadAgent } from './agent'
 import { buildReadAgentSystemPrompt } from './prompt'
-import { getReadAgentTools, readAgentToolMetas } from './tools'
+import { getReadAgentTools, listReadAgentRuntimeToolMetas, listReadAgentToolMetas } from './tools'
 import { omitMineruImagePlaceholders } from './image-placeholders'
 import { COVER_OFFSET_PAGE_CONTENT, normalizeCoverOffset, toReaderPage, toReaderPageCount } from './page-mapping'
-import type { MineruPagesJson } from './types'
+import type { MineruPagesJson, ReadAgentOutlineNode } from './types'
 
 const READ_AGENT_FEATURE_KEY = 'bookshelf.pdf-reader-assistant'
 
@@ -32,6 +32,7 @@ export async function prepareBookshelfReaderAssistantChat(input: {
     effort: AiReasoningEffort | null
   }
   messages: UIMessage[]
+  outlineItems: ReadAgentOutlineNode[]
   onStepFinish?: Parameters<ReadAgent['stream']>[0]['onStepFinish']
 }) {
   const book = getBookshelfBookById(input.bookId, input.slot)
@@ -51,12 +52,14 @@ export async function prepareBookshelfReaderAssistantChat(input: {
   const runtime = getBookshelfReaderAssistantRuntimeInfo()
   const { template } = resolveAiFeatureConfig(READ_AGENT_FEATURE_KEY)
   const tavilyBinding = getAiApiBindingByKey('tavily')
-  const tools = getReadAgentTools({
+  const toolContext = {
     tavilyApiKey: tavilyBinding?.apiKey ?? '',
     pagesJson,
     currentPage: input.currentPage,
     coverOffset,
-  })
+    outlineItems: input.outlineItems,
+  }
+  const tools = getReadAgentTools(toolContext)
   const agent = createReadAgent({
     template,
     model: runtime.model,
@@ -66,7 +69,7 @@ export async function prepareBookshelfReaderAssistantChat(input: {
       currentPage: toReaderPage(input.currentPage, coverOffset),
       pageCount: toReaderPageCount(pagesJson.pageCount, coverOffset),
       pagesContext,
-      tools: readAgentToolMetas,
+      tools: listReadAgentToolMetas(toolContext),
     }),
     reasoningPreference: {
       ...(input.reasoning.enabled === null ? {} : { enabled: input.reasoning.enabled }),
@@ -90,6 +93,7 @@ export async function prepareBookshelfReaderAssistantChat(input: {
 export function getBookshelfReaderAssistantRuntimeInfo() {
   const { binding, template } = resolveAiFeatureConfig(READ_AGENT_FEATURE_KEY)
   const modelCapability = resolveTemplateModelCapability(template, binding.model)
+  const tavilyBinding = getAiApiBindingByKey('tavily')
 
   return {
     featureKey: READ_AGENT_FEATURE_KEY,
@@ -99,7 +103,9 @@ export function getBookshelfReaderAssistantRuntimeInfo() {
     contextWindowTokens: modelCapability?.contextWindowTokens ?? 128_000,
     providerType: template.providerType,
     reasoningControl: resolveAiReasoningControl(template.providerType, binding.model),
-    tools: readAgentToolMetas,
+    tools: listReadAgentRuntimeToolMetas({
+      tavilyApiKey: tavilyBinding?.apiKey ?? '',
+    }),
   }
 }
 

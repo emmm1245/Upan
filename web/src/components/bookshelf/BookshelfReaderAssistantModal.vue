@@ -111,8 +111,15 @@ import {
 } from '../../app/api/bookshelf'
 import { getErrorMessage } from '../../app/utils/error'
 import { AiChat, AiContextMeter } from '../ai'
+import type { PdfOutlineNode } from '../../app/utils/pdf'
 
 const REASONING_STORAGE_KEY = 'upan.ai-reasoning.bookshelf-reader-assistant'
+
+type AssistantOutlineItem = {
+  label: string
+  pageNumber: number | null
+  children: AssistantOutlineItem[]
+}
 
 const props = defineProps<{
   show: boolean
@@ -120,6 +127,7 @@ const props = defineProps<{
   slot: BookshelfReadingSlot
   currentPage: number
   displayPage: number
+  outlineItems: PdfOutlineNode[]
 }>()
 
 const emit = defineEmits<{
@@ -335,6 +343,7 @@ function createChatTransport() {
         currentPage: props.currentPage,
         contextMode: contextMode.value,
         reasoning: reasoning.value,
+        outlineItems: normalizeOutlineItems(props.outlineItems),
         messages,
         message: messages[messages.length - 1],
       },
@@ -467,6 +476,14 @@ function readPanelSize() {
 
 function createChatId() {
   return `reader-assistant-${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+
+function normalizeOutlineItems(items: PdfOutlineNode[]): AssistantOutlineItem[] {
+  return items.map((item) => ({
+    label: item.label,
+    pageNumber: item.pageNumber,
+    children: normalizeOutlineItems(item.children),
+  }))
 }
 </script>
 
