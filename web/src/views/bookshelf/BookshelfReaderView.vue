@@ -119,7 +119,7 @@
               <n-icon><DualScreenGroup24Regular /></n-icon>
             </template>
           </n-button>
-          <n-button secondary circle title="设置" aria-label="设置" @click="showSettings = true">
+          <n-button secondary circle title="设置" aria-label="设置" @click="openReaderSettings">
             <template #icon>
               <n-icon><SettingsSharp /></n-icon>
             </template>
@@ -248,6 +248,41 @@
 
         <div class="setting-block">
           <div class="setting-row">
+            <div class="setting-title">复制页码范围</div>
+            <n-button
+              secondary
+              type="primary"
+              :disabled="!canCopyPageRange"
+              :loading="copyingPageRange"
+              @click="copyPageRangeMarkdown"
+            >
+              复制
+            </n-button>
+          </div>
+          <div class="setting-range-row">
+            <n-input-number
+              v-model:value="copyRangeStart"
+              class="setting-number-input"
+              :min="1"
+              :max="maxCopyRangePage"
+              :disabled="!markdownCopyAvailable"
+              placeholder="起始"
+            />
+            <span>到</span>
+            <n-input-number
+              v-model:value="copyRangeEnd"
+              class="setting-number-input"
+              :min="1"
+              :max="maxCopyRangePage"
+              :disabled="!markdownCopyAvailable"
+              placeholder="结束"
+            />
+          </div>
+          <n-text depth="3">{{ copyRangeHelpText }}</n-text>
+        </div>
+
+        <div class="setting-block">
+          <div class="setting-row">
             <div class="setting-title">首页修正</div>
             <n-input-number
               class="setting-number-input"
@@ -366,7 +401,10 @@ const findPending = ref(false)
 const markdownCopyAvailable = ref(false)
 const copyingMarkdown = ref(false)
 const copyingImage = ref(false)
+const copyingPageRange = ref(false)
 const copyNearbyPages = ref(readBooleanPreference(COPY_NEARBY_PAGES_STORAGE_KEY, false))
+const copyRangeStart = ref<number | null>(null)
+const copyRangeEnd = ref<number | null>(null)
 const viewerContainerRef = ref<HTMLDivElement | null>(null)
 const viewerRef = ref<HTMLDivElement | null>(null)
 const isManualScale = ref(false)
@@ -380,6 +418,40 @@ const assistantDisplayPage = computed(() => {
   }
   const correctedPage = currentPage.value - book.value.coverOffset
   return Math.max(correctedPage, 0)
+})
+const currentCopyRangePage = computed(() => {
+  if (!book.value) {
+    return 1
+  }
+
+  return book.value.coverOffset > 0
+    ? Math.max(currentPage.value - book.value.coverOffset, 1)
+    : currentPage.value
+})
+const maxCopyRangePage = computed(() => {
+  if (!book.value) {
+    return 1
+  }
+
+  return book.value.coverOffset > 0
+    ? Math.max(book.value.pageCount - book.value.coverOffset, 0)
+    : book.value.pageCount
+})
+const canCopyPageRange = computed(() => {
+  if (!book.value || !markdownCopyAvailable.value || copyingPageRange.value) {
+    return false
+  }
+
+  return isValidCopyRange(copyRangeStart.value, copyRangeEnd.value, maxCopyRangePage.value)
+})
+const copyRangeHelpText = computed(() => {
+  if (!markdownCopyAvailable.value) {
+    return '这本 PDF 还没有可复制的处理结果。'
+  }
+
+  return book.value?.coverOffset
+    ? '已设置首页修正，这里填写修正后的页码。'
+    : '未设置首页修正，这里填写真实页码。'
 })
 const outlineDisplayItems = computed(() => mapOutlineDisplayItems(outlineItems.value))
 
@@ -583,6 +655,17 @@ function getActivePdfViewer() {
 
 function getActiveViewerContainer() {
   return getActiveViewerContext()?.container ?? viewerContainerRef.value
+}
+
+function openReaderSettings() {
+  syncCopyRangeWithCurrentPage()
+  showSettings.value = true
+}
+
+function syncCopyRangeWithCurrentPage() {
+  const page = Math.min(currentCopyRangePage.value, Math.max(maxCopyRangePage.value, 1))
+  copyRangeStart.value = page
+  copyRangeEnd.value = page
 }
 
 function resetSharedReaderState() {
@@ -1694,6 +1777,16 @@ function handleCopyNearbyPagesChange(value: boolean) {
   writeBooleanPreference(COPY_NEARBY_PAGES_STORAGE_KEY, value)
 }
 
+function isValidCopyRange(startPage: number | null, endPage: number | null, maxPage: number) {
+  return startPage != null
+    && endPage != null
+    && Number.isInteger(startPage)
+    && Number.isInteger(endPage)
+    && startPage >= 1
+    && endPage >= startPage
+    && endPage <= maxPage
+}
+
 async function refreshMarkdownCopyAvailability(bookId: string) {
   try {
     markdownCopyAvailable.value = await fetchBookshelfPageMarkdownAvailability(bookId)
@@ -1715,11 +1808,32 @@ async function copyCurrentPageMarkdown() {
       slot: readingSlot.value,
     })
     await navigator.clipboard.writeText(result.markdown)
-    message.success(copyNearbyPages.value && result.pages.length > 1 ? '已复制附近页面 MD。' : '已复制本页 MD。')
+    message.success(copyNearbyPages.value && result.pages.length > 1 ? '已复制附近页面文本。' : '已复制本页文本。')
   } catch (error) {
     message.error(getErrorMessage(error, '复制页面 MD 失败。'))
   } finally {
     copyingMarkdown.value = false
+  }
+}
+
+async function copyPageRangeMarkdown() {
+  if (!book.value || !canCopyPageRange.value || copyRangeStart.value == null || copyRangeEnd.value == null) {
+    return
+  }
+
+  copyingPageRange.value = true
+  try {
+    const result = await fetchBookshelfPageMarkdown(book.value.id, {
+      startPage: copyRangeStart.value,
+      endPage: copyRangeEnd.value,
+      slot: readingSlot.value,
+    })
+    await navigator.clipboard.writeText(result.markdown)
+    message.success(`已复制 ${result.pages.length} 页文本。`)
+  } catch (error) {
+    message.error(getErrorMessage(error, '复制页码范围失败。'))
+  } finally {
+    copyingPageRange.value = false
   }
 }
 
@@ -2369,6 +2483,17 @@ function destroyFastViewer(slot: BookshelfReadingSlot) {
 
 .setting-row :deep(.n-switch) {
   flex: 0 0 auto;
+}
+
+.setting-range-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.setting-range-row span {
+  color: var(--upan-muted-text);
+  font-size: 13px;
 }
 
 .setting-number-input {

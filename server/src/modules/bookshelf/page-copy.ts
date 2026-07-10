@@ -19,19 +19,64 @@ export function buildBookshelfPagesMarkdown(input: {
   coverOffset: number
   includeNearby: boolean
 }) {
-  const pagesJson = readBookshelfMineruPagesJson(input.bookId)
   const coverOffset = normalizeCoverOffset(input.coverOffset)
   const readerPage = toReaderPage(input.currentPage, coverOffset)
   const readerPages = input.includeNearby
     ? [readerPage - 1, readerPage, readerPage + 1]
     : [readerPage]
+  return buildBookshelfReaderPagesMarkdown({
+    bookId: input.bookId,
+    coverOffset,
+    readerPages,
+    currentReaderPage: readerPage,
+  })
+}
+
+export function buildBookshelfPageRangeMarkdown(input: {
+  bookId: string
+  startPage: number
+  endPage: number
+  coverOffset: number
+}) {
+  const coverOffset = normalizeCoverOffset(input.coverOffset)
+  const startReaderPage = coverOffset > 0 ? input.startPage : toReaderPage(input.startPage, coverOffset)
+  const endReaderPage = coverOffset > 0 ? input.endPage : toReaderPage(input.endPage, coverOffset)
+  const readerPages = Array.from(
+    { length: endReaderPage - startReaderPage + 1 },
+    (_, index) => startReaderPage + index,
+  )
+
+  return buildBookshelfReaderPagesMarkdown({
+    bookId: input.bookId,
+    coverOffset,
+    readerPages,
+    currentReaderPage: null,
+  })
+}
+
+export function hasBookshelfPagesMarkdown(bookId: string) {
+  try {
+    readBookshelfMineruPagesJson(bookId)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function buildBookshelfReaderPagesMarkdown(input: {
+  bookId: string
+  coverOffset: number
+  readerPages: number[]
+  currentReaderPage: number | null
+}) {
+  const pagesJson = readBookshelfMineruPagesJson(input.bookId)
   const pageMap = new Map(pagesJson.pages.map((page) => [page.page, page.content]))
-  const pages = Array.from(new Set(readerPages))
+  const pages = Array.from(new Set(input.readerPages))
     .filter((page) => page >= 0)
     .map((page) => {
       const content = readPageContent({
         page,
-        coverOffset,
+        coverOffset: input.coverOffset,
         pageCount: pagesJson.pageCount,
         pageMap,
       })
@@ -39,7 +84,7 @@ export function buildBookshelfPagesMarkdown(input: {
       return content
         ? {
             page,
-            current: page === readerPage,
+            current: page === input.currentReaderPage,
             content,
           }
         : null
@@ -58,15 +103,6 @@ export function buildBookshelfPagesMarkdown(input: {
         return `${title}\n\n${page.content}`
       })
       .join('\n\n'),
-  }
-}
-
-export function hasBookshelfPagesMarkdown(bookId: string) {
-  try {
-    readBookshelfMineruPagesJson(bookId)
-    return true
-  } catch {
-    return false
   }
 }
 

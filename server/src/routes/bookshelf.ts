@@ -70,6 +70,7 @@ import {
 } from '../modules/bookshelf/readAgent/runtime'
 import type { ReadAgentOutlineNode } from '../modules/bookshelf/readAgent/types'
 import {
+  buildBookshelfPageRangeMarkdown,
   buildBookshelfPagesMarkdown,
   hasBookshelfPagesMarkdown,
 } from '../modules/bookshelf/page-copy'
@@ -1286,10 +1287,11 @@ export const bookshelfRoutes: FastifyPluginAsync<{ runtimeMode?: RuntimeMode }> 
         type: 'object',
         properties: {
           page: { type: 'number' },
+          startPage: { type: 'number' },
+          endPage: { type: 'number' },
           includeNearby: { type: 'string' },
           slot: { type: 'string', enum: ['main', 'copy'] },
         },
-        required: ['page'],
       },
       response: {
         200: bookshelfPageMarkdownSchema,
@@ -1300,13 +1302,41 @@ export const bookshelfRoutes: FastifyPluginAsync<{ runtimeMode?: RuntimeMode }> 
   }, async (request, reply) => {
     try {
       const id = String((request.params as { id?: string }).id ?? '')
-      const query = request.query as { page?: number | string; includeNearby?: string }
+      const query = request.query as {
+        page?: number | string
+        startPage?: number | string
+        endPage?: number | string
+        includeNearby?: string
+      }
       const slot = readReadingSlot(request.query)
       const book = id ? getBookshelfBookById(id, slot) : null
 
       if (!book) {
         reply.code(404)
         return { message: '书籍不存在。' }
+      }
+
+      if (query.startPage != null || query.endPage != null) {
+        const startPage = Number(query.startPage)
+        const endPage = Number(query.endPage)
+        const maxRangePage = book.coverOffset > 0 ? book.pageCount - book.coverOffset : book.pageCount
+        if (
+          !Number.isInteger(startPage)
+          || !Number.isInteger(endPage)
+          || startPage < 1
+          || endPage < startPage
+          || endPage > maxRangePage
+        ) {
+          reply.code(400)
+          return { message: '页码范围无效。' }
+        }
+
+        return buildBookshelfPageRangeMarkdown({
+          bookId: id,
+          startPage,
+          endPage,
+          coverOffset: book.coverOffset,
+        })
       }
 
       const page = Number(query.page)

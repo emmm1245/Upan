@@ -198,11 +198,19 @@ export async function fetchBookshelfPageMarkdownAvailability(bookId: string) {
 
 export async function fetchBookshelfPageMarkdown(
   bookId: string,
-  input: { page: number; includeNearby: boolean; slot?: BookshelfReadingSlot },
+  input: {
+    page?: number
+    startPage?: number
+    endPage?: number
+    includeNearby?: boolean
+    slot?: BookshelfReadingSlot
+  },
 ) {
   const response = await apiClient.get<BookshelfPageMarkdownRecord>(`/bookshelf/books/${bookId}/pages/markdown`, {
     params: {
       page: input.page,
+      startPage: input.startPage,
+      endPage: input.endPage,
       includeNearby: input.includeNearby ? 'true' : 'false',
       slot: input.slot ?? 'main',
     },
