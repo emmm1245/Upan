@@ -5,7 +5,7 @@ import path from 'node:path'
 
 import { convertToModelMessages, type FilePart, type ImagePart, type ModelMessage, type TextPart, type ToolSet, type UIMessage } from 'ai'
 
-import { getRuntimePaths } from '../../config/paths'
+import { getRuntimePaths, resolveFlatUploadFilePath } from '../../config/paths'
 import { resolveAiFeatureConfig } from '../ai/provider'
 import { getAiApiBindingByKey } from '../ai/repository'
 import { resolveEnabledMcpTools } from '../mcp/service'
@@ -535,10 +535,11 @@ function removeUAgentSessionUploadedFiles(sessionId: string) {
         continue
       }
 
-      const storedName = path.basename(part.url)
+      const storedName = normalizeUAgentUploadedAssetPath(part.url)
+      const absolutePath = resolveFlatUploadFilePath(runtimePaths.uagentUploadsDir, storedName)
 
-      if (storedName) {
-        uploadedFiles.add(path.join(runtimePaths.uagentUploadsDir, storedName))
+      if (absolutePath) {
+        uploadedFiles.add(absolutePath)
       }
     }
   }
@@ -603,9 +604,9 @@ function readUserAttachmentParts(part: Extract<UIMessage['parts'][number], { typ
     throw new Error('当前仅支持使用 UAgent 本地上传的附件继续对话。')
   }
 
-  const absolutePath = path.resolve(getRuntimePaths().uagentUploadsDir, relativePath)
+  const absolutePath = resolveFlatUploadFilePath(getRuntimePaths().uagentUploadsDir, relativePath)
 
-  if (!fs.existsSync(absolutePath)) {
+  if (!absolutePath || !fs.existsSync(absolutePath)) {
     throw new Error('附件不存在，无法继续对话。')
   }
 

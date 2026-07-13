@@ -65,3 +65,25 @@ export function getRuntimePaths(): RuntimePaths {
     uagentUploadsDir: path.join(uagentRootDir, 'uploads'),
   }
 }
+
+export function resolveFlatUploadFilePath(uploadDir: string, filePath: string) {
+  const normalizedFilePath = filePath.trim()
+
+  if (
+    !normalizedFilePath
+    || path.isAbsolute(normalizedFilePath)
+    || path.basename(normalizedFilePath) !== normalizedFilePath
+  ) {
+    return null
+  }
+
+  const resolvedUploadDir = path.resolve(uploadDir)
+  const resolvedFilePath = path.resolve(resolvedUploadDir, normalizedFilePath)
+  const relativePath = path.relative(resolvedUploadDir, resolvedFilePath)
+
+  if (!relativePath || relativePath === '..' || relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath)) {
+    return null
+  }
+
+  return resolvedFilePath
+}

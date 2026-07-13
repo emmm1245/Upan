@@ -1,5 +1,4 @@
 // 这个文件用于创建 Fastify 应用实例。
-import cors from '@fastify/cors'
 import multipart from '@fastify/multipart'
 import fastifyStatic from '@fastify/static'
 import swagger from '@fastify/swagger'
@@ -34,9 +33,13 @@ export async function buildApp(options: BuildAppOptions = {}) {
     enableDocs = true,
     logger = true,
     rendererDir,
-    runtimeMode = 'legacy-web',
+    runtimeMode = 'embedded',
     ...pathOptions
   } = options
+
+  if (!isEmbeddedRuntimeMode(runtimeMode)) {
+    throw new Error('旧版 Web 运行模式已停用，请通过 Electron 桌面端启动。')
+  }
 
   configureRuntimePaths(pathOptions)
   ensureDatabaseReady()
@@ -60,14 +63,6 @@ export async function buildApp(options: BuildAppOptions = {}) {
   fs.mkdirSync(petAssetsRoot, { recursive: true })
   fs.mkdirSync(mathSolverUploadsRoot, { recursive: true })
   fs.mkdirSync(uagentUploadsRoot, { recursive: true })
-
-  if (!isEmbeddedRuntimeMode(runtimeMode)) {
-    await app.register(cors, {
-      origin: true,
-      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization'],
-    })
-  }
 
   if (enableDocs && !isEmbeddedRuntimeMode(runtimeMode)) {
     await app.register(swagger, {

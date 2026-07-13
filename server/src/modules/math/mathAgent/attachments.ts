@@ -4,7 +4,7 @@ import path from 'node:path'
 
 import type { ImagePart, UIMessage } from 'ai'
 
-import { getRuntimePaths } from '../../../config/paths'
+import { getRuntimePaths, resolveFlatUploadFilePath } from '../../../config/paths'
 import type { MathSolverAttachmentRecord } from '../solver-repository'
 import type { MathSolverChatInput } from '../solver-validation'
 
@@ -13,9 +13,9 @@ export const MATH_AGENT_UPLOAD_PUBLIC_PREFIX = '/assets/math-solver/uploads/'
 export function persistMathAgentImageAttachment(part: Extract<MathSolverChatInput['message']['parts'][number], { type: 'file' }>) {
   const runtimePaths = getRuntimePaths()
   const relativeFilePath = normalizeMathAgentUploadedAssetPath(part.url)
-  const absoluteFilePath = path.resolve(runtimePaths.mathSolverUploadsDir, relativeFilePath)
+  const absoluteFilePath = resolveFlatUploadFilePath(runtimePaths.mathSolverUploadsDir, relativeFilePath)
 
-  if (!fs.existsSync(absoluteFilePath)) {
+  if (!absoluteFilePath || !fs.existsSync(absoluteFilePath)) {
     throw new Error('图片附件不存在，无法继续提问。')
   }
 
@@ -34,9 +34,9 @@ export function buildMathAgentPublicAttachmentUrl(relativePath: string) {
 }
 
 export function readMathAgentImagePart(attachment: MathSolverAttachmentRecord): ImagePart | null {
-  const absolutePath = path.resolve(getRuntimePaths().mathSolverUploadsDir, attachment.filePath)
+  const absolutePath = resolveFlatUploadFilePath(getRuntimePaths().mathSolverUploadsDir, attachment.filePath)
 
-  if (!fs.existsSync(absolutePath)) {
+  if (!absolutePath || !fs.existsSync(absolutePath)) {
     return null
   }
 
@@ -51,9 +51,9 @@ export function removeMathAgentSessionUploadedFiles(attachments: MathSolverAttac
   const runtimePaths = getRuntimePaths()
 
   for (const attachment of attachments) {
-    const absolutePath = path.resolve(runtimePaths.mathSolverUploadsDir, attachment.filePath)
+    const absolutePath = resolveFlatUploadFilePath(runtimePaths.mathSolverUploadsDir, attachment.filePath)
 
-    if (fs.existsSync(absolutePath)) {
+    if (absolutePath && fs.existsSync(absolutePath)) {
       fs.rmSync(absolutePath, { force: true })
     }
   }
