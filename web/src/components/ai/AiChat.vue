@@ -126,6 +126,7 @@ const props = withDefaults(defineProps<{
   attachmentTriggerTooltip?: string
   hiddenMessageIds?: string[]
   showComposer?: boolean
+  stopRequest?: () => Promise<void> | void
 }>(), {
   chatInstance: undefined,
   disabled: false,
@@ -145,6 +146,7 @@ const props = withDefaults(defineProps<{
   attachmentTriggerTooltip: '添加图片',
   hiddenMessageIds: () => [],
   showComposer: true,
+  stopRequest: undefined,
 })
 
 const emit = defineEmits<{
@@ -317,7 +319,10 @@ async function handleSubmit() {
 }
 
 async function handleStop() {
-  await chat.stop()
+  await Promise.allSettled([
+    Promise.resolve(props.stopRequest?.()),
+    chat.stop(),
+  ])
 }
 
 function handlePickFiles() {

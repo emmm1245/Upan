@@ -11,6 +11,7 @@ import { pipeUIMessageStreamToResponse, type UIMessageChunk } from 'ai'
 import { getRuntimePaths } from '../config/paths'
 import { buildStreamResponseHeaders, type RuntimeMode } from '../config/runtime-mode'
 import {
+  cancelActiveUAgentRun,
   createUAgentSessionRecord,
   deleteUAgentSessionRecord,
   getUAgentRuntimeInfo,
@@ -19,6 +20,7 @@ import {
   prepareUAgentChat,
   renameUAgentSessionRecord,
 } from '../modules/uagent/runtime'
+import { UAGENT_MAX_ATTACHMENT_FILE_BYTES } from '../modules/uagent/constants'
 import {
   normalizeUAgentChatInput,
   normalizeUAgentScheduleTaskInput,
@@ -253,7 +255,13 @@ export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = as
     let targetPath = ''
 
     try {
-      const parts = request.parts()
+      const parts = request.parts({
+        limits: {
+          files: 1,
+          fileSize: UAGENT_MAX_ATTACHMENT_FILE_BYTES,
+          parts: 2,
+        },
+      })
       let uploadedFile: MultipartFile | null = null
 
       for await (const part of parts) {
@@ -987,6 +995,29 @@ export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = as
     }
   })
 
+  app.post('/sessions/:id/stop', {
+    schema: {
+      tags: ['UAgent'],
+      summary: '停止当前 UAgent 运行',
+      params: {
+        type: 'object',
+        properties: { id: { type: 'string' } },
+        required: ['id'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: { ok: { type: 'boolean' } },
+          required: ['ok'],
+        },
+      },
+    },
+  }, async (request) => {
+    const sessionId = String((request.params as { id?: string }).id ?? '')
+    cancelActiveUAgentRun(sessionId)
+    return { ok: true }
+  })
+
   app.post('/chat', {
     schema: {
       tags: ['UAgent'],
@@ -1095,7 +1126,11 @@ async function cacheUAgentChatRunStream(
     }
 
     const run = getUAgentRunById(runId)
-    const runStatus = run?.status === 'failed' ? 'failed' : 'completed'
+    const runStatus = run?.status === 'failed'
+      ? 'failed'
+      : run?.status === 'cancelled'
+        ? 'cancelled'
+        : 'completed'
 
     closeUAgentRunStream(runId)
     emitUAgentRunEvent({

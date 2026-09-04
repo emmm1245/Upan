@@ -11,7 +11,11 @@ import { getAiApiBindingByKey } from '../ai/repository'
 import { resolveEnabledMcpTools } from '../mcp/service'
 import { resolveAiReasoningControl, type AiReasoningControl } from '../ai/reasoning-controls'
 import { createUAgentMainAgent } from './agent'
-import { UAGENT_MAX_SUBAGENTS_PER_RUN } from './constants'
+import {
+  UAGENT_MAX_ATTACHMENT_FILES,
+  UAGENT_MAX_ATTACHMENT_TOTAL_BYTES,
+  UAGENT_MAX_SUBAGENTS_PER_RUN,
+} from './constants'
 import { readUAgentSettings } from './settings'
 import {
   hasUAgentHistoryCleanupChanges,
@@ -26,6 +30,7 @@ import {
   createUAgentSession,
   deleteUAgentSession,
   getNextUAgentRunEventSeq,
+  getUAgentRunById,
   getUAgentSessionById,
   listUAgentRunEvents,
   listUAgentRunsBySessionId,
@@ -36,6 +41,8 @@ import {
   type UAgentSessionRecord,
 } from './repository'
 import type { UAgentChatInput, UAgentSessionCreateInput, UAgentSessionRenameInput } from './validation'
+
+const activeUAgentRuns = new Map<string, { runId: string; controller: AbortController }>()
 
 const UAGENT_FEATURE_KEY = 'uagent.main'
 const DEFAULT_SESSION_TITLE = '新会话'
@@ -158,9 +165,11 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
     throw new Error('UAgent 会话不存在。')
   }
 
+  const runId = randomUUID()
+  cancelActiveUAgentRun(input.id)
+  const controller = new AbortController()
   const runtime = getUAgentRuntimeInfo()
   const settings = readUAgentSettings()
-  const runId = randomUUID()
   const now = new Date().toISOString()
   const userPrompt = readUserPrompt(input.message)
   const nextTitle = session.title && session.title !== DEFAULT_SESSION_TITLE
@@ -201,7 +210,15 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
   }
   const localTools = getUAgentTools(baseToolContext)
   const localToolMetas = listUAgentToolMetas(baseToolContext)
-  const mcpTools = await resolveEnabledMcpTools()
+  activeUAgentRuns.set(input.id, { runId, controller })
+  let mcpTools: Awaited<ReturnType<typeof resolveEnabledMcpTools>>
+  try {
+    mcpTools = await resolveEnabledMcpTools(controller.signal)
+    controller.signal.throwIfAborted()
+  } catch (error) {
+    clearActiveUAgentRun(input.id, runId)
+    throw error
+  }
   const tools = mergeToolSets(localTools, mcpTools.tools)
 
   createUAgentRun({
@@ -282,6 +299,7 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
 
     const result = await agent.stream({
       messages: modelMessages,
+      abortSignal: controller.signal,
       onStepFinish: async ({ stepNumber, finishReason, usage, toolCalls, toolResults }) => {
         updateUAgentRun(runId, {
           stepCount: stepNumber + 1,
@@ -318,6 +336,12 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
       originalMessages,
       result,
       onFinish: ({ responseMessage }: { responseMessage: UIMessage }) => {
+        if (getUAgentRunById(runId)?.status === 'cancelled') {
+          clearActiveUAgentRun(session.id, runId)
+          void mcpTools.close()
+          return
+        }
+
         const finishedAt = new Date().toISOString()
         const persistedMessage = sanitizeAssistantMessageForHistory(responseMessage)
 
@@ -334,18 +358,25 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
           updatedAt: finishedAt,
         })
 
-        updateUAgentSession(session.id, {
+        updateSessionForCurrentRun(session.id, runId, {
           templateId: runtime.templateId,
           model: runtime.model,
-          lastRunId: runId,
           lastRunStatus: 'completed',
           lastMessageAt: finishedAt,
           updatedAt: finishedAt,
         })
 
+        clearActiveUAgentRun(session.id, runId)
         void mcpTools.close()
       },
       onError: (error: unknown) => {
+        if (controller.signal.aborted) {
+          markUAgentRunCancelled(session.id, runId)
+          clearActiveUAgentRun(session.id, runId)
+          void mcpTools.close()
+          return 'UAgent 运行已停止。'
+        }
+
         const finishedAt = new Date().toISOString()
         const errorMessage = error instanceof Error ? error.message : 'UAgent 响应失败。'
 
@@ -360,21 +391,28 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
           updatedAt: finishedAt,
         })
 
-        updateUAgentSession(session.id, {
+        updateSessionForCurrentRun(session.id, runId, {
           templateId: runtime.templateId,
           model: runtime.model,
-          lastRunId: runId,
           lastRunStatus: 'failed',
           lastMessageAt: finishedAt,
           updatedAt: finishedAt,
         })
 
+        clearActiveUAgentRun(session.id, runId)
         void mcpTools.close()
 
         return errorMessage
       },
     }
   } catch (error) {
+    if (controller.signal.aborted) {
+      markUAgentRunCancelled(session.id, runId)
+      clearActiveUAgentRun(session.id, runId)
+      await mcpTools.close()
+      throw error
+    }
+
     const finishedAt = new Date().toISOString()
     const errorMessage = error instanceof Error ? error.message : 'UAgent 响应失败。'
 
@@ -389,17 +427,78 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
       updatedAt: finishedAt,
     })
 
-    updateUAgentSession(session.id, {
+    updateSessionForCurrentRun(session.id, runId, {
       templateId: runtime.templateId,
       model: runtime.model,
-      lastRunId: runId,
       lastRunStatus: 'failed',
       lastMessageAt: finishedAt,
       updatedAt: finishedAt,
     })
 
+    clearActiveUAgentRun(session.id, runId)
     await mcpTools.close()
     throw error
+  }
+}
+
+export function cancelActiveUAgentRun(sessionId: string) {
+  const activeRun = activeUAgentRuns.get(sessionId)
+
+  if (!activeRun) {
+    return false
+  }
+
+  activeRun.controller.abort(new Error('UAgent 运行已停止。'))
+  markUAgentRunCancelled(sessionId, activeRun.runId)
+  clearActiveUAgentRun(sessionId, activeRun.runId)
+  return true
+}
+
+export function cancelAllActiveUAgentRuns() {
+  for (const sessionId of [...activeUAgentRuns.keys()]) {
+    cancelActiveUAgentRun(sessionId)
+  }
+}
+
+function markUAgentRunCancelled(sessionId: string, runId: string) {
+  const run = getUAgentRunById(runId)
+
+  if (!run || run.status === 'cancelled' || run.status === 'completed' || run.status === 'failed') {
+    return
+  }
+
+  const finishedAt = new Date().toISOString()
+  appendRunEvent(runId, sessionId, 'run-cancelled', { status: 'cancelled' })
+  updateUAgentRun(runId, {
+    status: 'cancelled',
+    finishedAt,
+    updatedAt: finishedAt,
+  })
+  updateSessionForCurrentRun(sessionId, runId, {
+    lastRunStatus: 'cancelled',
+    lastMessageAt: finishedAt,
+    updatedAt: finishedAt,
+  })
+}
+
+function updateSessionForCurrentRun(
+  sessionId: string,
+  runId: string,
+  input: Omit<Parameters<typeof updateUAgentSession>[1], 'lastRunId'>,
+) {
+  if (getUAgentSessionById(sessionId)?.lastRunId !== runId) {
+    return null
+  }
+
+  return updateUAgentSession(sessionId, {
+    ...input,
+    lastRunId: runId,
+  })
+}
+
+function clearActiveUAgentRun(sessionId: string, runId: string) {
+  if (activeUAgentRuns.get(sessionId)?.runId === runId) {
+    activeUAgentRuns.delete(sessionId)
   }
 }
 
@@ -553,10 +652,11 @@ function removeUAgentSessionUploadedFiles(sessionId: string) {
 
 async function convertUAgentMessagesToModelMessages(messages: UIMessage[]) {
   const modelMessages: ModelMessage[] = []
+  const allowedAttachmentUrls = selectAttachmentUrlsForModel(messages)
 
   for (const message of messages) {
     if (requiresLocalAttachmentResolution(message)) {
-      modelMessages.push(convertUAgentUserMessageToModelMessage(message))
+      modelMessages.push(await convertUAgentUserMessageToModelMessage(message, allowedAttachmentUrls))
       continue
     }
 
@@ -574,7 +674,7 @@ function requiresLocalAttachmentResolution(message: UIMessage) {
   return message.role === 'user' && message.parts.some((part) => part.type === 'file')
 }
 
-function convertUAgentUserMessageToModelMessage(message: UIMessage): ModelMessage {
+async function convertUAgentUserMessageToModelMessage(message: UIMessage, allowedAttachmentUrls: Set<string>): Promise<ModelMessage> {
   const content: Array<TextPart | FilePart | ImagePart> = []
 
   for (const part of message.parts) {
@@ -587,7 +687,14 @@ function convertUAgentUserMessageToModelMessage(message: UIMessage): ModelMessag
     }
 
     if (part.type === 'file') {
-      content.push(...readUserAttachmentParts(part))
+      if (!allowedAttachmentUrls.has(part.url)) {
+        content.push({
+          type: 'text',
+          text: `[附件 ${part.filename || '未命名文件'} 超出本轮历史附件数量或总大小限制，未载入模型。]`,
+        })
+        continue
+      }
+      content.push(...await readUserAttachmentParts(part))
     }
   }
 
@@ -597,7 +704,7 @@ function convertUAgentUserMessageToModelMessage(message: UIMessage): ModelMessag
   } satisfies ModelMessage
 }
 
-function readUserAttachmentParts(part: Extract<UIMessage['parts'][number], { type: 'file' }>) {
+async function readUserAttachmentParts(part: Extract<UIMessage['parts'][number], { type: 'file' }>) {
   const relativePath = normalizeUAgentUploadedAssetPath(part.url)
 
   if (!relativePath) {
@@ -610,7 +717,7 @@ function readUserAttachmentParts(part: Extract<UIMessage['parts'][number], { typ
     throw new Error('附件不存在，无法继续对话。')
   }
 
-  const buffer = fs.readFileSync(absolutePath)
+  const buffer = await fs.promises.readFile(absolutePath)
   const filename = part.filename || path.basename(relativePath)
 
   if (part.mediaType.startsWith('image/')) {
@@ -638,6 +745,39 @@ function readUserAttachmentParts(part: Extract<UIMessage['parts'][number], { typ
   }
 
   throw new Error('UAgent 当前支持图片、PDF、txt、md、csv、json 附件；暂不支持 Office 文档。')
+}
+
+function selectAttachmentUrlsForModel(messages: UIMessage[]) {
+  const allowedUrls = new Set<string>()
+  let totalBytes = 0
+
+  for (let messageIndex = messages.length - 1; messageIndex >= 0; messageIndex -= 1) {
+    const message = messages[messageIndex]!
+    for (let partIndex = message.parts.length - 1; partIndex >= 0; partIndex -= 1) {
+      const part = message.parts[partIndex]!
+      if (part.type !== 'file' || allowedUrls.has(part.url) || allowedUrls.size >= UAGENT_MAX_ATTACHMENT_FILES) {
+        continue
+      }
+
+      const relativePath = normalizeUAgentUploadedAssetPath(part.url)
+      const absolutePath = relativePath
+        ? resolveFlatUploadFilePath(getRuntimePaths().uagentUploadsDir, relativePath)
+        : null
+      if (!absolutePath || !fs.existsSync(absolutePath)) {
+        continue
+      }
+
+      const fileBytes = fs.statSync(absolutePath).size
+      if (totalBytes + fileBytes > UAGENT_MAX_ATTACHMENT_TOTAL_BYTES) {
+        continue
+      }
+
+      allowedUrls.add(part.url)
+      totalBytes += fileBytes
+    }
+  }
+
+  return allowedUrls
 }
 
 function normalizeUAgentUploadedAssetPath(url: string) {

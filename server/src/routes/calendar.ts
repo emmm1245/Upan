@@ -262,7 +262,7 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
   app.get('/reminders/due', {
     schema: {
       tags: ['Calendar'],
-      summary: '读取今天已到点且未提醒的日程',
+      summary: '读取已到点且未提醒的日程',
       response: {
         200: {
           type: 'object',

@@ -15,6 +15,7 @@
           </div>
           <BookshelfReaderDock />
           <CalendarReminderRuntime />
+          <EnglishMaimemoSyncRuntime />
           <PomodoroRuntime />
           <PetRuntime />
         </div>
@@ -39,6 +40,7 @@ import { useBookshelfReaderDockStore } from './app/store/bookshelf-reader-dock'
 import BookshelfReaderDock from './components/bookshelf/BookshelfReaderDock.vue'
 import CalendarReminderRuntime from './components/calendar/CalendarReminderRuntime.vue'
 import DesktopTitleBar from './components/desktop/DesktopTitleBar.vue'
+import EnglishMaimemoSyncRuntime from './components/english/EnglishMaimemoSyncRuntime.vue'
 import PomodoroRuntime from './components/pomodoro/PomodoroRuntime.vue'
 import PetRuntime from './modules/pet/runtime/PetRuntime.vue'
 import { useUiStore } from './app/store/ui'

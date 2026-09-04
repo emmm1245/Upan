@@ -1,4 +1,6 @@
 // 这个文件用于封装英语模块的词典、生词和文章数据读写逻辑。
+import { randomUUID } from 'node:crypto'
+
 import { getDatabase } from '../../db/database'
 import {
   applyEnglishReview,
@@ -474,6 +476,39 @@ export function listEnglishWordDateGroups(): EnglishWordDateGroup[] {
     words: Array.from(new Set(words)),
     count: words.length,
   }))
+}
+
+export function submitEnglishReviewFeedbackWithNotebook(input: {
+  word: string
+  rating: EnglishReviewRating
+  nowIso: string
+  autoAddToNotebook: boolean
+}) {
+  const db = getDatabase()
+  const submit = db.transaction(() => {
+    const item = submitEnglishReviewFeedback(input)
+    let addedToNotebook = false
+
+    if (input.autoAddToNotebook && input.rating === 'forgot') {
+      const createdDate = input.nowIso.slice(0, 10)
+      const exists = db.prepare(`
+        SELECT 1
+        FROM english_words
+        WHERE lower(word) = lower(?)
+          AND substr(created_at, 1, 10) = ?
+        LIMIT 1
+      `).get(input.word, createdDate)
+
+      if (!exists) {
+        createEnglishWord(randomUUID(), { word: input.word }, input.nowIso)
+        addedToNotebook = true
+      }
+    }
+
+    return { item, addedToNotebook }
+  })
+
+  return submit()
 }
 
 export function listHighFrequencyEnglishWordsByRecentRecordDays(limitDays = 7): EnglishHighFrequencyWordItem[] {

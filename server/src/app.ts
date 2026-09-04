@@ -19,7 +19,7 @@ import { genericModuleRoutes } from './routes/generic-modules'
 import { mathRoutes } from './routes/math'
 import { petRoutes } from './routes/pet'
 import { uagentRoutes } from './routes/uagent'
-import { startUAgentTaskScheduler } from './modules/uagent/scheduler'
+import { startUAgentTaskScheduler, stopUAgentTaskScheduler } from './modules/uagent/scheduler'
 
 export type BuildAppOptions = RuntimePathOptions & {
   enableDocs?: boolean
@@ -199,6 +199,9 @@ export async function buildApp(options: BuildAppOptions = {}) {
     runtimeMode,
   })
 
+  app.addHook('onClose', async () => {
+    await stopUAgentTaskScheduler()
+  })
   startUAgentTaskScheduler()
 
   await app.register(bookshelfRoutes, {

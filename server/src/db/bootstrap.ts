@@ -159,6 +159,12 @@ export function ensureAiApiBindingsTable(db: Database.Database) {
     updated_at: now,
   })
 
+  insertBinding.run({
+    binding_key: 'maimemo',
+    api_key: '',
+    updated_at: now,
+  })
+
   const tavilyBinding = db
     .prepare('SELECT api_key FROM ai_api_bindings WHERE binding_key = ?')
     .get('tavily') as { api_key: string } | undefined

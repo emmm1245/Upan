@@ -105,6 +105,7 @@
                 :disabled="Boolean(store.runtimeError)"
                 :disabled-reason="store.runtimeError"
                 :upload-file="uploadUAgentFile"
+                :stop-request="store.stopCurrentRun"
                 :draft-storage-key="`upan.uagent.draft.${store.currentDetail.session.id}`"
                 empty-text="请输入你的任务。"
                 input-placeholder="把任务交给 UAgent~"

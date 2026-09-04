@@ -36,6 +36,9 @@ export type CalendarEventOccurrence = CalendarEventRecord & {
   notified: boolean
 }
 
+const MAX_REMINDER_ADVANCE_MINUTES = 72 * 60 + 59
+const REMINDER_CATCH_UP_WINDOW_MS = 24 * 60 * 60 * 1000
+
 type CalendarEventRow = {
   id: string
   title: string
@@ -208,16 +211,19 @@ export function setCalendarOccurrenceCompleted(eventId: string, occurrenceDate: 
 }
 
 export function listDueCalendarReminders(now = new Date()) {
-  const today = formatDateOnly(now)
-  const occurrences = listCalendarOccurrences(today, today)
   const nowTime = now.getTime()
+  const rangeFrom = formatDateOnly(new Date(nowTime - REMINDER_CATCH_UP_WINDOW_MS))
+  const rangeTo = formatDateOnly(new Date(nowTime + MAX_REMINDER_ADVANCE_MINUTES * 60 * 1000))
+  const occurrences = listCalendarOccurrences(rangeFrom, rangeTo)
+  const oldestReminderTime = nowTime - REMINDER_CATCH_UP_WINDOW_MS
 
   return occurrences.filter((item) =>
     item.reminderEnabled
     && !item.completed
     && item.reminderAt
     && !item.notified
-    && new Date(item.reminderAt).getTime() <= nowTime,
+    && new Date(item.reminderAt).getTime() <= nowTime
+    && new Date(item.reminderAt).getTime() >= oldestReminderTime,
   )
 }
 

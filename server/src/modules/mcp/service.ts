@@ -7,6 +7,10 @@ import { createRequire } from 'node:module'
 import { listEnabledAiMcpServers, type AiMcpServerRecord } from './repository'
 import type { AiMcpServerConfigInput } from './validation'
 
+const MCP_CONNECT_TIMEOUT_MS = 10_000
+const MCP_OPERATION_TIMEOUT_MS = 8_000
+const MCP_CONNECT_CONCURRENCY = 3
+
 const require = createRequire(__filename)
 const { Experimental_StdioMCPTransport } = require('@ai-sdk/mcp/mcp-stdio') as {
   Experimental_StdioMCPTransport: new (config: {
@@ -85,11 +89,14 @@ export async function testAiMcpServerConnection(config: AiMcpServerConfigInput) 
   }
 }
 
-export async function resolveEnabledMcpTools() {
-  return resolveMcpToolsFromServers(listEnabledAiMcpServers())
+export async function resolveEnabledMcpTools(abortSignal?: AbortSignal) {
+  return resolveMcpToolsFromServers(listEnabledAiMcpServers(), abortSignal)
 }
 
-async function resolveMcpToolsFromServers(servers: AiMcpServerRecord[]): Promise<ResolvedMcpToolsResult> {
+async function resolveMcpToolsFromServers(
+  servers: AiMcpServerRecord[],
+  abortSignal?: AbortSignal,
+): Promise<ResolvedMcpToolsResult> {
   const clients: MCPClient[] = []
   const mergedTools: ToolSet = {}
   const toolMetas: ResolvedMcpToolsResult['toolMetas'] = []
@@ -98,8 +105,13 @@ async function resolveMcpToolsFromServers(servers: AiMcpServerRecord[]): Promise
   const serverMetas: ResolvedMcpToolsResult['serverMetas'] = []
   const diagnostics: ResolvedMcpToolsResult['diagnostics'] = []
 
-  for (const server of servers) {
-    const snapshot = await resolveServerSnapshot(server)
+  const snapshots = await mapWithConcurrency(
+    servers,
+    MCP_CONNECT_CONCURRENCY,
+    (server) => resolveServerSnapshot(server, abortSignal),
+  )
+
+  for (const snapshot of snapshots) {
 
     if (snapshot.status === 'attached') {
       clients.push(snapshot.client)
@@ -138,22 +150,35 @@ async function resolveMcpToolsFromServers(servers: AiMcpServerRecord[]): Promise
   }
 }
 
-async function resolveServerSnapshot(server: AiMcpServerRecord) {
+async function resolveServerSnapshot(server: AiMcpServerRecord, abortSignal?: AbortSignal) {
   let lastError: unknown = null
 
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     let client: MCPClient | null = null
 
     try {
-      client = await createClient(server.config)
-      const definitions = await client.listTools()
+      abortSignal?.throwIfAborted()
+      client = await withTimeout(
+        createClient(server.config),
+        MCP_CONNECT_TIMEOUT_MS,
+        `连接 MCP 服务「${server.name}」超时。`,
+        (lateClient) => lateClient.close(),
+      )
+      abortSignal?.throwIfAborted()
+      const definitions = await withTimeout(
+        client.listTools(),
+        MCP_OPERATION_TIMEOUT_MS,
+        `读取 MCP 服务「${server.name}」工具超时。`,
+      )
       const filteredDefinitions = definitions.tools.filter((tool) => server.allowedTools.includes(tool.name))
       const rawTools = client.toolsFromDefinitions({
         ...definitions,
         tools: filteredDefinitions,
       })
-      const promptsResult = await readMcpPrompts(client)
-      const resourcesResult = await readMcpResources(client)
+      const [promptsResult, resourcesResult] = await Promise.all([
+        readMcpPrompts(client),
+        readMcpResources(client),
+      ])
       const tools: ToolSet = {}
       const toolMetas: ResolvedMcpToolsResult['toolMetas'] = []
 
@@ -268,7 +293,11 @@ function buildAttachMessage(toolCount: number, promptCount: number, resourceCoun
 
 async function readMcpPrompts(client: MCPClient) {
   try {
-    const result = await client.experimental_listPrompts()
+    const result = await withTimeout(
+      client.experimental_listPrompts(),
+      MCP_OPERATION_TIMEOUT_MS,
+      '读取 MCP prompts 超时。',
+    )
     return {
       prompts: result.prompts,
     }
@@ -281,7 +310,11 @@ async function readMcpPrompts(client: MCPClient) {
 
 async function readMcpResources(client: MCPClient) {
   try {
-    const result = await client.listResources()
+    const result = await withTimeout(
+      client.listResources(),
+      MCP_OPERATION_TIMEOUT_MS,
+      '读取 MCP resources 超时。',
+    )
     return {
       resources: result.resources,
     }
@@ -353,4 +386,60 @@ function resolveStdioConfig(config: Extract<AiMcpServerConfigInput, { type: 'std
     args: ['/c', 'npx', ...config.args],
     ...(Object.keys(config.env).length > 0 ? { env: config.env } : {}),
   }
+}
+
+async function mapWithConcurrency<TInput, TOutput>(
+  items: TInput[],
+  concurrency: number,
+  mapper: (item: TInput) => Promise<TOutput>,
+) {
+  const results = new Array<TOutput>(items.length)
+  let nextIndex = 0
+
+  async function runWorker() {
+    while (nextIndex < items.length) {
+      const index = nextIndex
+      nextIndex += 1
+      results[index] = await mapper(items[index]!)
+    }
+  }
+
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, items.length) }, () => runWorker()),
+  )
+  return results
+}
+
+function withTimeout<T>(
+  promise: PromiseLike<T>,
+  timeoutMs: number,
+  message: string,
+  onLateValue?: (value: T) => Promise<unknown> | unknown,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false
+    const timer = setTimeout(() => {
+      settled = true
+      reject(new Error(message))
+    }, timeoutMs)
+
+    Promise.resolve(promise).then(
+      (value) => {
+        clearTimeout(timer)
+        if (settled) {
+          void onLateValue?.(value)
+          return
+        }
+        settled = true
+        resolve(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        if (!settled) {
+          settled = true
+          reject(error)
+        }
+      },
+    )
+  })
 }

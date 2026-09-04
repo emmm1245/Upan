@@ -1,6 +1,4 @@
 // 这个文件用于注册英语总览、词典和背诵相关路由。
-import { randomUUID } from 'node:crypto'
-
 import type { FastifyPluginAsync } from 'fastify'
 
 import { buildStreamResponseHeaders, type RuntimeMode } from '../../config/runtime-mode'
@@ -8,14 +6,13 @@ import { streamEnglishReviewExampleByAi } from '../../modules/english/ai-review-
 import { lookupEnglishWordByAi, streamEnglishWordLookupByAi } from '../../modules/english/ai-word-lookup'
 import {
   buildEnglishDictationSession,
-  createEnglishWord,
   deleteEnglishAiDictionaryWord,
   findEnglishAiDictionaryWord,
   findEnglishDictionaryLookup,
   getEnglishOverviewStats,
   getEnglishReviewSession,
   listEnglishWordDateGroups,
-  submitEnglishReviewFeedback,
+  submitEnglishReviewFeedbackWithNotebook,
   upsertEnglishAiDictionaryWord,
 } from '../../modules/english/repository'
 import {
@@ -436,26 +433,20 @@ export const englishDictionaryReviewRoutes: FastifyPluginAsync<{ runtimeMode: Ru
   }, async (request, reply) => {
     try {
       const input = normalizeEnglishReviewFeedbackInput(request.body)
-      const item = submitEnglishReviewFeedback({
+      const result = submitEnglishReviewFeedbackWithNotebook({
         word: input.word,
         rating: input.rating,
         nowIso: new Date().toISOString(),
+        autoAddToNotebook: input.autoAddToNotebook,
       })
 
-      if (!item) {
+      if (!result.item) {
         throw new Error('更新复习进度失败。')
       }
 
-      let addedToNotebook = false
-
-      if (input.autoAddToNotebook && input.rating === 'forgot') {
-        createEnglishWord(randomUUID(), { word: input.word }, new Date().toISOString())
-        addedToNotebook = true
-      }
-
       return {
-        item,
-        addedToNotebook,
+        item: result.item,
+        addedToNotebook: result.addedToNotebook,
       }
     } catch (error) {
       reply.code(400)

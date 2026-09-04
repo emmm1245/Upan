@@ -13,6 +13,7 @@ import {
   fetchUAgentSession,
   fetchUAgentSessions,
   renameUAgentSession,
+  stopUAgentSessionRun,
   type UAgentReasoningInput,
   type UAgentRuntimeRecord,
   type UAgentSessionDetailRecord,
@@ -193,6 +194,15 @@ export const useUAgentStore = defineStore('uagent', () => {
     writeCachedSessionId('')
   }
 
+  async function stopCurrentRun() {
+    if (!currentSessionId.value) {
+      return
+    }
+
+    await stopUAgentSessionRun(currentSessionId.value)
+    markSessionRunStatus(currentSessionId.value, 'cancelled')
+  }
+
   function markSessionRunStatus(sessionId: string, status: UAgentSessionRecord['lastRunStatus']) {
     if (!sessionId) {
       return
@@ -307,6 +317,7 @@ export const useUAgentStore = defineStore('uagent', () => {
     syncCurrentSessionMeta,
     renameSession,
     deleteSession,
+    stopCurrentRun,
     markSessionRunStatus,
     setComposerReasoning,
   }

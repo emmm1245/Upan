@@ -1983,6 +1983,7 @@ function scheduleReadingSave(patch: {
     preferCorrectedPageJump: patch.preferCorrectedPageJump ?? sourceBook.preferCorrectedPageJump,
   }
   const targetSlot = slot
+  const targetBookId = sourceBook.id
 
   const nextBook = {
     ...sourceBook,
@@ -2005,19 +2006,12 @@ function scheduleReadingSave(patch: {
   }
 
   saveTimers[targetSlot] = window.setTimeout(async () => {
-    const targetBook = dockStore.fastSwitchEnabled
-      ? fastViewerContexts[targetSlot].book
-      : book.value
-    if (!targetBook) {
-      return
-    }
-
     try {
-      const savedBook = await updateBookshelfBookReading(targetBook.id, payload, targetSlot)
-      if (dockStore.fastSwitchEnabled) {
+      const savedBook = await updateBookshelfBookReading(targetBookId, payload, targetSlot)
+      if (dockStore.fastSwitchEnabled && fastViewerContexts[targetSlot].book?.id === targetBookId) {
         fastViewerContexts[targetSlot].book = savedBook
       }
-      if (targetSlot === readingSlot.value) {
+      if (targetSlot === readingSlot.value && book.value?.id === targetBookId) {
         book.value = savedBook
       }
     } catch (error) {

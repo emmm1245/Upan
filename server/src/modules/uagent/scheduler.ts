@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 import { type UIMessage } from 'ai'
 
 import {
+  cancelAllActiveUAgentRuns,
   createUAgentSessionRecord,
   formatUAgentTaskSessionTitle,
   prepareUAgentChat,
@@ -28,6 +29,7 @@ let schedulerTimer: NodeJS.Timeout | null = null
 let checkingPromise: Promise<void> | null = null
 const execFileAsync = promisify(execFile)
 const UAGENT_NETWORK_CHECK_HOST = 'www.baidu.com'
+const activeTaskRuns = new Set<Promise<void>>()
 
 export function startUAgentTaskScheduler() {
   if (schedulerTimer) {
@@ -39,6 +41,17 @@ export function startUAgentTaskScheduler() {
   schedulerTimer = setInterval(() => {
     void checkAndRunDueUAgentTasks()
   }, 60_000)
+}
+
+export async function stopUAgentTaskScheduler() {
+  if (schedulerTimer) {
+    clearInterval(schedulerTimer)
+    schedulerTimer = null
+  }
+
+  await checkingPromise
+  cancelAllActiveUAgentRuns()
+  await Promise.allSettled([...activeTaskRuns])
 }
 
 export async function runUAgentScheduleTaskNow(taskId: string) {
@@ -117,7 +130,11 @@ async function startUAgentScheduleTask(task: UAgentScheduleTaskRecord) {
     runStatus: 'running',
   })
 
-  void consumeScheduledTaskStream(task.id, session.id, prepared)
+  const taskRun = consumeScheduledTaskStream(task.id, session.id, prepared)
+  activeTaskRuns.add(taskRun)
+  void taskRun.finally(() => {
+    activeTaskRuns.delete(taskRun)
+  })
 
   return {
     taskId: task.id,

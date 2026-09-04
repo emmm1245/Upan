@@ -7,7 +7,7 @@ type UAgentRunEventPayload = {
   sessionId: string
   runId: string
   source?: 'chat' | 'task'
-  runStatus?: 'running' | 'completed' | 'failed'
+  runStatus?: 'running' | 'completed' | 'failed' | 'cancelled'
 }
 
 type UAgentRunEventListener = (payload: UAgentRunEventPayload) => void

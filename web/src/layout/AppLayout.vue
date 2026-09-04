@@ -4,7 +4,7 @@
     <aside class="app-sider">
       <div class="brand-block">
         <div class="brand">Upan</div>
-        <n-text depth="3" class="brand-subtitle">考研智能工作台</n-text>
+        <n-text depth="3" class="brand-subtitle">智能学习工作台</n-text>
       </div>
 
       <n-scrollbar class="module-menu-scrollbar" trigger="hover" :size="6">

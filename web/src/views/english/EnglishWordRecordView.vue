@@ -16,6 +16,27 @@
         <n-switch v-model:value="autoCheckAiDictionaryEnabled" />
       </div>
       <div class="switch-row">
+        <span class="switch-label">每日 10 点后自动同步墨墨生词</span>
+        <div class="switch-actions">
+          <n-button
+            size="tiny"
+            secondary
+            :loading="maimemoSyncStore.syncing"
+            :disabled="!maimemoSyncStore.tokenConfigured"
+            :title="maimemoControlTitle"
+            @click="handleMaimemoSync"
+          >
+            立即同步
+          </n-button>
+          <n-switch
+            :value="maimemoSyncStore.enabled"
+            :disabled="!maimemoSyncStore.tokenConfigured"
+            :title="maimemoControlTitle"
+            @update:value="handleMaimemoEnabledChange"
+          />
+        </div>
+      </div>
+      <div class="switch-row">
         <span class="switch-label">侧栏高频词轮播</span>
         <div class="switch-actions">
           <n-button
@@ -111,10 +132,12 @@ import {
   writeEnglishAutoCheckAiDictionaryEnabled,
 } from '../../app/utils/english-ai-dictionary'
 import { useEnglishHighFrequencyWordStore } from '../../app/store/english-high-frequency-word'
+import { useEnglishMaimemoSyncStore } from '../../app/store/english-maimemo-sync'
 import { getErrorMessage } from '../../app/utils/error'
 
 const message = useMessage()
 const highFrequencyWordStore = useEnglishHighFrequencyWordStore()
+const maimemoSyncStore = useEnglishMaimemoSyncStore()
 const draftWord = ref('')
 const groups = ref<EnglishWordGroup[]>([])
 const loading = ref(false)
@@ -124,6 +147,11 @@ const wordInputRef = ref<InstanceType<typeof NInput> | null>(null)
 const autoCheckAiDictionaryEnabled = ref(false)
 const wordPoolModalVisible = ref(false)
 const wordPoolModalLoading = ref(false)
+const maimemoControlTitle = computed(() => (
+  maimemoSyncStore.tokenConfigured
+    ? ''
+    : '请先到设置里的其他API绑定保存墨墨背单词 Token'
+))
 
 const wordPools = computed(() => Array.from({ length: 7 }, (_, index) => {
   const count = index + 1
@@ -140,15 +168,21 @@ const wordPools = computed(() => Array.from({ length: 7 }, (_, index) => {
 onMounted(() => {
   restoreAutoCheckAiDictionary()
   void loadWords()
+  void refreshMaimemoStatus()
   void focusWordInput()
 })
 
 onActivated(() => {
+  void refreshMaimemoStatus()
   void focusWordInput()
 })
 
 watch(autoCheckAiDictionaryEnabled, () => {
   persistAutoCheckAiDictionary()
+})
+
+watch(() => maimemoSyncStore.syncRevision, () => {
+  void loadWords()
 })
 
 async function loadWords() {
@@ -205,6 +239,72 @@ function refreshHighFrequencyWords() {
   if (highFrequencyWordStore.enabled) {
     void highFrequencyWordStore.refreshHighFrequencyWords()
   }
+}
+
+async function refreshMaimemoStatus() {
+  try {
+    await maimemoSyncStore.refreshStatus()
+  } catch {
+    // 页面仍可正常使用，墨墨操作会保持不可用。
+  }
+}
+
+async function handleMaimemoEnabledChange(value: boolean) {
+  if (!maimemoSyncStore.setEnabled(value)) {
+    message.warning('请先到设置里的其他API绑定保存墨墨背单词 Token。')
+    return
+  }
+
+  if (!value) {
+    return
+  }
+
+  try {
+    await maimemoSyncStore.checkAndRunAutoSync()
+  } catch (error) {
+    message.error(getErrorMessage(error, '墨墨生词自动同步失败，请稍后重试。'))
+  }
+}
+
+async function handleMaimemoSync() {
+  if (!maimemoSyncStore.tokenConfigured) {
+    message.warning('请先到设置里的其他API绑定保存墨墨背单词 Token。')
+    return
+  }
+
+  try {
+    const result = await maimemoSyncStore.syncNow()
+    showMaimemoSyncResult(result)
+  } catch (error) {
+    message.error(getErrorMessage(error, '读取墨墨当日生词失败。'))
+  }
+}
+
+function showMaimemoSyncResult(result: {
+  fetchedCount: number
+  addedCount: number
+  skippedCount: number
+  failedCount: number
+  aiFailedCount: number
+}) {
+  if (result.fetchedCount === 0) {
+    message.info('墨墨今天暂无模糊或忘记词。')
+    return
+  }
+
+  const summary = `同步完成：新增 ${result.addedCount} 个，跳过 ${result.skippedCount} 个`
+
+  if (result.failedCount > 0 || result.aiFailedCount > 0) {
+    const details = [
+      result.failedCount > 0 ? `生词录入失败 ${result.failedCount} 个` : '',
+      result.aiFailedCount > 0 ? `AI 词典核查未完成 ${result.aiFailedCount} 个` : '',
+    ].filter(Boolean).join('，')
+
+    message.warning(`${summary}；${details}。`)
+    return
+  }
+
+  message.success(`${summary}。`)
 }
 
 async function openWordPoolModal() {

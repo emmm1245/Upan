@@ -176,6 +176,10 @@ export async function deleteUAgentSession(sessionId: string) {
   await apiClient.delete(`/uagent/sessions/${sessionId}`)
 }
 
+export async function stopUAgentSessionRun(sessionId: string) {
+  await apiClient.post(`/uagent/sessions/${sessionId}/stop`)
+}
+
 export async function uploadUAgentFile(file: File) {
   const formData = new FormData()
   formData.append('file', file)

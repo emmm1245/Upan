@@ -197,18 +197,25 @@ export function renameBookshelfNotebook(id: string, name: string, updatedAt: str
     fs.renameSync(currentDir, targetDir)
   }
 
-  db.prepare(
-    `
-      UPDATE bookshelf_notebooks
-      SET name = @name, root_path = @root_path, updated_at = @updated_at
-      WHERE id = @id
-    `,
-  ).run({
-    id,
-    name,
-    root_path: name,
-    updated_at: updatedAt,
-  })
+  try {
+    db.prepare(
+      `
+        UPDATE bookshelf_notebooks
+        SET name = @name, root_path = @root_path, updated_at = @updated_at
+        WHERE id = @id
+      `,
+    ).run({
+      id,
+      name,
+      root_path: name,
+      updated_at: updatedAt,
+    })
+  } catch (error) {
+    if (currentDir !== targetDir && fs.existsSync(targetDir) && !fs.existsSync(currentDir)) {
+      fs.renameSync(targetDir, currentDir)
+    }
+    throw error
+  }
 
   return getBookshelfNotebookById(id)
 }
@@ -222,13 +229,33 @@ export function deleteBookshelfNotebook(id: string) {
   }
 
   const absoluteNotebookDir = resolveNotebookRoot(id)
+  const recoveryDir = path.join(
+    path.dirname(absoluteNotebookDir),
+    `.upan-delete-${id}-${randomUUID()}`,
+  )
 
   if (fs.existsSync(absoluteNotebookDir)) {
-    fs.rmSync(absoluteNotebookDir, { recursive: true, force: true })
+    fs.renameSync(absoluteNotebookDir, recoveryDir)
   }
 
-  const result = db.prepare('DELETE FROM bookshelf_notebooks WHERE id = ?').run(id)
-  return result.changes > 0
+  try {
+    const result = db.prepare('DELETE FROM bookshelf_notebooks WHERE id = ?').run(id)
+
+    if (result.changes === 0) {
+      if (fs.existsSync(recoveryDir)) {
+        fs.renameSync(recoveryDir, absoluteNotebookDir)
+      }
+      return false
+    }
+
+    fs.rmSync(recoveryDir, { recursive: true, force: true })
+    return true
+  } catch (error) {
+    if (fs.existsSync(recoveryDir) && !fs.existsSync(absoluteNotebookDir)) {
+      fs.renameSync(recoveryDir, absoluteNotebookDir)
+    }
+    throw error
+  }
 }
 
 export function listBookshelfNotebookTree(notebookId: string) {
@@ -433,7 +460,7 @@ export function updateBookshelfNoteContent(nodeId: string, content: string, upda
   }
 
   const absolutePath = path.join(resolveNotebookRoot(node.notebookId), node.relativePath)
-  fs.writeFileSync(absolutePath, content, 'utf-8')
+  replaceTextFileSafely(absolutePath, content)
 
   const db = getDatabase()
   db.prepare(
@@ -449,6 +476,32 @@ export function updateBookshelfNoteContent(nodeId: string, content: string, upda
 
   touchNotebookUpdatedAt(node.notebookId, updatedAt)
   return getBookshelfNoteNodeById(nodeId)
+}
+
+function replaceTextFileSafely(targetPath: string, content: string) {
+  const tempPath = path.join(path.dirname(targetPath), `.${path.basename(targetPath)}.${randomUUID()}.tmp`)
+  const backupPath = `${tempPath}.bak`
+  let movedOriginal = false
+
+  try {
+    fs.writeFileSync(tempPath, content, { encoding: 'utf-8', flush: true })
+
+    if (fs.existsSync(targetPath)) {
+      fs.renameSync(targetPath, backupPath)
+      movedOriginal = true
+    }
+
+    fs.renameSync(tempPath, targetPath)
+    if (movedOriginal) {
+      fs.rmSync(backupPath, { force: true })
+    }
+  } catch (error) {
+    fs.rmSync(tempPath, { force: true })
+    if (movedOriginal && fs.existsSync(backupPath) && !fs.existsSync(targetPath)) {
+      fs.renameSync(backupPath, targetPath)
+    }
+    throw error
+  }
 }
 
 export function updateBookshelfNotebookUAgentAccess(notebookId: string, enabled: boolean, updatedAt: string) {

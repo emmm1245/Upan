@@ -120,13 +120,16 @@ export function streamAiText(featureKey: string, options: AiPromptOptions): AiTe
 
   if (!template.stream) {
     // 这个非流式降级是项目层为了尊重模板里的 stream 配置补的，不是 AI SDK 自带行为。
-    const generation = generateAiText(featureKey, options)
+    const generation = observePromise(generateAiText(featureKey, options), 'AI 请求失败。')
+    const text = observePromise(generation.then((result) => result.text), 'AI 请求失败。')
+    const finishReason = observePromise(generation.then((result) => result.finishReason), 'AI 请求失败。')
+    const usage = observePromise(generation.then((result) => result.usage), 'AI 请求失败。')
 
     return {
-      textStream: createSingleChunkStream(generation.then((result) => result.text)),
-      text: generation.then((result) => result.text),
-      finishReason: generation.then((result) => result.finishReason),
-      usage: generation.then((result) => result.usage),
+      textStream: createSingleChunkStream(text),
+      text,
+      finishReason,
+      usage,
       mode: 'non-stream-fallback',
     }
   }

@@ -149,7 +149,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import {
   NAlert,
   NButton,
@@ -230,6 +230,7 @@ const contextMenu = ref<ContextMenuState>({
 })
 
 let saveTimer: number | null = null
+let saveTask: Promise<void> | null = null
 
 const editorToolbars: ToolbarNames[] = [
   'bold',
@@ -311,17 +312,18 @@ onMounted(() => {
 })
 
 watch(() => route.params.notebookId, () => {
-  void loadNotebookWorkspace()
+  void saveCurrentNote(true).then(() => loadNotebookWorkspace())
 })
 
 watch(
   () => route.query.note,
-  (noteId) => {
+  async (noteId) => {
     const nextNoteId = typeof noteId === 'string' ? noteId : ''
 
     if (nextNoteId && nextNoteId !== selectedNodeId.value) {
+      await saveCurrentNote(true)
       selectedNodeId.value = nextNoteId
-      void loadSelectedNoteContent()
+      await loadSelectedNoteContent()
     }
   },
 )
@@ -348,6 +350,10 @@ onBeforeUnmount(() => {
   clearSaveTimer()
   window.removeEventListener('click', handleWindowClick)
   window.removeEventListener('keydown', handleWindowKeydown)
+})
+
+onBeforeRouteLeave(async () => {
+  await saveCurrentNote(true)
 })
 
 async function loadNotebookWorkspace() {
@@ -448,10 +454,14 @@ async function loadSelectedNoteContent() {
     return
   }
 
+  const noteId = selectedNote.value.id
   noteLoading.value = true
 
   try {
-    const result = await fetchBookshelfNoteContent(selectedNote.value.id)
+    const result = await fetchBookshelfNoteContent(noteId)
+    if (selectedNote.value?.id !== noteId) {
+      return
+    }
     loadedContent.value = result.content
     noteContent.value = result.content
     dirty.value = false
@@ -583,6 +593,10 @@ async function handleForceSave() {
 }
 
 async function saveCurrentNote(force = false) {
+  if (saveTask) {
+    await saveTask
+  }
+
   if (!selectedNote.value) {
     return
   }
@@ -591,19 +605,31 @@ async function saveCurrentNote(force = false) {
     return
   }
 
+  const noteId = selectedNote.value.id
+  const content = noteContent.value
   saving.value = true
   clearSaveTimer()
 
+  const currentTask = (async () => {
+    try {
+      await updateBookshelfNoteContent(noteId, { content })
+      if (selectedNote.value?.id === noteId) {
+        loadedContent.value = content
+        dirty.value = noteContent.value !== content
+      }
+    } catch (error) {
+      message.error(getErrorMessage(error, '保存笔记失败。'))
+    }
+  })()
+  saveTask = currentTask
+
   try {
-    await updateBookshelfNoteContent(selectedNote.value.id, {
-      content: noteContent.value,
-    })
-    loadedContent.value = noteContent.value
-    dirty.value = false
-  } catch (error) {
-    message.error(getErrorMessage(error, '保存笔记失败。'))
+    await currentTask
   } finally {
-    saving.value = false
+    if (saveTask === currentTask) {
+      saveTask = null
+      saving.value = false
+    }
   }
 }
 

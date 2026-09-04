@@ -105,6 +105,11 @@ const aiApiBindingDefinitions = [
     name: 'MinerU Token',
     description: '用于PDF解析。',
   },
+  {
+    key: 'maimemo',
+    name: '墨墨背单词 Token',
+    description: '用于同步墨墨背单词中的当日模糊和忘记词。',
+  },
 ] as const
 
 export function listAiApiBindings(): AiApiBindingRecord[] {

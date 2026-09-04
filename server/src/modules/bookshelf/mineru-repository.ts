@@ -252,7 +252,7 @@ export function updateBookshelfMineruChunk(bookId: string, chunkIndex: number, p
   extractedPages: number
   totalPages: number
   updatedAt: string
-}>) {
+}>, expectedChunkId?: string) {
   const current = getBookshelfMineruChunk(bookId, chunkIndex)
 
   if (!current) {
@@ -271,10 +271,13 @@ export function updateBookshelfMineruChunk(bookId: string, chunkIndex: number, p
       extracted_pages = @extracted_pages,
       total_pages = @total_pages,
       updated_at = @updated_at
-    WHERE book_id = @book_id AND chunk_index = @chunk_index
+    WHERE book_id = @book_id
+      AND chunk_index = @chunk_index
+      AND (@expected_chunk_id = '' OR id = @expected_chunk_id)
   `).run({
     book_id: bookId,
     chunk_index: chunkIndex,
+    expected_chunk_id: expectedChunkId ?? '',
     state: patch.state ?? current.state,
     batch_id: patch.batchId ?? current.batchId,
     upload_url: patch.uploadUrl ?? current.uploadUrl,

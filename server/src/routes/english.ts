@@ -4,6 +4,7 @@ import type { FastifyPluginAsync } from 'fastify'
 import type { RuntimeMode } from '../config/runtime-mode'
 import { englishArticleRoutes } from './english/articles'
 import { englishDictionaryReviewRoutes } from './english/dictionary-review'
+import { englishMaimemoRoutes } from './english/maimemo'
 import { englishWordRoutes } from './english/words'
 
 export const englishRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = async (app, options) => {
@@ -12,6 +13,7 @@ export const englishRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = a
   }
 
   await app.register(englishDictionaryReviewRoutes, routeOptions)
+  await app.register(englishMaimemoRoutes)
   await app.register(englishWordRoutes)
   await app.register(englishArticleRoutes, routeOptions)
 }

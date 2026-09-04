@@ -431,6 +431,7 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
         },
         400: errorSchema,
         404: errorSchema,
+        409: errorSchema,
       },
     },
   }, async (request, reply) => {
@@ -460,6 +461,19 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
 
         return {
           message: '不能修改供应商类型，请在当前供应商内编辑。',
+        }
+      }
+
+      const modelIds = new Set(input.models.map((model) => model.id))
+      const affectedBindings = listAiFeatures().filter((feature) =>
+        feature.binding?.templateId === templateId
+        && !modelIds.has(feature.binding.model),
+      )
+
+      if (affectedBindings.length > 0) {
+        reply.code(409)
+        return {
+          message: `模型正在被以下功能使用，请先修改绑定：${affectedBindings.map((item) => item.name).join('、')}。`,
         }
       }
 

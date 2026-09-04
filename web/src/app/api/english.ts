@@ -53,6 +53,10 @@ export type EnglishAiDictionaryCheckResult = {
   aiMessage: string
 }
 
+export type EnglishMaimemoStatus = {
+  tokenConfigured: boolean
+}
+
 export type EnglishWordListParams = {
   keyword?: string
   date?: string
@@ -258,6 +262,18 @@ export async function fetchEnglishWords(params: EnglishWordListParams = {}) {
 
 export async function fetchEnglishHighFrequencyWords() {
   const response = await apiClient.get<{ items: EnglishHighFrequencyWord[] }>('/english/words/high-frequency')
+
+  return response.data
+}
+
+export async function fetchEnglishMaimemoStatus() {
+  const response = await apiClient.get<EnglishMaimemoStatus>('/english/maimemo/status')
+
+  return response.data
+}
+
+export async function fetchEnglishMaimemoTodayWords() {
+  const response = await apiClient.post<{ words: string[] }>('/english/maimemo/today-words')
 
   return response.data
 }

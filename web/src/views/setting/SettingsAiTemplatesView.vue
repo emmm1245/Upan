@@ -544,7 +544,7 @@ async function loadTemplates() {
       selectedTemplateId.value = firstPreset.id
       applyTemplateToDraft(firstPreset)
     } else {
-      handleCreate()
+      void handleCreate()
     }
   } catch (error) {
     errorMessage.value = getErrorMessage(error, '加载模板失败。')
@@ -553,7 +553,11 @@ async function loadTemplates() {
   }
 }
 
-function handleCreate() {
+async function handleCreate() {
+  if (!await flushPendingSave()) {
+    return
+  }
+
   clearPendingAutosave()
   selectedTemplateId.value = null
   successMessage.value = ''
@@ -730,7 +734,9 @@ async function saveDraftNow(showErrors: boolean) {
     return savingTask.value
   }
 
-  const snapshot = serializeCurrentDraft()
+  const payload = buildTemplatePayload()
+  const snapshot = JSON.stringify(payload)
+  const targetTemplateId = selectedTemplateId.value
   if (snapshot === lastSavedSnapshot.value) {
     saveStatus.value = 'saved'
     return true
@@ -753,12 +759,17 @@ async function saveDraftNow(showErrors: boolean) {
     let saved = false
 
     try {
-      const item = selectedTemplateId.value
-        ? await updateAiTemplate(selectedTemplateId.value, buildTemplatePayload())
-        : await createAiTemplate(buildTemplatePayload())
+      const item = targetTemplateId
+        ? await updateAiTemplate(targetTemplateId, payload)
+        : await createAiTemplate(payload)
+
+      upsertTemplate(item)
+      if (selectedTemplateId.value !== targetTemplateId) {
+        saved = true
+        return true
+      }
 
       selectedTemplateId.value = item.id
-      upsertTemplate(item)
       lastSavedSnapshot.value = snapshot
       saveStatus.value = 'saved'
       saved = true

@@ -94,7 +94,7 @@ export async function startOrRetryBookshelfMineruJob(bookId: string) {
     return getBookshelfMineruJob(bookId)
   }
 
-  runBookshelfMineruJobInBackground(bookId)
+  runBookshelfMineruJobInBackground(bookId, undefined, now)
   return getBookshelfMineruJob(bookId)
 }
 
@@ -132,7 +132,7 @@ export async function retryBookshelfMineruChunk(bookId: string, chunkIndex: numb
     state: 'pending',
     errorMessage: '',
     updatedAt: now,
-  })
+  }, chunk.id)
   updateBookshelfMineruJob(bookId, {
     state: 'pending',
     errorMessage: '',
@@ -140,7 +140,7 @@ export async function retryBookshelfMineruChunk(bookId: string, chunkIndex: numb
     finishedAt: '',
   })
 
-  runBookshelfMineruJobInBackground(bookId, chunkIndex)
+  runBookshelfMineruJobInBackground(bookId, chunkIndex, job.startedAt)
   return refreshBookshelfMineruJobProgress(bookId)
 }
 
@@ -148,7 +148,7 @@ export async function refreshBookshelfMineruJob(bookId: string) {
   const job = getBookshelfMineruJob(bookId)
 
   if (job && !isTerminalJob(job)) {
-    runBookshelfMineruJobInBackground(bookId)
+    runBookshelfMineruJobInBackground(bookId, undefined, job.startedAt)
   }
 
   return refreshBookshelfMineruJobProgress(bookId)
@@ -156,22 +156,28 @@ export async function refreshBookshelfMineruJob(bookId: string) {
 
 export function recoverBookshelfMineruJobs() {
   for (const job of listActiveBookshelfMineruJobs()) {
-    runBookshelfMineruJobInBackground(job.bookId)
+    runBookshelfMineruJobInBackground(job.bookId, undefined, job.startedAt)
   }
 }
 
-function runBookshelfMineruJobInBackground(bookId: string, onlyChunkIndex?: number) {
-  if (activeJobs.has(bookId)) {
+function runBookshelfMineruJobInBackground(bookId: string, onlyChunkIndex?: number, expectedStartedAt?: string) {
+  const startedAt = expectedStartedAt ?? getBookshelfMineruJob(bookId)?.startedAt
+  if (!startedAt) {
     return
   }
 
-  activeJobs.add(bookId)
-  void processBookshelfMineruJob(bookId, onlyChunkIndex).finally(() => {
-    activeJobs.delete(bookId)
+  const activeJobKey = `${bookId}:${startedAt}`
+  if (activeJobs.has(activeJobKey)) {
+    return
+  }
+
+  activeJobs.add(activeJobKey)
+  void processBookshelfMineruJob(bookId, startedAt, onlyChunkIndex).finally(() => {
+    activeJobs.delete(activeJobKey)
   })
 }
 
-async function processBookshelfMineruJob(bookId: string, onlyChunkIndex?: number) {
+async function processBookshelfMineruJob(bookId: string, expectedStartedAt: string, onlyChunkIndex?: number) {
   const token = readMineruToken()
 
   if (!token) {
@@ -188,7 +194,7 @@ async function processBookshelfMineruJob(bookId: string, onlyChunkIndex?: number
 
   const job = getBookshelfMineruJob(bookId)
 
-  if (!job) {
+  if (!job || job.startedAt !== expectedStartedAt) {
     return
   }
 
@@ -201,6 +207,9 @@ async function processBookshelfMineruJob(bookId: string, onlyChunkIndex?: number
     })
 
     for (const chunk of job.chunks) {
+      if (!isCurrentMineruJob(bookId, expectedStartedAt)) {
+        return
+      }
       if (onlyChunkIndex !== undefined && chunk.chunkIndex !== onlyChunkIndex) {
         continue
       }
@@ -218,24 +227,30 @@ async function processBookshelfMineruJob(bookId: string, onlyChunkIndex?: number
           fileName: path.basename(chunkFilePath),
           token,
           chunk,
+          expectedStartedAt,
         })
       } catch (error) {
+        if (!isCurrentMineruJob(bookId, expectedStartedAt)) {
+          return
+        }
         const message = error instanceof Error ? error.message : 'MinerU chunk 解析失败。'
-        updateChunk(bookId, chunk.chunkIndex, {
+        updateChunk(bookId, chunk.chunkIndex, chunk.id, {
           state: 'failed',
           errorMessage: message,
         })
         refreshBookshelfMineruJobProgress(bookId)
         return
       }
-      refreshBookshelfMineruJobProgress(bookId)
-    }
-
-    if (isAllChunksDone(bookId)) {
-      await writeMergedPagesJson(bookId)
+      if (isAllChunksDone(bookId)) {
+        await writeMergedPagesJson(bookId, expectedStartedAt)
+      } else {
+        refreshBookshelfMineruJobProgress(bookId)
+      }
     }
   } catch (error) {
-    failJob(bookId, error instanceof Error ? error.message : 'MinerU 解析失败。')
+    if (isCurrentMineruJob(bookId, expectedStartedAt)) {
+      failJob(bookId, error instanceof Error ? error.message : 'MinerU 解析失败。')
+    }
   }
 }
 
@@ -287,8 +302,9 @@ async function processMineruChunk(input: {
   fileName: string
   token: string
   chunk: BookshelfMineruJobChunkRecord
+  expectedStartedAt: string
 }) {
-  const { bookId, chunk, token, filePath, fileName } = input
+  const { bookId, chunk, token, filePath, fileName, expectedStartedAt } = input
   const resultBeforeDownload = chunk.batchId
     ? await resumeMineruChunk({ token, chunk, bookId, filePath, fileName })
     : await uploadAndPollMineruChunk({ bookId, chunk, token, filePath, fileName })
@@ -297,7 +313,11 @@ async function processMineruChunk(input: {
     throw new Error(resultBeforeDownload.errorMessage || 'MinerU 解析未完成。')
   }
 
-  updateChunk(bookId, chunk.chunkIndex, {
+  if (!isCurrentMineruJob(bookId, expectedStartedAt)) {
+    return []
+  }
+
+  updateChunk(bookId, chunk.chunkIndex, chunk.id, {
     state: 'downloading',
     extractedPages: resultBeforeDownload.extractedPages,
     totalPages: resultBeforeDownload.totalPages,
@@ -310,7 +330,10 @@ async function processMineruChunk(input: {
 
   fs.mkdirSync(chunkDir, { recursive: true })
   await downloadFile(resultBeforeDownload.fullZipUrl, zipPath)
-  updateChunk(bookId, chunk.chunkIndex, { state: 'post-processing' })
+  if (!isCurrentMineruJob(bookId, expectedStartedAt)) {
+    return []
+  }
+  updateChunk(bookId, chunk.chunkIndex, chunk.id, { state: 'post-processing' })
 
   fs.rmSync(extractDir, { recursive: true, force: true })
   fs.mkdirSync(extractDir, { recursive: true })
@@ -324,8 +347,11 @@ async function processMineruChunk(input: {
 
   const pages = convertContentListV2ToPages(contentListPath, chunk.pageStart)
 
+  if (!isCurrentMineruJob(bookId, expectedStartedAt)) {
+    return []
+  }
   writeChunkPages(bookId, chunk.chunkIndex, pages)
-  updateChunk(bookId, chunk.chunkIndex, {
+  updateChunk(bookId, chunk.chunkIndex, chunk.id, {
     state: 'done',
     extractedPages: pages.length,
     totalPages: chunk.pageEnd - chunk.pageStart + 1,
@@ -347,13 +373,13 @@ async function resumeMineruChunk(input: {
 
   if (current.state === 'waiting-file') {
     if (chunk.uploadUrl && isFutureIsoTime(chunk.uploadUrlExpiresAt)) {
-      updateChunk(bookId, chunk.chunkIndex, { state: 'uploading', errorMessage: '' })
+      updateChunk(bookId, chunk.chunkIndex, chunk.id, { state: 'uploading', errorMessage: '' })
       await uploadPdfToMineru(chunk.uploadUrl, filePath)
-      updateChunk(bookId, chunk.chunkIndex, { state: 'waiting-file' })
-      return pollMineruBatch(token, chunk.batchId, bookId, chunk.chunkIndex)
+      updateChunk(bookId, chunk.chunkIndex, chunk.id, { state: 'waiting-file' })
+      return pollMineruBatch(token, chunk.batchId, bookId, chunk.chunkIndex, chunk.id)
     }
 
-    updateChunk(bookId, chunk.chunkIndex, {
+    updateChunk(bookId, chunk.chunkIndex, chunk.id, {
       batchId: '',
       uploadUrl: '',
       uploadUrlExpiresAt: '',
@@ -365,7 +391,7 @@ async function resumeMineruChunk(input: {
   }
 
   if (current.state === 'failed') {
-    updateChunk(bookId, chunk.chunkIndex, {
+    updateChunk(bookId, chunk.chunkIndex, chunk.id, {
       batchId: '',
       uploadUrl: '',
       uploadUrlExpiresAt: '',
@@ -376,7 +402,7 @@ async function resumeMineruChunk(input: {
     return uploadAndPollMineruChunk({ bookId, chunk: { ...chunk, batchId: '' }, token, filePath, fileName })
   }
 
-  return pollMineruBatch(token, chunk.batchId, bookId, chunk.chunkIndex)
+  return pollMineruBatch(token, chunk.batchId, bookId, chunk.chunkIndex, chunk.id)
 }
 
 async function uploadAndPollMineruChunk(input: {
@@ -388,7 +414,7 @@ async function uploadAndPollMineruChunk(input: {
 }) {
   const { bookId, chunk, token, filePath, fileName } = input
 
-  updateChunk(bookId, chunk.chunkIndex, { state: 'uploading' })
+  updateChunk(bookId, chunk.chunkIndex, chunk.id, { state: 'uploading' })
 
   const stat = fs.statSync(filePath)
 
@@ -402,7 +428,7 @@ async function uploadAndPollMineruChunk(input: {
     dataId: `${bookId}-chunk-${chunk.chunkIndex}`,
   })
 
-  updateChunk(bookId, chunk.chunkIndex, {
+  updateChunk(bookId, chunk.chunkIndex, chunk.id, {
     state: 'uploading',
     batchId: uploadInfo.batchId,
     uploadUrl: uploadInfo.fileUrl,
@@ -411,9 +437,9 @@ async function uploadAndPollMineruChunk(input: {
   })
 
   await uploadPdfToMineru(uploadInfo.fileUrl, filePath)
-  updateChunk(bookId, chunk.chunkIndex, { state: 'waiting-file' })
+  updateChunk(bookId, chunk.chunkIndex, chunk.id, { state: 'waiting-file' })
 
-  return pollMineruBatch(token, uploadInfo.batchId, bookId, chunk.chunkIndex)
+  return pollMineruBatch(token, uploadInfo.batchId, bookId, chunk.chunkIndex, chunk.id)
 }
 
 async function applyMineruUploadUrl(input: {
@@ -480,14 +506,21 @@ async function uploadPdfToMineru(fileUrl: string, filePath: string) {
   }
 }
 
-async function pollMineruBatch(token: string, batchId: string, bookId: string, chunkIndex: number) {
+async function pollMineruBatch(token: string, batchId: string, bookId: string, chunkIndex: number, chunkId: string) {
   for (;;) {
+    if (!isCurrentMineruChunk(bookId, chunkIndex, chunkId)) {
+      throw new Error('MinerU 解析任务已被新批次替换。')
+    }
+
     let result: MineruBatchResult
 
     try {
       result = await queryMineruBatch(token, batchId)
     } catch (error) {
-      updateChunk(bookId, chunkIndex, {
+      if (!isCurrentMineruChunk(bookId, chunkIndex, chunkId)) {
+        throw error
+      }
+      updateChunk(bookId, chunkIndex, chunkId, {
         state: 'running',
         errorMessage: buildRecoverablePollErrorMessage(error),
       })
@@ -497,7 +530,7 @@ async function pollMineruBatch(token: string, batchId: string, bookId: string, c
     }
 
     if (result.state === 'failed') {
-      updateChunk(bookId, chunkIndex, {
+      updateChunk(bookId, chunkIndex, chunkId, {
         state: 'failed',
         errorMessage: result.errorMessage || 'MinerU 处理失败。',
         extractedPages: result.extractedPages,
@@ -506,16 +539,16 @@ async function pollMineruBatch(token: string, batchId: string, bookId: string, c
       throw new Error(result.errorMessage || 'MinerU 处理失败。')
     }
 
-    updateChunk(bookId, chunkIndex, {
+    if (result.state === 'done') {
+      return result
+    }
+
+    updateChunk(bookId, chunkIndex, chunkId, {
       state: normalizeMineruState(result.state),
       errorMessage: '',
       extractedPages: result.extractedPages,
       totalPages: result.totalPages,
     })
-
-    if (result.state === 'done') {
-      return result
-    }
 
     await wait(POLL_INTERVAL_MS)
   }
@@ -660,11 +693,11 @@ function extractContentTextList(value: unknown): string[] {
     .filter(Boolean)
 }
 
-async function writeMergedPagesJson(bookId: string) {
+async function writeMergedPagesJson(bookId: string, expectedStartedAt: string) {
   const job = getBookshelfMineruJob(bookId)
   const book = getBookshelfBookById(bookId)
 
-  if (!job || !book) {
+  if (!job || !book || job.startedAt !== expectedStartedAt) {
     return
   }
 
@@ -687,7 +720,14 @@ async function writeMergedPagesJson(bookId: string) {
   }
 
   fs.mkdirSync(bookMineruDir, { recursive: true })
-  fs.writeFileSync(pagesJsonPath, JSON.stringify(payload, null, 2), 'utf-8')
+  const committed = replaceMineruPagesFile(
+    pagesJsonPath,
+    JSON.stringify(payload, null, 2),
+    () => isCurrentMineruJob(bookId, expectedStartedAt),
+  )
+  if (!committed) {
+    return
+  }
   clearMineruTemporaryFiles(bookId)
   fs.rmSync(getChunkPagesDir(bookId), { recursive: true, force: true })
   updateBookshelfMineruJob(bookId, {
@@ -778,11 +818,24 @@ function findContentListV2Json(rootDir: string): string {
   return ''
 }
 
-function updateChunk(bookId: string, chunkIndex: number, patch: Parameters<typeof updateBookshelfMineruChunk>[2]) {
+function updateChunk(
+  bookId: string,
+  chunkIndex: number,
+  chunkId: string,
+  patch: Parameters<typeof updateBookshelfMineruChunk>[2],
+) {
   updateBookshelfMineruChunk(bookId, chunkIndex, {
     ...patch,
     updatedAt: new Date().toISOString(),
-  })
+  }, chunkId)
+}
+
+function isCurrentMineruJob(bookId: string, expectedStartedAt: string) {
+  return getBookshelfMineruJob(bookId)?.startedAt === expectedStartedAt
+}
+
+function isCurrentMineruChunk(bookId: string, chunkIndex: number, chunkId: string) {
+  return getBookshelfMineruJob(bookId)?.chunks[chunkIndex]?.id === chunkId
 }
 
 function failJob(bookId: string, message: string) {
@@ -884,6 +937,33 @@ function clearMineruWorkingFiles(bookId: string) {
 function clearMineruTemporaryFiles(bookId: string) {
   clearMineruWorkingFiles(bookId)
   fs.rmSync(getChunkPagesDir(bookId), { recursive: true, force: true })
+}
+
+function replaceMineruPagesFile(targetPath: string, content: string, shouldCommit: () => boolean) {
+  const tempPath = `${targetPath}.${randomUUID()}.tmp`
+  const backupPath = `${targetPath}.${randomUUID()}.bak`
+  let movedOriginal = false
+
+  try {
+    fs.writeFileSync(tempPath, content, { encoding: 'utf-8', flush: true })
+    if (!shouldCommit()) {
+      fs.rmSync(tempPath, { force: true })
+      return false
+    }
+    if (fs.existsSync(targetPath)) {
+      fs.renameSync(targetPath, backupPath)
+      movedOriginal = true
+    }
+    fs.renameSync(tempPath, targetPath)
+    fs.rmSync(backupPath, { force: true })
+    return true
+  } catch (error) {
+    fs.rmSync(tempPath, { force: true })
+    if (movedOriginal && fs.existsSync(backupPath) && !fs.existsSync(targetPath)) {
+      fs.renameSync(backupPath, targetPath)
+    }
+    throw error
+  }
 }
 
 function writeChunkPages(bookId: string, chunkIndex: number, pages: MineruPage[]) {
