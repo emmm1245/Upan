@@ -237,6 +237,17 @@
 
         <div class="setting-block">
           <div class="setting-row">
+            <div class="setting-title">双击添加文字批注</div>
+            <n-switch
+              :value="dockStore.textAnnotationsEnabled"
+              @update:value="dockStore.setTextAnnotationsEnabled"
+            />
+          </div>
+          <n-text depth="3">双击页面空白处添加文字；关闭后仅隐藏批注，不会删除内容。</n-text>
+        </div>
+
+        <div class="setting-block">
+          <div class="setting-row">
             <div class="setting-title">复制时包含前后页</div>
             <n-switch
               :value="copyNearbyPages"
@@ -365,6 +376,7 @@ import { useBookshelfReaderDockStore } from '../../app/store/bookshelf-reader-do
 import BookshelfPageLoader from '../../components/bookshelf/BookshelfPageLoader.vue'
 import BookshelfReaderAssistantModal from '../../components/bookshelf/BookshelfReaderAssistantModal.vue'
 import BookshelfWorkspaceShell from '../../components/bookshelf/BookshelfWorkspaceShell.vue'
+import { createPdfTextAnnotationController } from '../../components/bookshelf/pdf-text-annotation-controller'
 import { getErrorMessage } from '../../app/utils/error'
 import { readBooleanPreference, readStorageValue, writeBooleanPreference, writeStorageValue } from '../../app/utils/storage'
 import { createPdfDocumentTask, resolvePdfOutline, type PdfOutlineNode } from '../../app/utils/pdf'
@@ -373,6 +385,8 @@ const route = useRoute()
 const router = useRouter()
 const message = useMessage()
 const dockStore = useBookshelfReaderDockStore()
+const textAnnotationController = createPdfTextAnnotationController(message)
+textAnnotationController.setEnabled(dockStore.textAnnotationsEnabled)
 const COPY_NEARBY_PAGES_STORAGE_KEY = 'upan.bookshelf.reader-copy-nearby-pages'
 const OUTLINE_EXPANDED_STORAGE_KEY_PREFIX = 'upan.bookshelf.reader-outline-expanded'
 const COPY_IMAGE_DPI = 220
@@ -509,6 +523,7 @@ let jumpRenderTargetPage: number | null = null
 let jumpRenderStartedAt: number | null = null
 let readerLoadSequence = 0
 let activeFindQuery = ''
+let attachedViewerSlot: BookshelfReadingSlot | null = null
 const fastReaderLoadSequences: Record<BookshelfReadingSlot, number> = {
   main: 0,
   copy: 0,
@@ -578,6 +593,10 @@ watch(() => dockStore.fastSwitchEnabled, (enabled) => {
   void loadActiveReader()
 })
 
+watch(() => dockStore.textAnnotationsEnabled, (enabled) => {
+  textAnnotationController.setEnabled(enabled)
+})
+
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleWindowKeyDown)
   window.removeEventListener('mousemove', handleWindowMouseMove)
@@ -594,6 +613,7 @@ onBeforeUnmount(() => {
   invalidateFastReaderLoads()
   destroyViewer()
   destroyFastViewers()
+  textAnnotationController.destroy()
 })
 
 function loadActiveReader() {
@@ -810,6 +830,8 @@ async function loadFastReaderSlot(slot: BookshelfReadingSlot, options: { backgro
     ensureActiveFastReaderLoad(slot, loadSequence)
 
     context.book = nextBook
+    textAnnotationController.setBook(nextBook.id, nextBook.pageCount)
+    textAnnotationController.preloadAround(nextBook.currentPage)
     context.currentPage = nextBook.currentPage
     context.currentScale = 1
     context.isManualScale = false
@@ -922,6 +944,7 @@ async function initFastOfficialViewer(
 
   bindFastViewerEvents(context)
   bindViewerContainerEvents(container)
+  textAnnotationController.attachViewer(context.slot, container)
 
   context.linkService.setViewer(context.pdfViewer)
   context.linkService.setDocument(document)
@@ -971,6 +994,9 @@ async function loadReader() {
 
     const nextBook = await fetchBookshelfBook(bookId, readingSlot.value)
     ensureActiveReaderLoad(loadSequence)
+
+    textAnnotationController.setBook(nextBook.id, nextBook.pageCount)
+    textAnnotationController.preloadAround(nextBook.currentPage)
 
     loadingTask = createPdfDocumentTask(nextBook.pdfUrl)
     pdfLoadingTask = loadingTask
@@ -1058,6 +1084,8 @@ async function initOfficialViewer(document: PDFDocumentProxy, currentBook: Books
 
   bindViewerEvents()
   bindViewerContainerEvents(container)
+  attachedViewerSlot = readingSlot.value
+  textAnnotationController.attachViewer(attachedViewerSlot, container)
 
   linkService.setViewer(pdfViewer)
   linkService.setDocument(document)
@@ -1088,6 +1116,7 @@ function bindViewerEvents() {
     }
 
     currentPage.value = event.pageNumber
+    textAnnotationController.preloadAround(event.pageNumber)
     jumpInput.value = book.value.preferCorrectedPageJump
       ? Math.max(event.pageNumber - book.value.coverOffset, 1)
       : event.pageNumber
@@ -1109,6 +1138,8 @@ function bindViewerEvents() {
     if (event.pageNumber == null) {
       return
     }
+
+    textAnnotationController.handlePageRendered(readingSlot.value, event.pageNumber)
 
     if (initialRenderTargetPage != null && event.pageNumber === initialRenderTargetPage && resolveInitialRender) {
       const resolve = resolveInitialRender
@@ -1159,6 +1190,7 @@ function bindFastViewerEvents(context: ReaderViewerContext) {
     }
 
     context.currentPage = event.pageNumber
+    textAnnotationController.preloadAround(event.pageNumber)
     context.book = {
       ...context.book,
       currentPage: event.pageNumber,
@@ -1188,6 +1220,8 @@ function bindFastViewerEvents(context: ReaderViewerContext) {
     if (event.pageNumber == null) {
       return
     }
+
+    textAnnotationController.handlePageRendered(context.slot, event.pageNumber)
 
     if (
       context.initialRenderTargetPage != null
@@ -1503,7 +1537,12 @@ function isReaderKeyboardInputBlocked(target: EventTarget | null) {
 
 function handleViewerMouseDown(event: MouseEvent) {
   const container = getActiveViewerContainer()
-  if (!container || !isManualScale.value || event.button !== 0) {
+  if (
+    !container
+    || !isManualScale.value
+    || event.button !== 0
+    || (event.target instanceof Element && event.target.closest('.upan-pdf-text-annotation-layer'))
+  ) {
     return
   }
 
@@ -2109,6 +2148,10 @@ function destroyViewer() {
   if (container) {
     container.removeEventListener('wheel', handleViewerWheel)
   }
+  if (attachedViewerSlot) {
+    textAnnotationController.detachViewer(attachedViewerSlot)
+    attachedViewerSlot = null
+  }
 
   isDragging.value = false
   pendingInitialPageNumber = null
@@ -2157,6 +2200,8 @@ function destroyFastViewers() {
 
 function destroyFastViewer(slot: BookshelfReadingSlot) {
   const context = fastViewerContexts[slot]
+
+  textAnnotationController.detachViewer(slot)
 
   if (context.container) {
     context.container.removeEventListener('wheel', handleViewerWheel)

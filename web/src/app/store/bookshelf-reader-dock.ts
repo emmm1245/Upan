@@ -14,6 +14,7 @@ import {
 const READER_DOCK_ENABLED_STORAGE_KEY = 'upan.bookshelf.reader-dock-enabled'
 const READER_DOCK_SESSION_STORAGE_KEY = 'upan.bookshelf.reader-dock-session'
 const READER_FAST_SWITCH_ENABLED_STORAGE_KEY = 'upan.bookshelf.reader-fast-switch-enabled'
+const READER_TEXT_ANNOTATIONS_ENABLED_STORAGE_KEY = 'upan.bookshelf.reader-text-annotations-enabled'
 
 type BookshelfReaderDockSession = {
   bookId: string
@@ -30,6 +31,7 @@ function isReaderRoute(path: string) {
 export const useBookshelfReaderDockStore = defineStore('bookshelfReaderDock', () => {
   const enabled = ref(readBooleanPreference(READER_DOCK_ENABLED_STORAGE_KEY, true))
   const fastSwitchEnabled = ref(readBooleanPreference(READER_FAST_SWITCH_ENABLED_STORAGE_KEY, false))
+  const textAnnotationsEnabled = ref(readBooleanPreference(READER_TEXT_ANNOTATIONS_ENABLED_STORAGE_KEY, true))
   const session = ref<BookshelfReaderDockSession | null>(restoreSession())
 
   const docked = computed(() => session.value?.docked ?? false)
@@ -49,6 +51,11 @@ export const useBookshelfReaderDockStore = defineStore('bookshelfReaderDock', ()
   function setFastSwitchEnabled(value: boolean) {
     fastSwitchEnabled.value = value
     writeBooleanPreference(READER_FAST_SWITCH_ENABLED_STORAGE_KEY, value)
+  }
+
+  function setTextAnnotationsEnabled(value: boolean) {
+    textAnnotationsEnabled.value = value
+    writeBooleanPreference(READER_TEXT_ANNOTATIONS_ENABLED_STORAGE_KEY, value)
   }
 
   function syncBookSession(payload: {
@@ -128,6 +135,7 @@ export const useBookshelfReaderDockStore = defineStore('bookshelfReaderDock', ()
   return {
     enabled,
     fastSwitchEnabled,
+    textAnnotationsEnabled,
     session,
     docked,
     bookId,
@@ -135,6 +143,7 @@ export const useBookshelfReaderDockStore = defineStore('bookshelfReaderDock', ()
     hasActiveSession,
     setEnabled,
     setFastSwitchEnabled,
+    setTextAnnotationsEnabled,
     syncBookSession,
     captureRouteTransition,
     dockCurrentSession,

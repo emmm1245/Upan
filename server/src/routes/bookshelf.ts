@@ -59,6 +59,16 @@ import {
   normalizeBookshelfBookRenameInput,
 } from '../modules/bookshelf/validation'
 import {
+  deleteBookshelfTextAnnotation,
+  listBookshelfTextAnnotations,
+  upsertBookshelfTextAnnotation,
+} from '../modules/bookshelf/text-annotation-repository'
+import {
+  normalizeBookshelfTextAnnotationId,
+  normalizeBookshelfTextAnnotationPages,
+  normalizeBookshelfTextAnnotationUpsertInput,
+} from '../modules/bookshelf/text-annotation-validation'
+import {
   recoverBookshelfMineruJobs,
   refreshBookshelfMineruJob,
   retryBookshelfMineruChunk,
@@ -113,6 +123,34 @@ const bookshelfBookSchema = {
     'preferCorrectedPageJump',
     'pdfUrl',
     'thumbnailUrl',
+    'createdAt',
+    'updatedAt',
+  ],
+} as const
+
+const bookshelfTextAnnotationSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    bookId: { type: 'string' },
+    pageNumber: { type: 'number' },
+    xRatio: { type: 'number' },
+    yRatio: { type: 'number' },
+    content: { type: 'string' },
+    fontSize: { type: 'string', enum: ['small', 'medium', 'large'] },
+    color: { type: 'string', enum: ['black', 'red', 'blue'] },
+    createdAt: { type: 'string' },
+    updatedAt: { type: 'string' },
+  },
+  required: [
+    'id',
+    'bookId',
+    'pageNumber',
+    'xRatio',
+    'yRatio',
+    'content',
+    'fontSize',
+    'color',
     'createdAt',
     'updatedAt',
   ],
@@ -1109,6 +1147,153 @@ export const bookshelfRoutes: FastifyPluginAsync<{ runtimeMode?: RuntimeMode }> 
     }
 
     return { item }
+  })
+
+  app.get('/books/:id/text-annotations', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '读取 PDF 指定页面的文字批注',
+      params: {
+        type: 'object',
+        properties: { id: { type: 'string' } },
+        required: ['id'],
+      },
+      querystring: {
+        type: 'object',
+        properties: { pages: { type: 'string' } },
+        required: ['pages'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: {
+            items: { type: 'array', items: bookshelfTextAnnotationSchema },
+          },
+          required: ['items'],
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '')
+    const book = id ? getBookshelfBookById(id) : null
+    if (!book) {
+      reply.code(404)
+      return { message: '书籍不存在。' }
+    }
+
+    try {
+      const pages = normalizeBookshelfTextAnnotationPages(
+        (request.query as { pages?: unknown }).pages,
+        book.pageCount,
+      )
+      return { items: listBookshelfTextAnnotations(id, pages) }
+    } catch (error) {
+      reply.code(400)
+      return { message: error instanceof Error ? error.message : '读取文字批注失败。' }
+    }
+  })
+
+  app.put('/books/:id/text-annotations/:annotationId', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '保存 PDF 文字批注',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          annotationId: { type: 'string' },
+        },
+        required: ['id', 'annotationId'],
+      },
+      body: {
+        type: 'object',
+        properties: {
+          pageNumber: { type: 'number' },
+          xRatio: { type: 'number' },
+          yRatio: { type: 'number' },
+          content: { type: 'string' },
+          fontSize: { type: 'string', enum: ['small', 'medium', 'large'] },
+          color: { type: 'string', enum: ['black', 'red', 'blue'] },
+        },
+        required: ['pageNumber', 'xRatio', 'yRatio', 'content', 'fontSize', 'color'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: { item: bookshelfTextAnnotationSchema },
+          required: ['item'],
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const params = request.params as { id?: string; annotationId?: unknown }
+    const id = String(params.id ?? '')
+    const book = id ? getBookshelfBookById(id) : null
+    if (!book) {
+      reply.code(404)
+      return { message: '书籍不存在。' }
+    }
+
+    try {
+      const annotationId = normalizeBookshelfTextAnnotationId(params.annotationId)
+      const input = normalizeBookshelfTextAnnotationUpsertInput(request.body, book.pageCount)
+      const item = upsertBookshelfTextAnnotation(annotationId, id, input, new Date().toISOString())
+      if (!item) {
+        reply.code(404)
+        return { message: '文字批注不存在或不属于这本书。' }
+      }
+      return { item }
+    } catch (error) {
+      reply.code(400)
+      return { message: error instanceof Error ? error.message : '保存文字批注失败。' }
+    }
+  })
+
+  app.delete('/books/:id/text-annotations/:annotationId', {
+    schema: {
+      tags: ['Bookshelf'],
+      summary: '删除 PDF 文字批注',
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          annotationId: { type: 'string' },
+        },
+        required: ['id', 'annotationId'],
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: { ok: { type: 'boolean' } },
+          required: ['ok'],
+        },
+        400: errorSchema,
+        404: errorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    const params = request.params as { id?: string; annotationId?: unknown }
+    const id = String(params.id ?? '')
+    if (!id || !getBookshelfBookById(id)) {
+      reply.code(404)
+      return { message: '书籍不存在。' }
+    }
+
+    try {
+      const annotationId = normalizeBookshelfTextAnnotationId(params.annotationId)
+      if (!deleteBookshelfTextAnnotation(annotationId, id)) {
+        reply.code(404)
+        return { message: '文字批注不存在。' }
+      }
+      return { ok: true }
+    } catch (error) {
+      reply.code(400)
+      return { message: error instanceof Error ? error.message : '删除文字批注失败。' }
+    }
   })
 
   app.get('/books/:id/mineru', {

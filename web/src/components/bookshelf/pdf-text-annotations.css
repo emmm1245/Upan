@@ -1,0 +1,173 @@
+/* 这个文件用于定义 PDF 文字批注覆盖层、编辑器和就地工具条样式。 */
+.upan-pdf-text-annotation-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.upan-pdf-text-annotation {
+  --annotation-color: #171717;
+  --annotation-font-points: 14;
+  --annotation-available-width: 100%;
+  position: absolute;
+  max-width: min(calc(280px * var(--total-scale-factor)), var(--annotation-available-width));
+  color: var(--annotation-color);
+  font-family: Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-size: calc(var(--annotation-font-points) * 1px * var(--total-scale-factor));
+  line-height: 1.38;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: grab;
+  pointer-events: auto;
+  user-select: none;
+}
+
+.upan-pdf-text-annotation:focus {
+  outline: none;
+}
+
+.upan-pdf-text-annotation::after {
+  content: "";
+  position: absolute;
+  inset: calc(-3px * var(--total-scale-factor));
+  border: 1px solid transparent;
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+.upan-pdf-text-annotation:hover::after,
+.upan-pdf-text-annotation--selected::after {
+  border-color: rgba(24, 160, 88, 0.72);
+  background: rgba(24, 160, 88, 0.035);
+}
+
+.upan-pdf-text-annotation--dragging {
+  cursor: grabbing;
+  opacity: 0.88;
+}
+
+.upan-pdf-text-annotation--black {
+  --annotation-color: #171717;
+}
+
+.upan-pdf-text-annotation--red {
+  --annotation-color: #d32f2f;
+}
+
+.upan-pdf-text-annotation--blue {
+  --annotation-color: #1565c0;
+}
+
+.upan-pdf-text-annotation--small {
+  --annotation-font-points: 10;
+}
+
+.upan-pdf-text-annotation--medium {
+  --annotation-font-points: 14;
+}
+
+.upan-pdf-text-annotation--large {
+  --annotation-font-points: 18;
+}
+
+.upan-pdf-text-annotation__content {
+  min-width: calc(8px * var(--total-scale-factor));
+  min-height: calc(12px * var(--total-scale-factor));
+}
+
+.upan-pdf-text-annotation__editor {
+  display: block;
+  box-sizing: border-box;
+  width: min(calc(260px * var(--total-scale-factor)), 70vw);
+  max-width: 100%;
+  min-width: calc(120px * var(--total-scale-factor));
+  min-height: calc(44px * var(--total-scale-factor));
+  max-height: calc(320px * var(--total-scale-factor));
+  padding: calc(5px * var(--total-scale-factor));
+  border: 1px solid rgba(24, 160, 88, 0.8);
+  border-radius: 4px;
+  outline: none;
+  resize: none;
+  overflow: auto;
+  background: rgba(255, 255, 255, 0.94);
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.upan-pdf-text-annotation__toolbar {
+  position: absolute;
+  left: -4px;
+  bottom: calc(100% + 8px);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: max-content;
+  padding: 4px;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  color: #222;
+  font-size: 12px;
+  line-height: 1;
+  cursor: default;
+}
+
+.upan-pdf-text-annotation__toolbar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #333;
+  font: inherit;
+  cursor: pointer;
+}
+
+.upan-pdf-text-annotation__toolbar button:hover,
+.upan-pdf-text-annotation__toolbar button:focus-visible,
+.upan-pdf-text-annotation__toolbar button[aria-pressed="true"] {
+  border-color: rgba(24, 160, 88, 0.55);
+  background: rgba(24, 160, 88, 0.1);
+  outline: none;
+}
+
+.upan-pdf-text-annotation__drag-handle {
+  cursor: grab !important;
+}
+
+.upan-pdf-text-annotation__color-dot {
+  width: 13px;
+  height: 13px;
+  border: 1px solid rgba(0, 0, 0, 0.16);
+  border-radius: 50%;
+  background: var(--dot-color);
+}
+
+.upan-pdf-text-annotation__divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.upan-pdf-text-annotation__delete {
+  color: #d03050 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .upan-pdf-text-annotation {
+    scroll-behavior: auto;
+  }
+}

@@ -20,6 +20,22 @@ export type BookshelfBookRecord = {
 
 export type BookshelfReadingSlot = 'main' | 'copy'
 
+export type BookshelfTextAnnotationFontSize = 'small' | 'medium' | 'large'
+export type BookshelfTextAnnotationColor = 'black' | 'red' | 'blue'
+
+export type BookshelfTextAnnotationRecord = {
+  id: string
+  bookId: string
+  pageNumber: number
+  xRatio: number
+  yRatio: number
+  content: string
+  fontSize: BookshelfTextAnnotationFontSize
+  color: BookshelfTextAnnotationColor
+  createdAt: string
+  updatedAt: string
+}
+
 export type BookshelfMineruJobState =
   | 'idle'
   | 'uploading'
@@ -166,6 +182,35 @@ export async function updateBookshelfBookReading(bookId: string, input: {
   })
 
   return normalizeBookRecord(response.data.item)
+}
+
+export async function fetchBookshelfTextAnnotations(bookId: string, pages: number[]) {
+  const response = await apiClient.get<{ items: BookshelfTextAnnotationRecord[] }>(
+    `/bookshelf/books/${bookId}/text-annotations`,
+    { params: { pages: pages.join(',') } },
+  )
+
+  return response.data.items
+}
+
+export async function saveBookshelfTextAnnotation(
+  bookId: string,
+  annotationId: string,
+  input: Pick<
+    BookshelfTextAnnotationRecord,
+    'pageNumber' | 'xRatio' | 'yRatio' | 'content' | 'fontSize' | 'color'
+  >,
+) {
+  const response = await apiClient.put<{ item: BookshelfTextAnnotationRecord }>(
+    `/bookshelf/books/${bookId}/text-annotations/${annotationId}`,
+    input,
+  )
+
+  return response.data.item
+}
+
+export async function deleteBookshelfTextAnnotation(bookId: string, annotationId: string) {
+  await apiClient.delete(`/bookshelf/books/${bookId}/text-annotations/${annotationId}`)
 }
 
 export async function fetchBookshelfMineruJob(bookId: string) {
