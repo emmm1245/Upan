@@ -63,7 +63,3 @@ pnpm desktop:rebuild-native
 ## License
 
 本项目基于 [GNU Affero General Public License v3.0 or later（AGPLv3+）](./LICENSE) 开源。
-
-修改版本必须在适当的法律声明、关于页面、页脚或其他明显归属位置保留 Upan 的项目来源和原项目链接。
-
-如果您的组织政策不允许使用 AGPLv3 许可的软件，或者您希望避免 AGPLv3 带来的开源义务，请联系我。
