@@ -215,6 +215,22 @@ export function createCoreTables(db: Database.Database) {
     CREATE INDEX IF NOT EXISTS idx_bookshelf_pdf_text_annotations_book_page
     ON bookshelf_pdf_text_annotations(book_id, page_number, created_at);
 
+    CREATE TABLE IF NOT EXISTS bookshelf_pdf_sticky_notes (
+      id TEXT PRIMARY KEY,
+      book_id TEXT NOT NULL,
+      page_number INTEGER NOT NULL,
+      x_ratio REAL NOT NULL CHECK (x_ratio >= 0 AND x_ratio <= 1),
+      y_ratio REAL NOT NULL CHECK (y_ratio >= 0 AND y_ratio <= 1),
+      color TEXT NOT NULL CHECK (color IN ('red', 'yellow', 'blue', 'green')),
+      content TEXT NOT NULL DEFAULT '',
+      preview TEXT NOT NULL DEFAULT '便利贴',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (book_id) REFERENCES bookshelf_books(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_bookshelf_pdf_sticky_notes_book_page
+    ON bookshelf_pdf_sticky_notes(book_id, page_number, created_at);
+
     CREATE TABLE IF NOT EXISTS bookshelf_mineru_jobs (
       book_id TEXT PRIMARY KEY,
       state TEXT NOT NULL,

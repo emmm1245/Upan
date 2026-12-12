@@ -1,0 +1,33 @@
+/* 定义页面便利贴的固定尺寸、四色背景与拖动命中区域。 */
+.upan-pdf-sticky-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+.upan-pdf-sticky {
+  position: absolute;
+  width: 88px;
+  height: 40px;
+  transform: translate(-50%, -50%);
+  padding: 0 8px;
+  border: 1px solid rgb(0 0 0 / 20%);
+  border-radius: 3px;
+  color: #000;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  pointer-events: auto;
+}
+.upan-pdf-sticky:active { cursor: grabbing; }
+.upan-pdf-sticky:focus-visible { outline: 2px solid #000; outline-offset: 3px; }
+.upan-pdf-sticky--red { background: oklch(86% 0.075 25); }
+.upan-pdf-sticky--yellow { background: oklch(93% 0.11 95); }
+.upan-pdf-sticky--blue { background: oklch(87% 0.065 245); }
+.upan-pdf-sticky--green { background: oklch(88% 0.075 150); }

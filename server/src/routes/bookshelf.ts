@@ -1,5 +1,6 @@
 // 这个文件用于注册书架模块的导入、阅读和书籍管理接口。
 import { randomUUID } from 'node:crypto'
+import { registerStickyNoteRoutes } from './bookshelf-sticky-notes'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -340,6 +341,7 @@ const bookshelfAssistantSessionSchema = {
 } as const
 
 export const bookshelfRoutes: FastifyPluginAsync<{ runtimeMode?: RuntimeMode }> = async (app, options) => {
+  registerStickyNoteRoutes(app)
   const runtimePaths = getRuntimePaths()
   const runtimeMode = options.runtimeMode ?? 'legacy-web'
 

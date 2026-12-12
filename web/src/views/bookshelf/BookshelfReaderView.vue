@@ -94,6 +94,9 @@
             </n-button>
           </div>
 
+          <n-button secondary circle title="新建便利贴" aria-label="新建便利贴" :loading="creatingStickyNote" @click="stickyNoteController.create(getActiveViewerContainer())">
+            <template #icon><n-icon><Note24Regular /></n-icon></template>
+          </n-button>
           <n-button secondary circle title="目录" aria-label="目录" @click="showOutline = true">
             <template #icon>
               <n-icon><Catalog /></n-icon>
@@ -171,6 +174,10 @@
           <div ref="viewerRef" class="pdfViewer"></div>
         </div>
       </div>
+
+      <BookshelfStickyNoteModal v-if="selectedStickyNote" :key="selectedStickyNote.id" :summary="selectedStickyNote"
+        :container="getActiveViewerContainer()" :restore="stickyNoteController.updated"
+        @close="selectedStickyNote = null" @saved="stickyNoteController.updated" @removed="stickyNoteController.removed" />
 
       <transition name="reader-outline-mask">
         <div v-if="showOutline" class="overlay-mask" @click="showOutline = false"></div>
@@ -361,7 +368,7 @@ import {
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import 'pdfjs-dist/legacy/web/pdf_viewer.css'
 import { Catalog, ZoomIn, ZoomOut } from '@vicons/carbon'
-import { Bot20Filled, DualScreenGroup24Regular } from '@vicons/fluent'
+import { Bot20Filled, DualScreenGroup24Regular, Note24Regular } from '@vicons/fluent'
 import { CopyOutline, ImagesOutline, SettingsSharp } from '@vicons/ionicons5'
 
 import {
@@ -377,6 +384,8 @@ import BookshelfPageLoader from '../../components/bookshelf/BookshelfPageLoader.
 import BookshelfReaderAssistantModal from '../../components/bookshelf/BookshelfReaderAssistantModal.vue'
 import BookshelfWorkspaceShell from '../../components/bookshelf/BookshelfWorkspaceShell.vue'
 import { createPdfTextAnnotationController } from '../../components/bookshelf/pdf-text-annotation-controller'
+import { createPdfStickyNoteController } from '../../components/bookshelf/pdf-sticky-note-controller'
+import BookshelfStickyNoteModal from '../../components/bookshelf/BookshelfStickyNoteModal.vue'
 import { getErrorMessage } from '../../app/utils/error'
 import { readBooleanPreference, readStorageValue, writeBooleanPreference, writeStorageValue } from '../../app/utils/storage'
 import { createPdfDocumentTask, resolvePdfOutline, type PdfOutlineNode } from '../../app/utils/pdf'
@@ -386,6 +395,8 @@ const router = useRouter()
 const message = useMessage()
 const dockStore = useBookshelfReaderDockStore()
 const textAnnotationController = createPdfTextAnnotationController(message)
+const stickyNoteController = createPdfStickyNoteController(message)
+const { selected: selectedStickyNote, creating: creatingStickyNote } = stickyNoteController
 textAnnotationController.setEnabled(dockStore.textAnnotationsEnabled)
 const COPY_NEARBY_PAGES_STORAGE_KEY = 'upan.bookshelf.reader-copy-nearby-pages'
 const OUTLINE_EXPANDED_STORAGE_KEY_PREFIX = 'upan.bookshelf.reader-outline-expanded'
@@ -614,6 +625,7 @@ onBeforeUnmount(() => {
   destroyViewer()
   destroyFastViewers()
   textAnnotationController.destroy()
+  stickyNoteController.destroy()
 })
 
 function loadActiveReader() {
@@ -831,6 +843,7 @@ async function loadFastReaderSlot(slot: BookshelfReadingSlot, options: { backgro
 
     context.book = nextBook
     textAnnotationController.setBook(nextBook.id, nextBook.pageCount)
+    stickyNoteController.setBook(nextBook.id)
     textAnnotationController.preloadAround(nextBook.currentPage)
     context.currentPage = nextBook.currentPage
     context.currentScale = 1
@@ -945,6 +958,7 @@ async function initFastOfficialViewer(
   bindFastViewerEvents(context)
   bindViewerContainerEvents(container)
   textAnnotationController.attachViewer(context.slot, container)
+  stickyNoteController.attachViewer(context.slot, container)
 
   context.linkService.setViewer(context.pdfViewer)
   context.linkService.setDocument(document)
@@ -996,6 +1010,7 @@ async function loadReader() {
     ensureActiveReaderLoad(loadSequence)
 
     textAnnotationController.setBook(nextBook.id, nextBook.pageCount)
+    stickyNoteController.setBook(nextBook.id)
     textAnnotationController.preloadAround(nextBook.currentPage)
 
     loadingTask = createPdfDocumentTask(nextBook.pdfUrl)
@@ -1086,6 +1101,7 @@ async function initOfficialViewer(document: PDFDocumentProxy, currentBook: Books
   bindViewerContainerEvents(container)
   attachedViewerSlot = readingSlot.value
   textAnnotationController.attachViewer(attachedViewerSlot, container)
+  stickyNoteController.attachViewer(attachedViewerSlot, container)
 
   linkService.setViewer(pdfViewer)
   linkService.setDocument(document)
@@ -1140,6 +1156,7 @@ function bindViewerEvents() {
     }
 
     textAnnotationController.handlePageRendered(readingSlot.value, event.pageNumber)
+    stickyNoteController.handlePageRendered(readingSlot.value, event.pageNumber)
 
     if (initialRenderTargetPage != null && event.pageNumber === initialRenderTargetPage && resolveInitialRender) {
       const resolve = resolveInitialRender
@@ -1222,6 +1239,7 @@ function bindFastViewerEvents(context: ReaderViewerContext) {
     }
 
     textAnnotationController.handlePageRendered(context.slot, event.pageNumber)
+    stickyNoteController.handlePageRendered(context.slot, event.pageNumber)
 
     if (
       context.initialRenderTargetPage != null
@@ -1489,7 +1507,7 @@ function handleWindowKeyDown(event: KeyboardEvent) {
     return
   }
 
-  if (!book.value || showOutline.value || showAssistant.value || showSettings.value) {
+  if (!book.value || selectedStickyNote.value || showOutline.value || showAssistant.value || showSettings.value) {
     return
   }
 
@@ -1541,7 +1559,7 @@ function handleViewerMouseDown(event: MouseEvent) {
     !container
     || !isManualScale.value
     || event.button !== 0
-    || (event.target instanceof Element && event.target.closest('.upan-pdf-text-annotation-layer'))
+    || (event.target instanceof Element && event.target.closest('.upan-pdf-text-annotation-layer, .upan-pdf-sticky-layer'))
   ) {
     return
   }
@@ -2150,6 +2168,7 @@ function destroyViewer() {
   }
   if (attachedViewerSlot) {
     textAnnotationController.detachViewer(attachedViewerSlot)
+    stickyNoteController.detachViewer(attachedViewerSlot)
     attachedViewerSlot = null
   }
 
@@ -2202,6 +2221,7 @@ function destroyFastViewer(slot: BookshelfReadingSlot) {
   const context = fastViewerContexts[slot]
 
   textAnnotationController.detachViewer(slot)
+  stickyNoteController.detachViewer(slot)
 
   if (context.container) {
     context.container.removeEventListener('wheel', handleViewerWheel)
