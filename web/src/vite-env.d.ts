@@ -10,6 +10,8 @@ declare global {
     }
     upanDesktop?: {
       isDesktop: boolean
+      isDevelopment: boolean
+      aiDevTools: ReturnType<typeof import('./app/config/desktop').getDesktopBridge>['aiDevTools']
       platform: string
       versions: {
         app: string

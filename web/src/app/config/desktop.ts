@@ -2,6 +2,13 @@
 import type { PetAnimationId } from '../../modules/pet/core/animation'
 type DesktopBridge = {
   isDesktop: boolean
+  isDevelopment: boolean
+  aiDevTools: (action: 'read' | 'clear' | boolean) => Promise<{
+    enabled: boolean
+    bytes: number
+    used: boolean
+    pending: boolean
+  }>
   platform: string
   versions: {
     app: string

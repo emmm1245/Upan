@@ -38,8 +38,12 @@ let isDataMigrationImporting = false
 let isAppQuitting = false
 const titleBarOverlayHeight = 40
 const globalSettingsStorageKey = 'upan:global-settings'
+const aiDevToolsKey = 'upan:ai-devtools'
+const aiRecordsPath = path.join(process.cwd(), '.devtools', 'generations.json')
+const clearRecordsMarker = aiRecordsPath + '.clear'
 
 type LocalServerHandle = {
+  aiDevTools: { enabled: boolean; used: boolean }
   app: {
     log: {
       info: (message: string) => void
@@ -136,6 +140,14 @@ async function bootstrap() {
   writeStartupLog(`bootstrap:resourcesPath=${process.resourcesPath}`)
   writeStartupLog(`bootstrap:userData=${app.getPath('userData')}`)
   rendererStateStore = createRendererStateStore(app.getPath('userData'))
+  if (isDevelopment && fs.existsSync(clearRecordsMarker)) {
+    try {
+      fs.rmSync(aiRecordsPath, { force: true })
+      fs.unlinkSync(clearRecordsMarker)
+    } catch (error) {
+      writeStartupLog(`清理 AI 调试记录失败：${formatError(error)}`)
+    }
+  }
   writeStartupLog('bootstrap:renderer-state-ready')
   initializeTray()
   writeStartupLog('bootstrap:tray-ready')
@@ -199,7 +211,7 @@ async function startEmbeddedServer() {
   writeStartupLog(`startEmbeddedServer:dataDir=${dataDir}`)
   const { startServer } = loadServerModule(workspaceRoot)
 
-  return startServer({
+  const server = await startServer({
     host: '127.0.0.1',
     port: app.isPackaged ? 0 : 42713,
     dataDir,
@@ -209,6 +221,9 @@ async function startEmbeddedServer() {
     enableDocs: false,
     logger: true,
   })
+  server.aiDevTools.enabled = isDevelopment && !fs.existsSync(clearRecordsMarker)
+    && rendererStateStore?.get(aiDevToolsKey) === 'true'
+  return server
 }
 
 async function stopEmbeddedServer() {
@@ -383,6 +398,9 @@ function isExternalLinkProtocol(url: string) {
 }
 
 function registerDesktopIpc() {
+  ipcMain.on('upan:is-development', (event) => {
+    event.returnValue = isDevelopment
+  })
   ipcMain.on('upan:storage-get-sync', (event, key: unknown) => {
     const normalizedKey = typeof key === 'string' ? key.trim() : ''
 
@@ -453,7 +471,36 @@ function registerDesktopIpc() {
     return { ok: true }
   })
 
+  if (isDevelopment) {
+    ipcMain.handle('upan:ai-devtools', (_, action: 'read' | 'clear' | boolean) => {
+      if (!localServer || !rendererStateStore) throw new Error('本地服务尚未就绪。')
+      const tools = localServer.aiDevTools
+      if (typeof action === 'boolean' || action === 'clear') {
+        if (action === true && fs.existsSync(clearRecordsMarker)) throw new Error('请重启后再开启调试。')
+        const enabled = action === true
+        rendererStateStore.set(aiDevToolsKey, String(enabled))
+        tools.enabled = enabled
+      }
+      if (action === 'clear') {
+        if (tools.used) {
+          // 本次进程仍可能将缓存写回，重启后在加载服务前清理。
+          fs.mkdirSync(path.dirname(aiRecordsPath), { recursive: true })
+          fs.writeFileSync(clearRecordsMarker, '')
+        } else {
+          fs.rmSync(aiRecordsPath, { force: true })
+        }
+      }
+      return {
+        enabled: tools.enabled,
+        bytes: fs.statSync(aiRecordsPath, { throwIfNoEntry: false })?.size ?? 0,
+        used: tools.used,
+        pending: fs.existsSync(clearRecordsMarker),
+      }
+    })
+  }
+
   ipcMain.handle('upan:open-logs-directory', async () => {
+    if (!isDevelopment) return { ok: false, message: '仅开发环境可用。' }
     const targetPath = app.getPath('logs')
     const result = await shell.openPath(targetPath)
 

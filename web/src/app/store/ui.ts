@@ -24,7 +24,6 @@ export const useUiStore = defineStore('ui', () => {
   const activeModulePath = ref('')
   const activeTabKey = ref('')
   const isDarkMode = ref(readBooleanPreference(DARK_MODE_STORAGE_KEY, getDarkModeFallback()))
-  const pendingDesktopAction = ref('')
 
   const activeModule = computed<StudyModule | undefined>(() => findModuleByPath(activeModulePath.value))
 
@@ -55,22 +54,16 @@ export const useUiStore = defineStore('ui', () => {
     setDarkMode(!isDarkMode.value)
   }
 
-  function setPendingDesktopAction(value: string) {
-    pendingDesktopAction.value = value
-  }
-
   return {
     activeModulePath,
     activeTabKey,
     activeModule,
     activeTab,
     isDarkMode,
-    pendingDesktopAction,
     syncByRoute,
     setActiveModule,
     setActiveTab,
     setDarkMode,
-    setPendingDesktopAction,
     toggleDarkMode,
   }
 })

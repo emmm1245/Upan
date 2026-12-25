@@ -13,6 +13,7 @@ import SettingsAiFeaturesView from './SettingsAiFeaturesView.vue'
 import SettingsAiMcpView from './SettingsMcpView.vue'
 import SettingsAiTemplatesView from './SettingsAiTemplatesView.vue'
 import SettingsGlobalView from './SettingsGlobalView.vue'
+import SettingsDeveloperView from './SettingsDeveloperView.vue'
 
 const route = useRoute()
 const settingModule = studyModules.find((module) => module.key === 'setting')!
@@ -34,6 +35,10 @@ const currentView = computed(() => {
 
   if (tabKey === 'global') {
     return SettingsGlobalView
+  }
+
+  if (tabKey === 'developer' && window.upanDesktop?.isDevelopment) {
+    return SettingsDeveloperView
   }
 
   return SettingsAiTemplatesView

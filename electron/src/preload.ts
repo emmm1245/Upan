@@ -3,6 +3,8 @@ import { contextBridge, ipcRenderer } from 'electron'
 
 contextBridge.exposeInMainWorld('upanDesktop', {
   isDesktop: true,
+  isDevelopment: ipcRenderer.sendSync('upan:is-development') as boolean,
+  aiDevTools: (action: 'read' | 'clear' | boolean) => ipcRenderer.invoke('upan:ai-devtools', action),
   platform: process.platform,
   versions: {
     app: process.env.npm_package_version ?? '0.0.0',

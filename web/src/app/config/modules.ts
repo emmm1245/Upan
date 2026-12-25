@@ -91,6 +91,9 @@ export const studyModules: StudyModule[] = [
       { key: 'mcp', label: 'MCP配置', description: '管理 UAgent 默认挂载的 MCP 服务配置。' },
       { key: 'api-bindings', label: '其他API绑定', description: '集中管理第三方 API 密钥。' },
       { key: 'global', label: '全局设置', description: '调整应用级显示偏好。' },
+      ...(window.upanDesktop?.isDevelopment
+        ? [{ key: 'developer', label: '开发者选项', description: '管理 AI 调试记录与应用日志。' }]
+        : []),
     ],
   },
   {

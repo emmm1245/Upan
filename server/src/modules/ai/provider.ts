@@ -59,6 +59,9 @@ export function createAiProvider(
   })
 }
 
+// 调试中间件会缓存整份记录，加载后要等进程重启才能安全清理。
+export const aiDevTools = { enabled: false, used: false }
+
 export function createAiChatModel(
   template: Pick<AiTemplateRecord, 'providerType' | 'name' | 'baseUrl' | 'apiKey'>,
   modelId: string,
@@ -78,10 +81,11 @@ export function createAiChatModel(
     })
   }
 
-  if (!shouldEnableAiDevTools()) {
+  if (!aiDevTools.enabled || process.env.NODE_ENV !== 'development') {
     return model
   }
 
+  aiDevTools.used = true
   return wrapLanguageModel({
     model,
     middleware: devToolsMiddleware(),
@@ -178,10 +182,6 @@ function buildProviderOptions(
   }
 
   return undefined
-}
-
-function shouldEnableAiDevTools() {
-  return process.env.NODE_ENV !== 'production'
 }
 
 function resolveSiliconflowThinkingBudget(effort: NonNullable<AiReasoningPreferenceInput['effort']>) {

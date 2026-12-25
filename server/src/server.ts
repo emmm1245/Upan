@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify'
 
 import { buildApp, type BuildAppOptions } from './app'
 import { closeDatabase } from './db/database'
+import { aiDevTools } from './modules/ai/provider'
 
 const DEFAULT_PORT = 42713
 const DEFAULT_HOST = '127.0.0.1'
@@ -28,6 +29,7 @@ export async function startServer(options: StartServerOptions = {}) {
 
   return {
     app,
+    aiDevTools,
     host,
     port: resolvedPort,
     async close() {

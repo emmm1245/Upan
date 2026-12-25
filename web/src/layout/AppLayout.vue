@@ -41,14 +41,6 @@
           </div>
 
           <div class="header-actions">
-            <n-button
-              secondary
-              size="small"
-              :loading="uiStore.pendingDesktopAction === 'open-logs-directory'"
-              @click="handleOpenLogsDirectory"
-            >
-              打开日志目录
-            </n-button>
             <AppDayNightThemeSwitchLocal
               :value="uiStore.isDarkMode"
               aria-label="切换深色模式"
@@ -89,17 +81,14 @@
 import { computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  NButton,
   NMenu,
   NScrollbar,
   NTabPane,
   NTabs,
   NText,
   type MenuOption,
-  useMessage,
 } from 'naive-ui'
 
-import { getDesktopBridge } from '../app/config/desktop'
 import {
   findModuleByPath,
   findTabByKey,
@@ -121,7 +110,6 @@ const pomodoroStore = usePomodoroStore()
 const genericModulesStore = useGenericModulesStore()
 const globalSettingsStore = useGlobalSettingsStore()
 const highFrequencyWordStore = useEnglishHighFrequencyWordStore()
-const message = useMessage()
 
 const routeTabKey = computed(() => (typeof route.query.tab === 'string' ? route.query.tab : null))
 
@@ -203,24 +191,6 @@ function handleTabChange(tabKey: string) {
       tab: tabKey,
     },
   })
-}
-
-async function handleOpenLogsDirectory() {
-  const desktopBridge = getDesktopBridge()
-
-  uiStore.setPendingDesktopAction('open-logs-directory')
-
-  try {
-    const result = await desktopBridge.openLogsDirectory()
-
-    if (!result.ok) {
-      throw new Error(result.message || '打开日志目录失败。')
-    }
-  } catch (error) {
-    message.error(error instanceof Error ? error.message : '打开日志目录失败。')
-  } finally {
-    uiStore.setPendingDesktopAction('')
-  }
 }
 
 function getModuleMenuLabel(module: StudyModule) {
