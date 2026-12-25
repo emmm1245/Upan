@@ -120,8 +120,8 @@
                 @request-start="handleChatRequestStart"
                 @persisted="handleSessionPersisted"
               >
-                <template #assistant-results="{ message, send, busy }">
-                  <UAgentGenerativeUI :message="message" :busy="busy" @reply="send" />
+                <template #assistant-results="{ message, send, busy, streaming }">
+                  <UAgentGenerativeUI :message="message" :busy="busy" :streaming="streaming" @reply="send" />
                 </template>
                 <template #input-secondary>
                   <button

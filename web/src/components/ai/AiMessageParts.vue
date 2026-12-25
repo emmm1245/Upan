@@ -259,7 +259,7 @@ const hasVisibleAssistantContent = computed(() =>
   visibleAssistantPartItems.value.some((item) => shouldRenderAssistantPartItem(item)),
 )
 const shouldShowAssistantThinkingPlaceholder = computed(() =>
-  props.streaming && !hasVisibleAssistantContent.value,
+  props.streaming && !hasPresentation.value && !hasVisibleAssistantContent.value,
 )
 
 function isRenderableToolPart(part: UIMessage['parts'][number]) {

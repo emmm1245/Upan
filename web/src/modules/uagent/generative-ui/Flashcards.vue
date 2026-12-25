@@ -1,7 +1,7 @@
 <!-- 让用户在当前回复内翻面并逐张复习记忆卡。 -->
 <template>
   <button class="face" type="button" :aria-pressed="back" @click="back = !back">
-    <small>{{ back ? '背面' : '正面' }} · 点击翻面</small>
+    <small>{{ back ? '背面' : '正面' }}{{ pending ? '' : ' · 点击翻面' }}</small>
     <span aria-live="polite">{{ back ? cards[index]?.back : cards[index]?.front }}</span>
   </button>
   <footer>
@@ -15,7 +15,7 @@
 import { ref } from 'vue'
 import type { Payload } from './registry'
 
-defineProps<{ cards: Payload<'show_flashcards'>['cards'] }>()
+defineProps<{ cards: Payload<'show_flashcards'>['cards']; pending: boolean }>()
 const index = ref(0)
 const back = ref(false)
 

@@ -1,6 +1,7 @@
-// 从已完成的工具调用提取展示数据，流式消息和历史消息共用此入口。
+// 提取当前回复的流式预览和已完成的卡片，历史消息只读取最终结果。
 import { getToolName, isToolUIPart, type UIMessage } from 'ai'
 import type { Presentation } from '../../../../../server/src/modules/uagent/tools/ui-schemas'
+import { previewCard } from './preview'
 
 type BusinessData = {
   get_english_words: {
@@ -66,18 +67,24 @@ export function isPresentationPart(part: UIMessage['parts'][number]) {
   return !!output && typeof output === 'object' && 'display' in output && output.display === true
 }
 
-export function readCards(message: UIMessage) {
+export function readCards(message: UIMessage, streaming: boolean) {
   const cards = []
   for (const part of message.parts) {
-    if (!isToolUIPart(part) || part.state !== 'output-available' || part.preliminary) continue
-    const output = part.output
-    if (!output || typeof output !== 'object' || !('display' in output) || output.display !== true) continue
+    if (!isToolUIPart(part)) continue
     const name = getToolName(part)
     if (!Object.hasOwn(titles, name)) continue
+    if (streaming && (part.state === 'input-streaming' || part.state === 'input-available')) {
+      const card = previewCard(name, part.input)
+      if (card) cards.push({ id: part.toolCallId, label: titles[card.name], card, pending: true })
+      continue
+    }
+    if (part.state !== 'output-available' || part.preliminary) continue
+    const output = part.output
+    if (!output || typeof output !== 'object' || !('display' in output) || output.display !== true) continue
     // 通用工具只返回展示确认，业务工具使用查询快照。
     const data = name.startsWith('show_') ? part.input : output
     const card = { name, data } as Card
-    cards.push({ id: part.toolCallId, label: titles[card.name], card })
+    cards.push({ id: part.toolCallId, label: titles[card.name], card, pending: false })
   }
   return cards
 }

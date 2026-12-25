@@ -34,6 +34,7 @@
             v-if="message.role === 'assistant'"
             name="assistant-results"
             :message="message"
+            :streaming="isStreamingAssistantMessage(message)"
             :send="sendReply"
             :busy="disabled || chat.status === 'streaming' || chat.status === 'submitted'"
           />

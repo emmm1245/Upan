@@ -1,12 +1,12 @@
 <!-- 渲染 UAgent 的结构化正文、业务快照和交互卡片。 -->
 <template>
-  <section v-for="{ id, label, card } in cards" :key="id" class="agent-result"
+  <section v-for="{ id, label, card, pending } in cards" :key="id" class="agent-result" :aria-busy="pending"
     :class="{ 'answer-body': card.name === 'show_explanation' && card.data.headline }">
     <header v-if="card.name === 'show_explanation' && card.data.headline" class="answer-head">
       <strong>{{ card.data.headline }}</strong>
-      <small>{{ card.data.title }}</small>
+      <small v-if="card.data.title">{{ card.data.title }}</small>
     </header>
-    <header v-else>
+    <header v-else-if="!pending || ('title' in card.data && card.data.title)">
       <strong>{{ 'title' in card.data ? card.data.title : label }}</strong>
       <small v-if="'title' in card.data">AI · {{ label }}</small>
     </header>
@@ -40,27 +40,35 @@
         </tbody>
       </table>
     </div>
-    <Flashcards v-else-if="card.name === 'show_flashcards'" :cards="card.data.cards" />
-    <ResponseActivity v-else :card="card" :busy="busy" @reply="emit('reply', $event)" />
+    <fieldset v-else class="activity" :disabled="pending">
+      <Flashcards v-if="card.name === 'show_flashcards'" :cards="card.data.cards" :pending="pending" />
+      <ResponseActivity v-else :key="pending ? 'preview' : 'ready'" :card="card" :busy="busy" @reply="emit('reply', $event)" />
+    </fieldset>
+    <small v-if="pending" class="progress" role="status">正在生成…</small>
   </section>
+  <small v-if="streaming && !cards.length && message.parts.some(isPresentationPart)" class="progress" role="status">
+    正在整理内容…
+  </small>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { UIMessage } from 'ai'
-import { readCards } from './registry'
+import { isPresentationPart, readCards } from './registry'
 import BusinessResult from './BusinessResult.vue'
 import LearningGuide from './LearningGuide.vue'
 import ResultChart from './ResultChart.vue'
 import Flashcards from './Flashcards.vue'
 import ResponseActivity from './ResponseActivity.vue'
 
-const props = defineProps<{ message: UIMessage; busy: boolean }>()
+const props = defineProps<{ message: UIMessage; busy: boolean; streaming: boolean }>()
 const emit = defineEmits<{ reply: [text: string] }>()
-const cards = computed(() => readCards(props.message))
+const cards = computed(() => readCards(props.message, props.streaming))
 </script>
 
 <style scoped>
+.activity { border: 0; margin: 0; padding: 0; min-width: 0; }
+.progress { display: block; margin-top: 10px; color: var(--upan-muted-text); }
 .agent-result {
   --rule: color-mix(in srgb, var(--upan-strong-text) 14%, transparent);
   --accent: var(--upan-state-success);
