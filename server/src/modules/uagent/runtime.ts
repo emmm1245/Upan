@@ -90,7 +90,7 @@ export function getUAgentRuntimeInfo(): UAgentRuntimeInfo {
       getTodos: () => [],
       setTodos: () => undefined,
       tavilyApiKey: tavilyBinding?.apiKey ?? '',
-      memoryEnabled: settings.memoryEnabled,
+      ...settings,
     }),
   }
 }
@@ -195,7 +195,7 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
       })
     },
     tavilyApiKey: tavilyBinding?.apiKey ?? '',
-    memoryEnabled: settings.memoryEnabled,
+    ...settings,
     appendRunEvent: (type, payload) => {
       appendRunEvent(runId, session.id, type, payload)
     },
@@ -270,7 +270,7 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
       model: runtime.model,
       tools,
       tavilyApiKey: tavilyBinding?.apiKey ?? '',
-      memoryEnabled: settings.memoryEnabled,
+      ...settings,
       runtimeToolSnapshot: {
         localTools: localToolMetas,
         mcp: {

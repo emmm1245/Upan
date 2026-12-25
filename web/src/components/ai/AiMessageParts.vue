@@ -173,6 +173,7 @@ const props = withDefaults(defineProps<{
   assistantEmptyText?: string
   toolDisplayNames?: Record<string, string>
   autoCollapseIntermediateParts?: boolean
+  isPresentationPart?: (part: UIMessage['parts'][number]) => boolean
 }>(), {
   streaming: false,
   assistantEmptyText: '正在组织回答~',
@@ -204,8 +205,18 @@ const userFiles = computed(() =>
 )
 
 const assistantPartItems = computed<AssistantPartItem[]>(() =>
-  props.message.parts.map((part, index) => ({ part, index })),
+  props.message.parts
+    .map((part, index) => ({ part, index }))
+    .filter(({ part }) => !props.isPresentationPart?.(part)),
 )
+
+// 卡片由结果区渲染，卡片前后的文字都属于正文。
+const hasPresentation = computed(() => assistantPartItems.value.length !== props.message.parts.length)
+
+function isIntermediateItem({ part, index }: AssistantPartItem) {
+  if (hasPresentation.value) return part.type !== 'text'
+  return index < finalTextPartIndex.value
+}
 
 const finalTextPartIndex = computed(() => {
   for (let index = props.message.parts.length - 1; index >= 0; index -= 1) {
@@ -223,7 +234,7 @@ const shouldCollapseIntermediateParts = computed(() =>
   props.autoCollapseIntermediateParts
   && props.message.role === 'assistant'
   && !props.streaming
-  && finalTextPartIndex.value > 0
+  && (hasPresentation.value || finalTextPartIndex.value > 0)
   && intermediateVisiblePartCount.value > 0,
 )
 
@@ -232,16 +243,18 @@ const visibleAssistantPartItems = computed(() => {
     return assistantPartItems.value
   }
 
-  return assistantPartItems.value.filter((item) => item.index >= finalTextPartIndex.value)
+  return assistantPartItems.value.filter((item) => !isIntermediateItem(item))
 })
 
 const intermediateVisiblePartCount = computed(() =>
   assistantPartItems.value
-    .filter((item) => item.index < finalTextPartIndex.value && isVisibleIntermediatePart(item.part))
+    .filter((item) => isIntermediateItem(item) && isVisibleIntermediatePart(item.part))
     .length,
 )
 
-const shouldShowIntermediateToggle = computed(() => shouldCollapseIntermediateParts.value && intermediateVisiblePartCount.value > 1)
+const shouldShowIntermediateToggle = computed(() =>
+  shouldCollapseIntermediateParts.value && (hasPresentation.value || intermediateVisiblePartCount.value > 1),
+)
 const hasVisibleAssistantContent = computed(() =>
   visibleAssistantPartItems.value.some((item) => shouldRenderAssistantPartItem(item)),
 )

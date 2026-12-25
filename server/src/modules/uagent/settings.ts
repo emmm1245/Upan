@@ -5,10 +5,12 @@ import path from 'node:path'
 import { getRuntimePaths } from '../../config/paths'
 
 export type UAgentSettings = {
+  visualRepliesEnabled: boolean
   memoryEnabled: boolean
 }
 
 const DEFAULT_SETTINGS: UAgentSettings = {
+  visualRepliesEnabled: true,
   memoryEnabled: true,
 }
 
@@ -20,6 +22,7 @@ export function readUAgentSettings(): UAgentSettings {
     const parsed = JSON.parse(raw) as Partial<UAgentSettings>
 
     return {
+      visualRepliesEnabled: parsed.visualRepliesEnabled !== false,
       memoryEnabled: typeof parsed.memoryEnabled === 'boolean' ? parsed.memoryEnabled : DEFAULT_SETTINGS.memoryEnabled,
     }
   } catch {
@@ -47,6 +50,7 @@ function readExistingSettingsWithoutInit(): UAgentSettings {
     const parsed = JSON.parse(raw) as Partial<UAgentSettings>
 
     return {
+      visualRepliesEnabled: parsed.visualRepliesEnabled !== false,
       memoryEnabled: typeof parsed.memoryEnabled === 'boolean' ? parsed.memoryEnabled : DEFAULT_SETTINGS.memoryEnabled,
     }
   } catch {

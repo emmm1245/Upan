@@ -9,8 +9,9 @@ import {
 } from '../../english/repository'
 import type { UAgentToolDefinition } from './types'
 
-const getEnglishWordsInputSchema = z
+const getEnglishWordsInputSchema = (visualRepliesEnabled: boolean) => z
   .object({
+    ...(visualRepliesEnabled && { display: z.boolean().optional().describe('向用户展示生词统计卡片，仅取材时省略') }),
     mode: z.enum(['recent-record-days', 'all-stats']).describe('查询模式'),
     days: z
       .number()
@@ -25,17 +26,18 @@ const getEnglishWordsInputSchema = z
     path: ['days'],
   })
 
-export function createGetEnglishWordsTool() {
+export function createGetEnglishWordsTool(visualRepliesEnabled = false) {
   return tool({
     description:
       '查询英语生词记录，支持查询最近有记录的 1 到 7 天，或查询总生词数统计。recent-record-days 返回的是最近有记录的日期，不是自然连续日期。',
-    inputSchema: getEnglishWordsInputSchema,
-    execute: async ({ mode, days }) => {
+    inputSchema: getEnglishWordsInputSchema(visualRepliesEnabled),
+    execute: async ({ mode, days, display }) => {
       const dateGroups = listEnglishWordDateGroups()
       const overview = getEnglishOverviewStats()
 
       if (mode === 'all-stats') {
         return {
+          ...(visualRepliesEnabled && display === true ? { display: true } : {}),
           mode,
           summary: {
             totalWords: overview.wordCount,
@@ -52,6 +54,7 @@ export function createGetEnglishWordsTool() {
       }))
 
       return {
+        ...(visualRepliesEnabled && display === true ? { display: true } : {}),
         mode,
         days,
         summary: {
@@ -73,5 +76,5 @@ export const getEnglishWordsToolDefinition = {
     'get_english_words 的 recent-record-days 返回的是最近有记录的日期，不是自然连续日期。',
     '如果查询结果对应的真实日期与用户口中的今天、昨天或近几天不完全一致，需要在回答中简要告知实际命中的日期。',
   ],
-  createTool: () => createGetEnglishWordsTool(),
+  createTool: ({ visualRepliesEnabled }) => createGetEnglishWordsTool(visualRepliesEnabled),
 } satisfies UAgentToolDefinition

@@ -8,6 +8,7 @@ export type UAgentToolContext = {
   setTodos: (todos: UAgentTodoRecord[]) => void
   tavilyApiKey: string
   memoryEnabled?: boolean
+  visualRepliesEnabled: boolean
   appendRunEvent?: (type: UAgentRunEventType, payload: Record<string, unknown>) => void
   tryStartSubagent?: () => boolean
 }

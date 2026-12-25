@@ -607,6 +607,8 @@ export function readUAgentReadableBookshelfNoteLines(noteIndex: number, startLin
 
   return {
     noteIndex: note.index,
+    notebookId: node.notebookId,
+    noteId: node.id,
     notebookName: notebook.name,
     relativePath: node.relativePath,
     startLine: safeStartLine,

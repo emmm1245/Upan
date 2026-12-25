@@ -113,12 +113,16 @@
                 assistant-title=""
                 user-title=""
                 auto-collapse-intermediate-parts
+                :is-presentation-part="isPresentationPart"
                 accepted-file-types="image/*,.pdf,.txt,.md,.csv,.json"
                 attachment-trigger-tooltip="添加图片或文件"
                 :tool-display-names="toolDisplayNames"
                 @request-start="handleChatRequestStart"
                 @persisted="handleSessionPersisted"
               >
+                <template #assistant-results="{ message, send, busy }">
+                  <UAgentGenerativeUI :message="message" :busy="busy" @reply="send" />
+                </template>
                 <template #input-secondary>
                   <button
                     v-if="reasoningControl.mode === 'toggle'"
@@ -343,6 +347,15 @@
             <button
               type="button"
               class="settings-nav-item"
+              :class="{ 'settings-nav-item-active': activeSettingsSection === 'reply' }"
+              @click="activeSettingsSection = 'reply'"
+            >
+              <span>回复</span>
+              <small>{{ visualRepliesEnabled ? '可视化回答' : '标准回复' }}</small>
+            </button>
+            <button
+              type="button"
+              class="settings-nav-item"
               :class="{ 'settings-nav-item-active': activeSettingsSection === 'memory' }"
               @click="activeSettingsSection = 'memory'"
             >
@@ -415,6 +428,31 @@
                 </n-button>
               </div>
             </template>
+          </section>
+
+          <section v-else-if="activeSettingsSection === 'reply'" class="settings-content">
+            <header class="settings-section-head">
+              <div>
+                <h3>回复</h3>
+                <p>更改自动保存，从下一次提问开始生效。</p>
+              </div>
+            </header>
+            <div class="setting-row compact-row">
+              <div>
+                <h4 class="settings-item-title">可视化回答</h4>
+                <p class="settings-item-copy">在标准回复和包含更多视觉或互动内容的回复之间选择</p>
+              </div>
+              <n-switch
+                aria-label="可视化回答"
+                :value="visualRepliesEnabled"
+                :disabled="loadingSettings || savingVisualReplies || !!visualRepliesError"
+                :loading="savingVisualReplies"
+                @update:value="handleVisualRepliesChange"
+              />
+            </div>
+            <n-alert v-if="visualRepliesError" type="error" :show-icon="false">
+              {{ visualRepliesError }}
+            </n-alert>
           </section>
 
           <section v-else class="settings-content">
@@ -497,6 +535,8 @@ import AppContextMenu, { type AppContextMenuItem } from '../../components/AppCon
 import AppDayNightThemeSwitchLocal from '../../components/AppDayNightThemeSwitchLocal.vue'
 import AppSingleFieldModal from '../../components/AppSingleFieldModal.vue'
 import { AiChat, AiContextMeter, AiSessionStatus } from '../../components/ai'
+import UAgentGenerativeUI from '../../modules/uagent/generative-ui/UAgentGenerativeUI.vue'
+import { isPresentationPart } from '../../modules/uagent/generative-ui/registry'
 import accessAlarmOutlinedIcon from '../../assets/AccessAlarmOutlined.svg?raw'
 
 type ContextMenuAction = 'rename' | 'delete'
@@ -519,7 +559,7 @@ type TaskDraft = {
   prompt: string
   enabled: boolean
 }
-type SettingsSection = 'model' | 'memory'
+type SettingsSection = 'model' | 'reply' | 'memory'
 type ModelBindingDraft = {
   templateId: string
   model: string
@@ -555,6 +595,9 @@ const scheduleTasks = ref<UAgentScheduleTaskRecord[]>([])
 const selectedTaskId = ref('')
 const taskDraft = ref<TaskDraft>(createEmptyTaskDraft())
 const loadingSettings = ref(false)
+const visualRepliesEnabled = ref(true)
+const savingVisualReplies = ref(false)
+const visualRepliesError = ref('')
 const loadingModelBinding = ref(false)
 const savingModelBinding = ref(false)
 const modelTemplates = ref<ModelTemplateOption[]>([])
@@ -1013,12 +1056,27 @@ async function handleSaveModelBinding() {
   }
 }
 
+async function handleVisualRepliesChange(enabled: boolean) {
+  savingVisualReplies.value = true
+  try {
+    const item = await updateUAgentSettings({ visualRepliesEnabled: enabled })
+    visualRepliesEnabled.value = item.visualRepliesEnabled
+    void store.loadRuntime()
+  } catch (error) {
+    message.error(getErrorMessage(error, '保存可视化回答设置失败。'))
+  } finally {
+    savingVisualReplies.value = false
+  }
+}
+
 async function refreshUAgentSettingsFromServer(options: { preserveDirty?: boolean } = {}) {
   loadingSettings.value = true
   settingsErrorMessage.value = ''
 
   try {
     const item = await fetchUAgentSettings()
+    visualRepliesError.value = ''
+    if (!savingVisualReplies.value) visualRepliesEnabled.value = item.visualRepliesEnabled
 
     if (options.preserveDirty && memorySaveStatus.value !== 'saved') {
       settingsErrorMessage.value = '长期记忆已在后台更新；当前有未保存编辑，保存或关闭后再刷新。'
@@ -1028,6 +1086,7 @@ async function refreshUAgentSettingsFromServer(options: { preserveDirty?: boolea
     applyMemoryDraft(item)
   } catch (error) {
     settingsErrorMessage.value = getErrorMessage(error, '刷新 UAgent 设置失败。')
+    visualRepliesError.value = settingsErrorMessage.value
   } finally {
     loadingSettings.value = false
   }

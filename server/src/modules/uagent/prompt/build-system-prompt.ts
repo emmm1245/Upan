@@ -51,7 +51,7 @@ type UAgentRuntimeToolSnapshot = {
   }
 }
 
-export function buildUAgentSystemPrompt(input?: { tavilyApiKey?: string, runtimeToolSnapshot?: UAgentRuntimeToolSnapshot, memoryEnabled?: boolean }) {
+export function buildUAgentSystemPrompt(input?: { tavilyApiKey?: string, runtimeToolSnapshot?: UAgentRuntimeToolSnapshot, memoryEnabled?: boolean, visualRepliesEnabled?: boolean }) {
   return [
     buildIdentitySection(),
     buildResponseSection(),
@@ -100,12 +100,13 @@ function buildResponseSection() {
   ].join('\n')
 }
 
-function buildToolPolicySection(input?: { tavilyApiKey?: string, memoryEnabled?: boolean }) {
+function buildToolPolicySection(input?: { tavilyApiKey?: string, memoryEnabled?: boolean, visualRepliesEnabled?: boolean }) {
   const policies = getUAgentToolPolicies({
     getTodos: () => [],
     setTodos: () => undefined,
     tavilyApiKey: input?.tavilyApiKey?.trim() ?? '',
     memoryEnabled: input?.memoryEnabled ?? false,
+    visualRepliesEnabled: input?.visualRepliesEnabled ?? true,
   })
 
   return [

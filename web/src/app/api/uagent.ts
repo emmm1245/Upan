@@ -101,6 +101,7 @@ export type UAgentTaskRunResult = {
 }
 
 export type UAgentSettingsRecord = {
+  visualRepliesEnabled: boolean
   memoryEnabled: boolean
   memoryText: string
   memoryMaxChars: number
@@ -125,7 +126,7 @@ export async function fetchUAgentSettings() {
   return response.data.item
 }
 
-export async function updateUAgentSettings(input: { memoryEnabled: boolean }) {
+export async function updateUAgentSettings(input: { memoryEnabled?: boolean; visualRepliesEnabled?: boolean }) {
   const response = await apiClient.patch<{ item: UAgentSettingsRecord }>('/uagent/settings', input)
 
   return response.data.item

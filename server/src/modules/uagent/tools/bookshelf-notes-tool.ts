@@ -8,7 +8,8 @@ import {
 } from '../../bookshelf/notebook-repository'
 import type { UAgentToolDefinition } from './types'
 
-const readBookshelfNoteLinesInputSchema = z.object({
+const readBookshelfNoteLinesInputSchema = (visualRepliesEnabled: boolean) => z.object({
+  ...(visualRepliesEnabled && { display: z.boolean().optional().describe('展示当前片段的笔记引用与原文入口，仅取材时省略') }),
   noteIndex: z
     .number()
     .int()
@@ -45,11 +46,11 @@ export function createListReadableBookshelfNotesTool() {
   })
 }
 
-export function createReadBookshelfNoteLinesTool() {
+export function createReadBookshelfNoteLinesTool(visualRepliesEnabled = false) {
   return tool({
     description: '按行读取已授权笔记本内的一篇 Markdown 笔记。单次最多读取 120 行；如 hasMore 为 true，可用 nextStartLine 继续读取后续内容。',
-    inputSchema: readBookshelfNoteLinesInputSchema,
-    execute: async ({ noteIndex, startLine, lineCount }) => {
+    inputSchema: readBookshelfNoteLinesInputSchema(visualRepliesEnabled),
+    execute: async ({ noteIndex, startLine, lineCount, display }) => {
       const result = readUAgentReadableBookshelfNoteLines(noteIndex, startLine, lineCount)
 
       if (!result) {
@@ -59,9 +60,11 @@ export function createReadBookshelfNoteLinesTool() {
         }
       }
 
+      const { notebookId, noteId, ...excerpt } = result
       return {
         ok: true,
-        ...result,
+        ...(visualRepliesEnabled && display === true ? { display: true, notebookId, noteId } : {}),
+        ...excerpt,
       }
     },
   })
@@ -88,5 +91,5 @@ export const readBookshelfNoteLinesToolDefinition = {
     '如果工具返回 hasMore 为 true 且当前内容不足以回答用户问题，可使用 nextStartLine 继续读取后续内容。',
     '不要一次性反复读取无关内容；先根据笔记标题、路径和已读内容判断是否需要继续读。',
   ],
-  createTool: () => createReadBookshelfNoteLinesTool(),
+  createTool: ({ visualRepliesEnabled }) => createReadBookshelfNoteLinesTool(visualRepliesEnabled),
 } satisfies UAgentToolDefinition

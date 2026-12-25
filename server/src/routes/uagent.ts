@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises'
 
 import type { MultipartFile } from '@fastify/multipart'
 import type { FastifyPluginAsync } from 'fastify'
-import { pipeUIMessageStreamToResponse, type UIMessageChunk } from 'ai'
+import { getToolName, isToolUIPart, pipeUIMessageStreamToResponse, type UIMessageChunk } from 'ai'
 
 import { getRuntimePaths } from '../config/paths'
 import { buildStreamResponseHeaders, type RuntimeMode } from '../config/runtime-mode'
@@ -21,6 +21,7 @@ import {
   renameUAgentSessionRecord,
 } from '../modules/uagent/runtime'
 import { UAGENT_MAX_ATTACHMENT_FILE_BYTES } from '../modules/uagent/constants'
+import { uiSchemas } from '../modules/uagent/tools/ui-schemas'
 import {
   normalizeUAgentChatInput,
   normalizeUAgentScheduleTaskInput,
@@ -131,7 +132,15 @@ const uagentMessageSchema = {
     role: { type: 'string' },
     parts: {
       type: 'array',
-      items: uagentMessagePartSchema,
+      items: {
+        ...uagentMessagePartSchema,
+        properties: {
+          ...uagentMessagePartSchema.properties,
+          toolCallId: { type: 'string' },
+          input: { type: 'object', additionalProperties: true },
+          output: { type: 'object', additionalProperties: true },
+        },
+      },
     },
   },
   required: ['id', 'role', 'parts'],
@@ -225,10 +234,11 @@ const uagentSettingsSchema = {
   type: 'object',
   properties: {
     memoryEnabled: { type: 'boolean' },
+    visualRepliesEnabled: { type: 'boolean' },
     memoryText: { type: 'string' },
     memoryMaxChars: { type: 'integer' },
   },
-  required: ['memoryEnabled', 'memoryText', 'memoryMaxChars'],
+  required: ['memoryEnabled', 'visualRepliesEnabled', 'memoryText', 'memoryMaxChars'],
 } as const
 
 export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = async (app, options) => {
@@ -357,7 +367,7 @@ export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = as
 
       return {
         item: {
-          memoryEnabled: settings.memoryEnabled,
+          ...settings,
           memoryText: readUAgentMemory(),
           memoryMaxChars: UAGENT_MEMORY_MAX_CHARS,
         },
@@ -379,6 +389,7 @@ export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = as
         type: 'object',
         properties: {
           memoryEnabled: { type: 'boolean' },
+          visualRepliesEnabled: { type: 'boolean' },
         },
       },
       response: {
@@ -394,14 +405,15 @@ export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = as
     },
   }, async (request, reply) => {
     try {
-      const body = request.body as { memoryEnabled?: unknown } | null
+      const body = request.body as { memoryEnabled?: unknown; visualRepliesEnabled?: unknown } | null
       const settings = writeUAgentSettings({
+        ...(typeof body?.visualRepliesEnabled === 'boolean' ? { visualRepliesEnabled: body.visualRepliesEnabled } : {}),
         ...(typeof body?.memoryEnabled === 'boolean' ? { memoryEnabled: body.memoryEnabled } : {}),
       })
 
       return {
         item: {
-          memoryEnabled: settings.memoryEnabled,
+          ...settings,
           memoryText: readUAgentMemory(),
           memoryMaxChars: UAGENT_MEMORY_MAX_CHARS,
         },
@@ -450,7 +462,7 @@ export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = as
 
       return {
         item: {
-          memoryEnabled: settings.memoryEnabled,
+          ...settings,
           memoryText: readUAgentMemory(),
           memoryMaxChars: UAGENT_MEMORY_MAX_CHARS,
         },
@@ -486,7 +498,7 @@ export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = as
 
       return {
         item: {
-          memoryEnabled: settings.memoryEnabled,
+          ...settings,
           memoryText: readUAgentMemory(),
           memoryMaxChars: UAGENT_MEMORY_MAX_CHARS,
         },
@@ -893,7 +905,26 @@ export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = as
       }
     }
 
-    return detail
+    // 历史回放只携带明确展示的卡片数据，不附带其他工具的原始输入输出。
+    return {
+      ...detail,
+      messages: detail.messages.map((message) => ({
+        ...message,
+        parts: message.parts.map((part) => {
+          if (!isToolUIPart(part)) return part
+          const toolName = getToolName(part)
+          const summary = { type: part.type, toolName, toolCallId: part.toolCallId, state: part.state }
+          if (part.state !== 'output-available' || part.preliminary) return summary
+          const output = part.output
+          if (!output || typeof output !== 'object' || !('display' in output) || output.display !== true) return summary
+          if (Object.hasOwn(uiSchemas, toolName)) return { ...summary, input: part.input, output }
+          if (['get_english_words', 'search_calendar_events', 'read_bookshelf_note_lines'].includes(toolName)) {
+            return { ...summary, output }
+          }
+          return summary
+        }),
+      })),
+    }
   })
 
   app.patch('/sessions/:id', {

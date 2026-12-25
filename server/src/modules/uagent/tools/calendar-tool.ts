@@ -143,7 +143,7 @@ export function createAdvancedAddCalendarEventTool() {
   })
 }
 
-export function createSearchCalendarEventsTool() {
+export function createSearchCalendarEventsTool(visualRepliesEnabled: boolean) {
   return tool({
     description: [
       '查询日程。可按日期范围查询，也可在范围内按标题、标签或备注关键词过滤。',
@@ -154,14 +154,15 @@ export function createSearchCalendarEventsTool() {
       from: dateSchema,
       to: dateSchema,
       keyword: z.string().trim().max(80).optional(),
+      ...(visualRepliesEnabled && { display: z.boolean().optional().describe('向用户展示日程列表，删除前核对时省略') }),
     }),
-    execute: async ({ from, to, keyword }) => {
-      const items = listCalendarOccurrences(from, to)
+    execute: async ({ from, to, keyword, display }) => {
+      const matches = listCalendarOccurrences(from, to)
         .filter((item) => matchesKeyword(item, keyword ?? ''))
-        .map(formatOccurrence)
-        .slice(0, 30)
+      const items = matches.slice(0, 30).map(formatOccurrence)
 
       return {
+        ...(visualRepliesEnabled && display === true ? { display: true, total: matches.length } : {}),
         from,
         to,
         keyword: keyword ?? '',
@@ -241,7 +242,7 @@ export const searchCalendarEventsToolDefinition = {
     '回答用户查询日程的问题时，必须先调用 search_calendar_events 获取真实日程。',
     '删除日程前必须先调用 search_calendar_events；如果返回多个相似候选且无法可靠判断，先问用户。',
   ],
-  createTool: () => createSearchCalendarEventsTool(),
+  createTool: ({ visualRepliesEnabled }) => createSearchCalendarEventsTool(visualRepliesEnabled),
 } satisfies UAgentToolDefinition
 
 export const deleteCalendarEventToolDefinition = {

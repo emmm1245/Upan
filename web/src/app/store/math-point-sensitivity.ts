@@ -1,6 +1,6 @@
 // 这个文件用于管理数学知识点敏感度测试工作区、流式请求和本地草稿恢复。
 import type { UIMessage } from 'ai'
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 
 import {
@@ -49,7 +49,7 @@ export const useMathPointSensitivityStore = defineStore('math-point-sensitivity'
   const errorMessage = ref('')
   const showAnswer = ref(false)
   const sourceAiPointId = ref('')
-  const sourceAiMessages = ref<UIMessage[]>([])
+  const sourceAiMessages = shallowRef<UIMessage[]>([])
   const sourceAiInputVisible = ref(false)
 
   let currentController: AbortController | null = null

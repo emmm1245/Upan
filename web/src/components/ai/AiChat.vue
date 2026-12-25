@@ -28,6 +28,14 @@
             :assistant-empty-text="assistantEmptyText"
             :tool-display-names="toolDisplayNames"
             :auto-collapse-intermediate-parts="autoCollapseIntermediateParts"
+            :is-presentation-part="isPresentationPart"
+          />
+          <slot
+            v-if="message.role === 'assistant'"
+            name="assistant-results"
+            :message="message"
+            :send="sendReply"
+            :busy="disabled || chat.status === 'streaming' || chat.status === 'submitted'"
           />
         </AiMessageShell>
       </AiThread>
@@ -121,6 +129,7 @@ const props = withDefaults(defineProps<{
   assistantEmptyText?: string
   toolDisplayNames?: Record<string, string>
   autoCollapseIntermediateParts?: boolean
+  isPresentationPart?: (part: UIMessage['parts'][number]) => boolean
   autoScroll?: boolean
   acceptedFileTypes?: string
   attachmentTriggerTooltip?: string
@@ -274,6 +283,20 @@ watch(
   },
   { immediate: true },
 )
+
+// 卡片回复不带走输入框的草稿和待发送附件。
+async function sendReply(text: string) {
+  if (disabled.value || chat.status === 'streaming' || chat.status === 'submitted') return
+  try {
+    localError.value = ''
+    shouldStickToBottom.value = props.autoScroll
+    const request = chat.sendMessage({ text })
+    emit('requestStart')
+    await request
+  } catch (error) {
+    localError.value = error instanceof Error ? error.message : '发送失败，请稍后重试。'
+  }
+}
 
 async function handleSubmit() {
   if (props.disabled || !canSubmit.value) {
