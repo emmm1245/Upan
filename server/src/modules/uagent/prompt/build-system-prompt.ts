@@ -60,7 +60,7 @@ export function buildUAgentSystemPrompt(input?: { tavilyApiKey?: string, runtime
     buildMcpRuntimeAvailabilitySection(input?.runtimeToolSnapshot),
     buildMcpServerInstructionsSection(input?.runtimeToolSnapshot),
     buildMcpCapabilityIndexSection(input?.runtimeToolSnapshot),
-    buildRuntimeSection(),
+    buildRuntimeSection(input?.visualRepliesEnabled ?? true),
     buildCurrentTimeSection(),
   ].join('\n\n').trim()
 }
@@ -187,7 +187,7 @@ function buildMcpCapabilityIndexSection(snapshot?: UAgentRuntimeToolSnapshot) {
   ].join('\n')
 }
 
-function buildRuntimeSection() {
+function buildRuntimeSection(visualRepliesEnabled: boolean) {
   return [
     '运行时约束：',
     '1. 工具结果优先于主观猜测；',
@@ -196,7 +196,9 @@ function buildRuntimeSection() {
     '4. 遇到失败先诊断原因，再调整策略；不要机械重复同一个动作，也不要一次失败就草率放弃；',
     '5. 仅当任务较长、存在多个明确阶段、或用户需要可见进度时，才使用 todo_tool；单个直接任务、纯解释类请求、或已进入收尾阶段的工作，不要为了补流程临时创建清单；',
     '6. 使用 todo_tool 时，任务要具体、可执行，并随着进度及时更新；不要把内部流程判断输出给用户；',
-    '7. 如果已有信息或工具结果已经足以完成用户要求，优先直接收尾并给出结果，不要额外插入无关步骤；',
+    visualRepliesEnabled
+      ? '7. 信息充分后停止无关检索。直接用合适的组件交付正文，完整回答只交付一次，切勿在组件前后重复列举相同内容；'
+      : '7. 如果已有信息或工具结果已经足以完成用户要求，优先直接收尾并给出结果，不要额外插入无关步骤；',
     '8. 优先信任系统提示词注入的当前时间；只有确实需要再次精准确认时，才调用 get_current_time；',
     '9. 面向用户的文字以结果、结论和关键进展为主；工具调用前后可以简短说明正在做什么，但不要把回复写成冗长日志。',
     `10. 本轮最多有 ${UAGENT_MAX_STEPS} 轮模型-工具循环；你需要根据剩余复杂度自行控制工具调用密度，避免把轮数耗尽在低价值探索上。`,

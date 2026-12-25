@@ -94,7 +94,16 @@ export function createUAgentMainAgent(input: CreateUAgentMainAgentInput) {
     }),
     instructions,
     tools: input.tools,
-    stopWhen: isStepCount(UAGENT_MAX_STEPS),
+    stopWhen: [
+      isStepCount(UAGENT_MAX_STEPS),
+      // 仅单独提交且成功生成的完整讲解可以结束本轮，混合调用或失败仍需继续处理。
+      ({ steps }) => {
+        const last = steps.at(-1)
+        if (last?.toolCalls.length !== 1) return false
+        const result = last.toolResults[0]
+        return result?.toolName === 'show_explanation' && Boolean(result.input?.headline)
+      },
+    ],
     prepareStep: async ({ stepNumber, messages }) => {
       let nextMessages = messages
 

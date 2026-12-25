@@ -44,6 +44,8 @@ const titles: Record<Card['name'], string> = {
   get_english_words: '生词统计',
   search_calendar_events: '日程',
   read_bookshelf_note_lines: '笔记引用',
+  show_explanation: '讲解',
+  show_diagram: '图解',
   show_chart: '图表',
   show_metrics: '指标',
   show_timeline: '时间轴',

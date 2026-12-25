@@ -4,6 +4,8 @@ import type { UAgentToolDefinition } from './types'
 import { uiSchemas, type Presentation } from './ui-schemas'
 
 const labels: Record<keyof typeof uiSchemas, string> = {
+  show_explanation: '资讯总结、知识要点或分步讲解，填写 headline 即为完整回答',
+  show_diagram: '流程图或概念关系图',
   show_chart: '图表（柱状、折线或饼图）',
   show_metrics: '关键指标',
   show_timeline: '时间轴',

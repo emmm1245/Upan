@@ -7,6 +7,26 @@ const options = z.array(text(240)).min(2).max(8)
   .refine((items) => new Set(items).size === items.length, '选项不能重复')
 
 export const uiSchemas = {
+  show_explanation: z.object({
+    headline: text(160).optional().describe('独立交付完整回答时填写一句核心结论，提交后结束本轮。若还需执行任务则省略'),
+    title: title.describe('简短区块名，不重复结论'),
+    kind: z.enum(['points', 'steps', 'details']).describe('知识要点、分步讲解、可展开的深入阅读'),
+    items: z.array(z.object({
+      heading: text(60),
+      detail: text(800).describe('直接可见的核心信息，建议一句话，保留关键条件'),
+      more: text(1200).optional().describe('仅填写有增量的背景、例子或论据，折叠显示'),
+      source: z.string().url().regex(/^https?:\/\//i).optional().describe('对应真实检索结果的原文网址，不得编造'),
+    })).min(1).max(12),
+  }),
+  show_diagram: z.object({
+    title,
+    kind: z.enum(['flow', 'relations']).describe('按顺序连接各阶段，或从中心概念连接相关概念'),
+    origin: text(60).describe('起点或中心概念'),
+    links: z.array(z.object({
+      relation: text(32).describe('箭头上的关系或动作，例如“蒸发为”或“包含”'),
+      target: text(80).describe('下一阶段或相关概念'),
+    })).min(1).max(12),
+  }),
   show_chart: z.object({
     title,
     kind: z.enum(['bar', 'line', 'pie']),

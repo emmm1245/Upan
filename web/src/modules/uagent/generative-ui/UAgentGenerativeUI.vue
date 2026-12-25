@@ -1,7 +1,12 @@
-<!-- 在最终文字下方独立渲染 UAgent 的业务快照和交互卡片。 -->
+<!-- 渲染 UAgent 的结构化正文、业务快照和交互卡片。 -->
 <template>
-  <section v-for="{ id, label, card } in cards" :key="id" class="agent-result">
-    <header>
+  <section v-for="{ id, label, card } in cards" :key="id" class="agent-result"
+    :class="{ 'answer-body': card.name === 'show_explanation' && card.data.headline }">
+    <header v-if="card.name === 'show_explanation' && card.data.headline" class="answer-head">
+      <strong>{{ card.data.headline }}</strong>
+      <small>{{ card.data.title }}</small>
+    </header>
+    <header v-else>
       <strong>{{ 'title' in card.data ? card.data.title : label }}</strong>
       <small v-if="'title' in card.data">AI · {{ label }}</small>
     </header>
@@ -9,6 +14,7 @@
       v-if="card.name === 'get_english_words' || card.name === 'search_calendar_events' || card.name === 'read_bookshelf_note_lines'"
       :card="card"
     />
+    <LearningGuide v-else-if="card.name === 'show_explanation' || card.name === 'show_diagram'" :card="card" />
     <ResultChart v-else-if="card.name === 'show_chart'" :chart="card.data" />
     <dl v-else-if="card.name === 'show_metrics'" class="metrics">
       <div v-for="(item, i) in card.data.items" :key="i">
@@ -44,6 +50,7 @@ import { computed } from 'vue'
 import type { UIMessage } from 'ai'
 import { readCards } from './registry'
 import BusinessResult from './BusinessResult.vue'
+import LearningGuide from './LearningGuide.vue'
 import ResultChart from './ResultChart.vue'
 import Flashcards from './Flashcards.vue'
 import ResponseActivity from './ResponseActivity.vue'
@@ -79,6 +86,14 @@ header, .agent-result :deep(footer) {
   gap: 8px 16px;
 }
 header { margin-bottom: 14px; font-size: 16px; }
+.answer-body {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  font-size: 16px;
+}
+.answer-head { display: grid; gap: 12px; font-size: 18px; }
+.answer-head small { padding-top: 12px; border-top: 1px solid var(--rule); }
 .agent-result :deep(footer) { margin-top: 14px; }
 .agent-result :deep(small), .agent-result :deep(dt) { font-size: 13px; color: var(--upan-muted-text); }
 .agent-result :deep(a) { color: var(--accent); text-underline-offset: 3px; }
