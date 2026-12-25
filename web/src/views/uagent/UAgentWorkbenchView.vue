@@ -623,6 +623,7 @@ let taskEventAbortController: AbortController | null = null
 let taskEventReconnectTimer = 0
 let todoPanelHideTimer = 0
 const runningTaskSessionIds = ref(new Set<string>())
+const sendingSessionIds = new Set<string>()
 const resumingTaskSessionIds = new Set<string>()
 const contextMenu = ref<ContextMenuState>({
   visible: false,
@@ -1391,12 +1392,17 @@ async function handleSelectSession(sessionId: string) {
   }
 }
 
-function handleChatRequestStart() {
-  if (!store.currentSessionId) {
+function handleChatRequestStart(request: Promise<void>) {
+  const sessionId = store.currentSessionId
+  if (!sessionId) {
     return
   }
 
-  store.markSessionRunStatus(store.currentSessionId, 'running')
+  // 纯文本发送时，聊天状态可能要到下一轮微任务才变为 submitted。
+  sendingSessionIds.add(sessionId)
+  const release = () => sendingSessionIds.delete(sessionId)
+  void request.then(release, release)
+  store.markSessionRunStatus(sessionId, 'running')
 }
 
 async function handleSessionPersisted() {
@@ -1757,7 +1763,7 @@ async function resumeCurrentTaskStream(sessionId: string) {
     return
   }
 
-  if (resumingTaskSessionIds.has(sessionId)) {
+  if (sendingSessionIds.has(sessionId) || resumingTaskSessionIds.has(sessionId)) {
     return
   }
 

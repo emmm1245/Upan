@@ -160,7 +160,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  requestStart: []
+  requestStart: [request: Promise<void>]
   persisted: []
 }>()
 
@@ -292,7 +292,7 @@ async function sendReply(text: string) {
     localError.value = ''
     shouldStickToBottom.value = props.autoScroll
     const request = chat.sendMessage({ text })
-    emit('requestStart')
+    emit('requestStart', request)
     await request
   } catch (error) {
     localError.value = error instanceof Error ? error.message : '发送失败，请稍后重试。'
@@ -335,7 +335,7 @@ async function handleSubmit() {
         ? chat.sendMessage({ files })
         : chat.sendMessage({ text })
 
-    emit('requestStart')
+    emit('requestStart', request)
     await request
   } catch (error) {
     localError.value = error instanceof Error ? error.message : '发送失败，请稍后重试。'
