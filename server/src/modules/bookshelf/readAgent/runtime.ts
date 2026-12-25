@@ -33,7 +33,7 @@ export async function prepareBookshelfReaderAssistantChat(input: {
   }
   messages: UIMessage[]
   outlineItems: ReadAgentOutlineNode[]
-  onStepFinish?: Parameters<ReadAgent['stream']>[0]['onStepFinish']
+  onStepEnd?: Parameters<ReadAgent['stream']>[0]['onStepEnd']
 }) {
   const book = getBookshelfBookById(input.bookId, input.slot)
 
@@ -81,7 +81,7 @@ export async function prepareBookshelfReaderAssistantChat(input: {
   })
   const result = await agent.stream({
     messages: modelMessages,
-    ...(input.onStepFinish === undefined ? {} : { onStepFinish: input.onStepFinish }),
+    ...(input.onStepEnd === undefined ? {} : { onStepEnd: input.onStepEnd }),
   })
 
   return {

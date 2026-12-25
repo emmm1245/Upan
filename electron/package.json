@@ -14,9 +14,9 @@
     "start": "pnpm run rebuild:native && pnpm run prepare:bundle && electron ."
   },
   "dependencies": {
-    "@ai-sdk/mcp": "^1.0.36",
-    "@ai-sdk/provider": "^3.0.8",
-    "@ai-sdk/provider-utils": "^4.0.23",
+    "@ai-sdk/mcp": "2.0.122",
+    "@ai-sdk/provider": "4.0.43",
+    "@ai-sdk/provider-utils": "5.0.99",
     "@fastify/merge-json-schemas": "^0.2.1",
     "@standard-schema/spec": "^1.1.0",
     "ajv": "^8.18.0",

@@ -1,5 +1,5 @@
 // 这个文件用于封装 AI SDK 的统一文本、结构化和流式生成逻辑。
-import { generateText, NoObjectGeneratedError, NoOutputGeneratedError, Output, streamText, type ModelMessage, type StreamTextOnStepFinishCallback, type ToolSet } from 'ai'
+import { generateText, NoObjectGeneratedError, NoOutputGeneratedError, Output, streamText, type ModelMessage, type GenerateTextOnStepEndCallback, type ToolSet } from 'ai'
 import type { ZodTypeAny, ZodArray } from 'zod'
 import { z } from 'zod'
 
@@ -21,7 +21,7 @@ type AiConversationOptions = {
   maxOutputTokens?: number
   useProviderDefaultTemperature?: boolean
   reasoningPreference?: AiReasoningPreferenceInput | null
-  onStepFinish?: StreamTextOnStepFinishCallback<ToolSet>
+  onStepEnd?: GenerateTextOnStepEndCallback<ToolSet>
 }
 
 type AiObjectPromptOptions<TSchema extends ZodTypeAny> = AiPromptOptions & {
@@ -82,6 +82,7 @@ export async function generateAiText(featureKey: string, options: AiPromptOption
 
   try {
     const result = await generateText({
+      include: { responseBody: true },
       model: createAiChatModel(template, binding.model, {
         ...(options.reasoningPreference === undefined ? {} : { reasoningPreference: options.reasoningPreference }),
       }),
@@ -90,7 +91,7 @@ export async function generateAiText(featureKey: string, options: AiPromptOption
       timeout: binding.timeoutMs,
       maxRetries: 0,
       ...(options.maxOutputTokens === undefined ? {} : { maxOutputTokens: options.maxOutputTokens }),
-      ...withOptionalString('system', options.system),
+      ...withOptionalString('instructions', options.system),
     })
 
     const text = result.text.trim()
@@ -98,7 +99,7 @@ export async function generateAiText(featureKey: string, options: AiPromptOption
     if (!text) {
       console.info('[AI][empty-text-response]', {
         featureKey,
-        responseBody: result.response.body,
+        responseBody: result.finalStep.response.body,
       })
       throw new Error('AI 没有返回可用内容。')
     }
@@ -145,7 +146,7 @@ export function streamAiText(featureKey: string, options: AiPromptOptions): AiTe
     },
     maxRetries: 0,
     ...(options.maxOutputTokens === undefined ? {} : { maxOutputTokens: options.maxOutputTokens }),
-    ...withOptionalString('system', options.system),
+    ...withOptionalString('instructions', options.system),
   })
   const textPromise = observePromise(result.text.then((value) => value.trim()), 'AI 流式请求失败。')
   const finishReasonPromise = observePromise(
@@ -177,9 +178,9 @@ export function streamAiConversation(featureKey: string, options: AiConversation
       chunkMs: binding.timeoutMs,
     },
     maxRetries: 0,
-    ...(options.onStepFinish === undefined ? {} : { onStepFinish: options.onStepFinish }),
+    ...(options.onStepEnd === undefined ? {} : { onStepEnd: options.onStepEnd }),
     ...(options.maxOutputTokens === undefined ? {} : { maxOutputTokens: options.maxOutputTokens }),
-    ...withOptionalString('system', options.system),
+    ...withOptionalString('instructions', options.system),
   })
 }
 
@@ -207,7 +208,7 @@ export async function generateAiObject<TSchema extends ZodTypeAny>(
       timeout: binding.timeoutMs,
       maxRetries: 0,
       ...(options.maxOutputTokens === undefined ? {} : { maxOutputTokens: options.maxOutputTokens }),
-      ...withOptionalString('system', options.system),
+      ...withOptionalString('instructions', options.system),
     })
 
     return {
@@ -250,7 +251,7 @@ export async function generateAiArray<TElement extends ZodTypeAny>(
       timeout: binding.timeoutMs,
       maxRetries: 0,
       ...(options.maxOutputTokens === undefined ? {} : { maxOutputTokens: options.maxOutputTokens }),
-      ...withOptionalString('system', options.system),
+      ...withOptionalString('instructions', options.system),
     })
 
     return {

@@ -123,18 +123,10 @@ function buildProviderOptions(
       }
     }
 
-    if (reasoningPreference.effort === 'low') {
-      return {
-        deepseek: {
-          thinking: { type: 'adaptive' },
-        },
-      }
-    }
-
     return {
       deepseek: {
         thinking: { type: 'enabled' },
-        reasoningEffort: reasoningPreference.effort,
+        reasoningEffort: reasoningPreference.effort === 'medium' ? 'high' : reasoningPreference.effort,
       },
     }
   }

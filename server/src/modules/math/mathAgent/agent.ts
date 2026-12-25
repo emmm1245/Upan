@@ -1,5 +1,5 @@
 // 这个文件用于创建数学解题助手的 ToolLoopAgent 实例。
-import { ToolLoopAgent, stepCountIs, type ToolSet } from 'ai'
+import { ToolLoopAgent, isStepCount, type ToolSet } from 'ai'
 
 import { createAiChatModel } from '../../ai/provider'
 import type { AiReasoningPreferenceInput } from '../../ai/reasoning-controls'
@@ -20,6 +20,6 @@ export function createMathAgent(input: CreateMathAgentInput) {
     }),
     instructions: input.instructions,
     tools: input.tools,
-    stopWhen: stepCountIs(10),
+    stopWhen: isStepCount(10),
   })
 }

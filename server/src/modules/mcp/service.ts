@@ -12,8 +12,8 @@ const MCP_OPERATION_TIMEOUT_MS = 8_000
 const MCP_CONNECT_CONCURRENCY = 3
 
 const require = createRequire(__filename)
-const { Experimental_StdioMCPTransport } = require('@ai-sdk/mcp/mcp-stdio') as {
-  Experimental_StdioMCPTransport: new (config: {
+const { StdioMCPTransport } = require('@ai-sdk/mcp/mcp-stdio') as {
+  StdioMCPTransport: new (config: {
     command: string
     args?: string[]
     env?: Record<string, string>
@@ -294,7 +294,7 @@ function buildAttachMessage(toolCount: number, promptCount: number, resourceCoun
 async function readMcpPrompts(client: MCPClient) {
   try {
     const result = await withTimeout(
-      client.experimental_listPrompts(),
+      client.listPrompts(),
       MCP_OPERATION_TIMEOUT_MS,
       '读取 MCP prompts 超时。',
     )
@@ -350,7 +350,7 @@ function toSlug(input: string) {
 async function createClient(config: AiMcpServerConfigInput) {
   if (config.type === 'stdio') {
     return createMCPClient({
-      transport: new Experimental_StdioMCPTransport(resolveStdioConfig(config)),
+      transport: new StdioMCPTransport(resolveStdioConfig(config)),
     })
   }
 

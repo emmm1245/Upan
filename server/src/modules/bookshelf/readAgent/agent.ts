@@ -1,5 +1,5 @@
 // 这个文件用于创建 PDF 阅读助手的轻量 ToolLoopAgent 实例。
-import { ToolLoopAgent, stepCountIs, type ToolSet } from 'ai'
+import { ToolLoopAgent, isStepCount, type ToolSet } from 'ai'
 
 import { createAiChatModel } from '../../ai/provider'
 import type { AiReasoningPreferenceInput } from '../../ai/reasoning-controls'
@@ -20,7 +20,7 @@ export function createReadAgent(input: CreateReadAgentInput) {
     }),
     instructions: input.instructions,
     tools: input.tools,
-    stopWhen: stepCountIs(10),
+    stopWhen: isStepCount(10),
   })
 }
 

@@ -1,7 +1,7 @@
 // 这个文件用于提供 UAgent 主 Agent 委派独立子任务的 subAgent 工具。
 import { randomUUID } from 'node:crypto'
 
-import { readUIMessageStream, ToolLoopAgent, stepCountIs, tool, type ToolSet, type UIMessage } from 'ai'
+import { readUIMessageStream, ToolLoopAgent, isStepCount, tool, type ToolSet, type UIMessage } from 'ai'
 import { z } from 'zod'
 
 import { createAiChatModel } from '../../ai/provider'
@@ -269,7 +269,7 @@ async function* runSubagentInvocation(input: {
         toolNames,
         toolCalls,
       }),
-      stopWhen: stepCountIs(UAGENT_MAX_STEPS),
+      stopWhen: isStepCount(UAGENT_MAX_STEPS),
     })
     const result = await agent.stream({
       prompt: buildSubagentPrompt(input),
@@ -277,7 +277,7 @@ async function* runSubagentInvocation(input: {
       timeout: {
         totalMs: UAGENT_SUBAGENT_TOTAL_TIMEOUT_MS,
       },
-      onStepFinish: ({ stepNumber, usage }) => {
+      onStepEnd: ({ stepNumber, usage }) => {
         latestStepCount = stepNumber + 1
         latestUsage = usage
       },
@@ -308,10 +308,10 @@ async function* runSubagentInvocation(input: {
       })
     }
 
-    const response = await result.response
+    const responseMessages = await result.responseMessages
     const steps = await result.steps
     const finishReason = await result.finishReason
-    const totalUsage = await result.totalUsage
+    const totalUsage = await result.usage
     const finishedAt = new Date().toISOString()
     const stoppedByStepLimit = steps.length >= UAGENT_MAX_STEPS && finishReason === 'tool-calls'
     const summary = stoppedByStepLimit
@@ -325,7 +325,7 @@ async function* runSubagentInvocation(input: {
         toolNames,
         toolCalls,
         rawText: readLastTextFromMessage(latestMessage),
-        transcript: response.messages,
+        transcript: responseMessages,
       })
       : readLastTextFromMessage(latestMessage)
     const output = buildSubagentToolOutput({
@@ -552,7 +552,7 @@ async function summarizeSubagentAtStepLimit(input: {
         '必须说明哪些结论有依据，哪些仍不确定。',
       ].join('\n'),
       tools: {},
-      stopWhen: stepCountIs(1),
+      stopWhen: isStepCount(1),
     })
     const result = await summarizer.generate({
       prompt: [
@@ -601,7 +601,7 @@ async function summarizeSubagentFailure(input: {
         '必须说明已完成的信息、失败位置、错误原因、哪些结论仍不确定。',
       ].join('\n'),
       tools: {},
-      stopWhen: stepCountIs(1),
+      stopWhen: isStepCount(1),
     })
     const result = await summarizer.generate({
       prompt: [

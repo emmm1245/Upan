@@ -1708,7 +1708,7 @@ export const bookshelfRoutes: FastifyPluginAsync<{ runtimeMode?: RuntimeMode }> 
       const input = normalizeAssistantChatInput(id, slot, request.body)
       const prepared = await prepareBookshelfReaderAssistantChat({
         ...input,
-        onStepFinish: ({ usage }) => {
+        onStepEnd: ({ usage }) => {
           const inputTokens = readUsage(usage).inputTokens
 
           if (typeof inputTokens === 'number') {

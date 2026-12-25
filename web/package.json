@@ -9,11 +9,11 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@ai-sdk/vue": "^3.0.153",
+    "@ai-sdk/vue": "4.0.210",
     "@vicons/carbon": "^0.13.0",
     "@vicons/fluent": "^0.13.0",
     "@vicons/ionicons5": "^0.13.0",
-    "ai": "^6.0.0",
+    "ai": "7.1.20",
     "axios": "^1.13.6",
     "katex": "^0.16.40",
     "markstream-vue": "^0.0.14-beta.8",

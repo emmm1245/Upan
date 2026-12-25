@@ -300,7 +300,7 @@ export async function prepareUAgentChat(input: UAgentChatInput) {
     const result = await agent.stream({
       messages: modelMessages,
       abortSignal: controller.signal,
-      onStepFinish: async ({ stepNumber, finishReason, usage, toolCalls, toolResults }) => {
+      onStepEnd: async ({ stepNumber, finishReason, usage, toolCalls, toolResults }) => {
         updateUAgentRun(runId, {
           stepCount: stepNumber + 1,
           updatedAt: new Date().toISOString(),

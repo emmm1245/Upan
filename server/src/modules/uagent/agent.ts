@@ -1,5 +1,5 @@
 // 这个文件用于创建 UAgent 的主 ToolLoopAgent 实例。
-import { ToolLoopAgent, stepCountIs, type ModelMessage, type ToolSet } from 'ai'
+import { ToolLoopAgent, isStepCount, type ModelMessage, type ToolSet } from 'ai'
 
 import { createAiChatModel } from '../ai/provider'
 import type { AiReasoningPreferenceInput } from '../ai/reasoning-controls'
@@ -92,7 +92,7 @@ export function createUAgentMainAgent(input: CreateUAgentMainAgentInput) {
     }),
     instructions,
     tools: input.tools,
-    stopWhen: stepCountIs(UAGENT_MAX_STEPS),
+    stopWhen: isStepCount(UAGENT_MAX_STEPS),
     prepareStep: async ({ stepNumber, messages }) => {
       let nextMessages = messages
 
