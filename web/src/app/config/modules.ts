@@ -67,11 +67,11 @@ export const studyModules: StudyModule[] = [
   },
   {
     key: 'pet',
-    label: '宠物',
+    label: '智能伙伴',
     path: '/pet',
     tabs: [
-      { key: 'overview', label: '总览', description: '导入、扫描和预览本地宠物资源。' },
-      { key: 'settings', label: '设置', description: '管理宠物功能开关。' },
+      { key: 'overview', label: '总览', description: '导入、扫描和预览本地智能伙伴资源。' },
+      { key: 'settings', label: '设置', description: '管理智能伙伴功能开关。' },
     ],
   },
   {

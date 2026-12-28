@@ -1,4 +1,4 @@
-// 这个文件用于校验宠物资源包的 manifest 和 spritesheet 文件。
+// 这个文件用于校验智能伙伴资源包的 manifest 和 spritesheet 文件。
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -21,7 +21,7 @@ export function validatePetPackage(packageDir: string): ValidatedPetPackage {
   const manifestPath = path.join(packageDir, 'pet.json')
 
   if (!fs.existsSync(manifestPath) || !fs.statSync(manifestPath).isFile()) {
-    throw new Error('宠物包缺少 pet.json。')
+    throw new Error('智能伙伴包缺少 pet.json。')
   }
 
   const manifest = normalizePetManifest(JSON.parse(fs.readFileSync(manifestPath, 'utf-8')))
@@ -29,13 +29,13 @@ export function validatePetPackage(packageDir: string): ValidatedPetPackage {
   assertInsideDirectory(packageDir, spritesheetPath)
 
   if (!fs.existsSync(spritesheetPath) || !fs.statSync(spritesheetPath).isFile()) {
-    throw new Error('宠物包缺少 spritesheet.webp。')
+    throw new Error('智能伙伴包缺少 spritesheet.webp。')
   }
 
   const size = readImageSize(spritesheetPath)
 
   if (size.width !== PET_ATLAS.width || size.height !== PET_ATLAS.height) {
-    throw new Error(`宠物精灵图尺寸应为 ${PET_ATLAS.width}x${PET_ATLAS.height}。`)
+    throw new Error(`智能伙伴精灵图尺寸应为 ${PET_ATLAS.width}x${PET_ATLAS.height}。`)
   }
 
   return {
@@ -92,7 +92,7 @@ function readImageSize(filePath: string) {
     return readWebpSize(buffer)
   }
 
-  throw new Error('宠物精灵图只支持 WebP。')
+  throw new Error('智能伙伴精灵图只支持 WebP。')
 }
 
 function isWebp(buffer: Buffer) {
@@ -144,6 +144,6 @@ function assertInsideDirectory(rootDir: string, targetPath: string) {
   const relativePath = path.relative(resolvedRoot, resolvedTarget)
 
   if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
-    throw new Error('宠物资源路径不能指向目录外。')
+    throw new Error('智能伙伴资源路径不能指向目录外。')
   }
 }

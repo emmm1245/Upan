@@ -1,4 +1,4 @@
-// 这个文件定义 Upan 宠物精灵图的固定动画契约。
+// 这个文件定义 Upan 智能伙伴精灵图的固定动画契约。
 export const PET_ATLAS = {
   width: 1536,
   height: 1872,

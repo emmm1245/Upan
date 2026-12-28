@@ -85,7 +85,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
           { name: 'English', description: '英语模块的词典、生词和文章相关接口。' },
           { name: 'GenericModules', description: '用户自定义通用模块的标签、错题和知识点相关接口。' },
           { name: 'Math', description: '数学模块的标签、错题和知识点相关接口。' },
-          { name: 'Pet', description: '宠物模块的资源导入、展示和激活接口。' },
+          { name: 'Pet', description: '智能伙伴模块的资源导入、展示和激活接口。' },
           { name: 'UAgent', description: 'UAgent 沉浸式工作台的会话、运行与对话接口。' },
           { name: 'Bookshelf', description: '书架模块的 PDF 导入、阅读设置和书籍管理接口。' },
           { name: 'Calendar', description: '日历模块的日程、重复和提醒接口。' },

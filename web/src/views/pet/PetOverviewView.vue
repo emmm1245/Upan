@@ -1,18 +1,18 @@
-<!-- 这个文件用于渲染宠物总览页并处理导入、激活和预览。 -->
+<!-- 这个文件用于渲染智能伙伴总览页并处理导入、激活和预览。 -->
 <template>
   <section class="pet-page">
     <div class="page-toolbar">
       <div>
-        <h2 class="section-title">宠物总览</h2>
-        <p class="section-copy">导入宠物的资源包，或把宠物文件夹复制到资源目录后刷新列表。</p>
+        <h2 class="section-title">智能伙伴总览</h2>
+        <p class="section-copy">导入智能伙伴资源包，或把智能伙伴文件夹复制到资源目录后刷新列表。</p>
       </div>
 
       <div class="toolbar-actions">
         <n-button secondary @click="handleOpenPetWindow">
-          打开桌宠
+          打开智能伙伴
         </n-button>
         <n-button secondary @click="handleClosePetWindow">
-          关闭桌宠
+          关闭智能伙伴
         </n-button>
         <n-button secondary @click="handleRefresh">
           刷新目录
@@ -36,7 +36,7 @@
     >
 
     <n-card size="small" class="directory-panel" :bordered="false">
-      <span>宠物资源目录</span>
+      <span>智能伙伴资源目录</span>
       <code>{{ petStore.assetsRootPath || '读取中...' }}</code>
       <n-button size="small" tertiary @click="handleOpenPetAssetsDirectory">打开目录</n-button>
       <n-button size="small" tertiary @click="handleRefresh">重新扫描</n-button>
@@ -67,9 +67,9 @@
         </n-card>
 
         <n-card size="small" class="asset-panel" :bordered="false">
-          <template #header>已识别宠物</template>
+          <template #header>已识别的智能伙伴</template>
 
-          <n-empty v-if="petStore.items.length === 0" description="还没有宠物资源。" />
+          <n-empty v-if="petStore.items.length === 0" description="还没有智能伙伴资源。" />
 
           <div v-else class="pet-list">
             <article v-for="pet in petStore.items" :key="pet.id" class="pet-row">
@@ -142,7 +142,7 @@ async function handleRefresh() {
   try {
     await petStore.refresh()
   } catch (error) {
-    errorMessage.value = getErrorMessage(error, '读取宠物资源失败。')
+    errorMessage.value = getErrorMessage(error, '读取智能伙伴资源失败。')
   }
 }
 
@@ -158,9 +158,9 @@ async function handleFileChange(event: Event) {
 
   try {
     await petStore.importZip(file)
-    message.success('宠物已导入。')
+    message.success('智能伙伴已导入。')
   } catch (error) {
-    errorMessage.value = getErrorMessage(error, '导入宠物失败。')
+    errorMessage.value = getErrorMessage(error, '导入智能伙伴失败。')
   } finally {
     input.value = ''
   }
@@ -169,31 +169,31 @@ async function handleFileChange(event: Event) {
 async function handleActivate(id: string) {
   try {
     await petStore.activate(id)
-    message.success('当前宠物已更新。')
+    message.success('当前智能伙伴已更新。')
   } catch (error) {
-    message.error(getErrorMessage(error, '启用宠物失败。'))
+    message.error(getErrorMessage(error, '启用智能伙伴失败。'))
   }
 }
 
 async function handleDelete(id: string) {
   try {
     await petStore.remove(id)
-    message.success('宠物已删除。')
+    message.success('智能伙伴已删除。')
   } catch (error) {
-    message.error(getErrorMessage(error, '删除宠物失败。'))
+    message.error(getErrorMessage(error, '删除智能伙伴失败。'))
   }
 }
 
 async function handleOpenPetWindow() {
   if (!window.upanDesktop?.openPetWindow) {
-    message.info('桌面宠物窗口只在 Electron 环境可用。')
+    message.info('智能伙伴窗口只在 Electron 环境可用。')
     return
   }
 
   const result = await window.upanDesktop.openPetWindow()
 
   if (!result.ok) {
-    message.error(result.message || '打开桌面宠物失败。')
+    message.error(result.message || '打开智能伙伴失败。')
     return
   }
 
@@ -202,7 +202,7 @@ async function handleOpenPetWindow() {
 
 async function handleClosePetWindow() {
   if (!window.upanDesktop?.closePetWindow) {
-    message.info('桌面宠物窗口只在 Electron 环境可用。')
+    message.info('智能伙伴窗口只在 Electron 环境可用。')
     return
   }
 
@@ -212,14 +212,14 @@ async function handleClosePetWindow() {
 
 async function handleOpenPetAssetsDirectory() {
   if (!window.upanDesktop?.openPetAssetsDirectory) {
-    message.info('桌面端可直接打开宠物资源目录。')
+    message.info('桌面端可直接打开智能伙伴资源目录。')
     return
   }
 
   const result = await window.upanDesktop.openPetAssetsDirectory()
 
   if (!result.ok) {
-    message.error(result.message || '打开宠物资源目录失败。')
+    message.error(result.message || '打开智能伙伴资源目录失败。')
   }
 }
 </script>

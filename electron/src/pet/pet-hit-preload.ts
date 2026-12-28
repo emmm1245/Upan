@@ -1,4 +1,4 @@
-// 这个文件用于给宠物输入窗口暴露最小的鼠标事件转发接口。
+// 这个文件用于给智能伙伴输入窗口暴露最小的鼠标事件转发接口。
 import { contextBridge, ipcRenderer } from 'electron'
 
 type PetHitPointerEventPayload = {

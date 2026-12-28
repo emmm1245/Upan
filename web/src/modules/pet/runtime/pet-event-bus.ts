@@ -1,4 +1,4 @@
-// 这个文件提供宠物模块内部统一的行为事件入口。
+// 这个文件提供智能伙伴模块内部统一的行为事件入口。
 import type { PetRuntimeEvent } from '../core/event-types'
 
 type PetEventListener = (event: PetRuntimeEvent) => void

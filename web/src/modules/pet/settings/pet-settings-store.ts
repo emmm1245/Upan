@@ -1,4 +1,4 @@
-// 这个文件用于保存宠物模块的功能开关设置。
+// 这个文件用于保存智能伙伴模块的功能开关设置。
 import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 

@@ -1,4 +1,4 @@
-// 这个文件用于管理宠物资源列表、激活宠物和导入状态。
+// 这个文件用于管理智能伙伴资源列表、激活智能伙伴和导入状态。
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 

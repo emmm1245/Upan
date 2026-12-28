@@ -1,8 +1,8 @@
-<!-- 这个文件负责按固定 atlas 契约播放宠物精灵图。 -->
+<!-- 这个文件负责按固定 atlas 契约播放智能伙伴精灵图。 -->
 <template>
   <div
     role="img"
-    :aria-label="`${label} 宠物`"
+    :aria-label="`${label} 智能伙伴`"
     class="pet-sprite"
     :style="spriteStyle"
   />

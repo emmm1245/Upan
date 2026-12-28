@@ -1,4 +1,4 @@
-<!-- 这个文件负责渲染宠物模块当前页面。 -->
+<!-- 这个文件负责渲染智能伙伴模块当前页面。 -->
 <template>
   <KeepAlive>
     <component :is="currentView" />

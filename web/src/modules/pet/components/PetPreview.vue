@@ -1,4 +1,4 @@
-<!-- 这个文件用于在宠物总览页中预览当前宠物动画。 -->
+<!-- 这个文件用于在智能伙伴总览页中预览当前智能伙伴动画。 -->
 <template>
   <div class="pet-preview">
     <PetSprite
@@ -8,7 +8,7 @@
       :label="pet.displayName"
       :scale="1.15"
     />
-    <n-empty v-else description="还没有可预览的宠物。" />
+    <n-empty v-else description="还没有可预览的智能伙伴。" />
   </div>
 </template>
 

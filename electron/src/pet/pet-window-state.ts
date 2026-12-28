@@ -1,4 +1,4 @@
-// 这个文件用于持久化桌面宠物窗口的位置和尺寸。
+// 这个文件用于持久化智能伙伴窗口的位置和尺寸。
 import fs from 'node:fs'
 import path from 'node:path'
 

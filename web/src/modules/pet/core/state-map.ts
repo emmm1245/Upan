@@ -1,4 +1,4 @@
-// 这个文件集中维护宠物行为事件到动画状态的映射。
+// 这个文件集中维护智能伙伴行为事件到动画状态的映射。
 import type { PetRuntimeEvent } from './event-types'
 import type { PetAnimationId } from './animation'
 

@@ -1,4 +1,4 @@
-// 这个文件用于扫描宠物资源目录并保存当前激活宠物。
+// 这个文件用于扫描智能伙伴资源目录并保存当前激活智能伙伴。
 import fs from 'node:fs'
 import path from 'node:path'
 

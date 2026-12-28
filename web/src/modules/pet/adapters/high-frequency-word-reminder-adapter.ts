@@ -1,4 +1,4 @@
-// 这个文件把英语高频生词转换为宠物不定时气泡事件。
+// 这个文件把英语高频生词转换为智能伙伴不定时气泡事件。
 import { onBeforeUnmount, watch } from 'vue'
 
 import type { EnglishHighFrequencyWord } from '../../../app/api/english'

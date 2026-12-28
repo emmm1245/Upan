@@ -1,4 +1,4 @@
-// 这个文件用于定义宠物多行为同时发生时的优先级。
+// 这个文件用于定义智能伙伴多行为同时发生时的优先级。
 import type { PetRuntimeEvent } from './event-types'
 
 const KIND_PRIORITY: Record<PetRuntimeEvent['kind'], number> = {

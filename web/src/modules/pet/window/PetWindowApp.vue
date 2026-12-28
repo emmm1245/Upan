@@ -1,4 +1,4 @@
-<!-- 这个文件是 Electron 独立宠物窗口的透明渲染入口。 -->
+<!-- 这个文件是 Electron 独立智能伙伴窗口的透明渲染入口。 -->
 <template>
   <main class="pet-window-shell" :style="surfaceStyle">
     <div
