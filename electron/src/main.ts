@@ -684,7 +684,7 @@ function registerDesktopIpc() {
     } catch (error) {
       return {
         ok: false,
-        message: error instanceof Error ? error.message : '打开桌宠失败。',
+        message: error instanceof Error ? error.message : '打开智能伙伴失败。',
       }
     }
   })
@@ -748,7 +748,7 @@ function registerDesktopIpc() {
     if (!Number.isFinite(width) || !Number.isFinite(height)) {
       return {
         ok: false,
-        message: '宠物窗口尺寸无效。',
+        message: '智能伙伴窗口尺寸无效。',
       }
     }
 

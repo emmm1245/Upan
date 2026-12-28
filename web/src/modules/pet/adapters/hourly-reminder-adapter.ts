@@ -1,4 +1,4 @@
-// 这个文件把准点提醒设置转换为宠物气泡事件。
+// 这个文件把准点提醒设置转换为智能伙伴气泡事件。
 import { onBeforeUnmount, watch } from 'vue'
 
 import { emitPetEvent } from '../runtime/pet-event-bus'

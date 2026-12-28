@@ -1,4 +1,4 @@
-// 这个文件用于把宠物 zip 包导入到本地宠物资源目录。
+// 这个文件用于把智能伙伴 zip 包导入到本地智能伙伴资源目录。
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -41,7 +41,7 @@ function resolveExtractedPetPackageDir(tempRoot: string) {
     return packageDirs[0]
   }
 
-  throw new Error('压缩包内应包含一个宠物文件夹，文件夹内有 pet.json 和 spritesheet.webp。')
+  throw new Error('压缩包内应包含一个智能伙伴文件夹，文件夹内有 pet.json 和 spritesheet.webp。')
 }
 
 function isPetPackageDir(dir: string) {

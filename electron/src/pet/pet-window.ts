@@ -1,4 +1,4 @@
-// 这个文件用于创建和管理独立置顶的桌面宠物窗口。
+// 这个文件用于创建和管理独立置顶的智能伙伴窗口。
 import { BrowserWindow, Menu, powerMonitor, type Rectangle } from 'electron'
 
 import { readPetWindowState, writePetWindowState } from './pet-window-state'
@@ -339,7 +339,7 @@ export function showPetWindowContextMenu(options: { uagentEnabled: boolean }) {
       },
     ] : []),
     {
-      label: '关闭宠物',
+      label: '关闭智能伙伴',
       click: () => {
         closePetWindow()
       },

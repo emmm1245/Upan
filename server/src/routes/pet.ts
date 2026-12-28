@@ -1,4 +1,4 @@
-// 这个文件用于注册宠物模块的资源导入、扫描和激活接口。
+// 这个文件用于注册智能伙伴模块的资源导入、扫描和激活接口。
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -39,7 +39,7 @@ export const petRoutes: FastifyPluginAsync = async (app) => {
   app.get('/assets', {
     schema: {
       tags: ['Pet'],
-      summary: '获取本地宠物列表',
+      summary: '获取本地智能伙伴列表',
       response: {
         200: {
           type: 'object',
@@ -61,7 +61,7 @@ export const petRoutes: FastifyPluginAsync = async (app) => {
   app.post('/assets/import-zip', {
     schema: {
       tags: ['Pet'],
-      summary: '导入宠物 zip 包',
+      summary: '导入智能伙伴 zip 包',
       consumes: ['multipart/form-data'],
       response: {
         201: {
@@ -85,7 +85,7 @@ export const petRoutes: FastifyPluginAsync = async (app) => {
       const item = getPetAssetById(petId)
 
       if (!item) {
-        throw new Error('宠物导入后未能读取。')
+        throw new Error('智能伙伴导入后未能读取。')
       }
 
       setActivePetId(item.id)
@@ -98,7 +98,7 @@ export const petRoutes: FastifyPluginAsync = async (app) => {
     } catch (error) {
       reply.code(400)
       return {
-        message: error instanceof Error ? error.message : '导入宠物失败。',
+        message: error instanceof Error ? error.message : '导入智能伙伴失败。',
       }
     } finally {
       fs.rmSync(tempZipPath, { force: true })
@@ -108,7 +108,7 @@ export const petRoutes: FastifyPluginAsync = async (app) => {
   app.patch('/assets/:id/active', {
     schema: {
       tags: ['Pet'],
-      summary: '设置当前宠物',
+      summary: '设置当前智能伙伴',
       params: {
         type: 'object',
         properties: { id: { type: 'string' } },
@@ -132,7 +132,7 @@ export const petRoutes: FastifyPluginAsync = async (app) => {
 
     if (!item) {
       reply.code(404)
-      return { message: '宠物不存在。' }
+      return { message: '智能伙伴不存在。' }
     }
 
     setActivePetId(item.id)
@@ -145,7 +145,7 @@ export const petRoutes: FastifyPluginAsync = async (app) => {
   app.delete('/assets/:id', {
     schema: {
       tags: ['Pet'],
-      summary: '删除本地宠物',
+      summary: '删除本地智能伙伴',
       params: {
         type: 'object',
         properties: { id: { type: 'string' } },
@@ -165,7 +165,7 @@ export const petRoutes: FastifyPluginAsync = async (app) => {
 
     if (!deletePetAsset(id)) {
       reply.code(404)
-      return { message: '宠物不存在。' }
+      return { message: '智能伙伴不存在。' }
     }
 
     return { ok: true }
@@ -184,7 +184,7 @@ async function readZipFilePart(request: FastifyRequest) {
     }
   }
 
-  throw new Error('请选择宠物 zip 包。')
+  throw new Error('请选择智能伙伴 zip 包。')
 }
 
 function validateZipFile(file: MultipartFile) {

@@ -1,4 +1,4 @@
-// 这个文件把宠物行为事件转换成当前动画与气泡状态。
+// 这个文件把智能伙伴行为事件转换成当前动画与气泡状态。
 import { ref } from 'vue'
 
 import type { PetAnimationId } from '../core/animation'

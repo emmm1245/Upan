@@ -1,4 +1,4 @@
-// 这个文件用于封装宠物模块的前端接口请求。
+// 这个文件用于封装智能伙伴模块的前端接口请求。
 import { getServerOrigin } from '../config/runtime'
 import { apiClient } from './client'
 
