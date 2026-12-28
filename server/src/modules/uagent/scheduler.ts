@@ -107,6 +107,7 @@ async function startUAgentScheduleTask(task: UAgentScheduleTaskRecord) {
 
   const prepared = await prepareUAgentChat({
     id: session.id,
+    scheduled: true,
     message: buildScheduledTaskMessage(task.prompt),
     reasoning: {
       enabled: null,
@@ -153,6 +154,7 @@ async function consumeScheduledTaskStream(
       originalMessages: prepared.originalMessages,
       generateMessageId: () => randomUUID(),
       sendReasoning: true,
+      redactToolErrors: false,
       onFinish: prepared.onFinish,
       onError: prepared.onError,
     })

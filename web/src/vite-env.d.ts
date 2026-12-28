@@ -9,6 +9,9 @@ declare global {
       apiBaseUrl?: string
     }
     upanDesktop?: {
+      chooseProjectFolder: () => Promise<{ path: string; ticket: string; name: string } | undefined>
+      locateProjectFile: (id: string, name: string) => Promise<void>
+      openProjectFolder: (id: string) => Promise<void>
       isDesktop: boolean
       isDevelopment: boolean
       aiDevTools: ReturnType<typeof import('./app/config/desktop').getDesktopBridge>['aiDevTools']

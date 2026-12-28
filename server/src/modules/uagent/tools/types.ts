@@ -4,6 +4,7 @@ import type { ToolSet } from 'ai'
 import type { UAgentRunEventType, UAgentTodoRecord } from '../repository'
 
 export type UAgentToolContext = {
+  subagentTools?: ToolSet
   getTodos: () => UAgentTodoRecord[]
   setTodos: (todos: UAgentTodoRecord[]) => void
   tavilyApiKey: string

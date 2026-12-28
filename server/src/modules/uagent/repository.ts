@@ -14,6 +14,7 @@ export type UAgentRunEventType =
   | 'subagent-failed'
   | 'step-start'
   | 'step-finish'
+  | 'approval'
   | 'tool-use'
   | 'tool-result'
   | 'assistant-output'
@@ -22,6 +23,8 @@ export type UAgentRunEventType =
   | 'run-cancelled'
 
 export type UAgentSessionRecord = {
+  projectId: string
+  approvalMode: 'read' | 'review' | 'auto'
   id: string
   title: string
   status: UAgentSessionStatus
@@ -75,6 +78,8 @@ export type UAgentTodoRecord = {
 }
 
 type UAgentSessionRow = {
+  project_id: string | null
+  approval_mode: UAgentSessionRecord['approvalMode']
   id: string
   title: string
   status: UAgentSessionStatus
@@ -121,7 +126,7 @@ type UAgentRunEventRow = {
 export function listUAgentSessions() {
   const db = getDatabase()
   const rows = db.prepare(`
-      SELECT id, title, status, feature_key, todo_json, template_id, model, last_run_id, last_run_status, last_message_at, created_at, updated_at
+      SELECT id, project_id, approval_mode, title, status, feature_key, todo_json, template_id, model, last_run_id, last_run_status, last_message_at, created_at, updated_at
       FROM uagent_sessions
       ORDER BY last_message_at DESC, updated_at DESC, id DESC
     `).all() as UAgentSessionRow[]
@@ -132,7 +137,7 @@ export function listUAgentSessions() {
 export function getUAgentSessionById(id: string) {
   const db = getDatabase()
   const row = db.prepare(`
-      SELECT id, title, status, feature_key, todo_json, template_id, model, last_run_id, last_run_status, last_message_at, created_at, updated_at
+      SELECT id, project_id, approval_mode, title, status, feature_key, todo_json, template_id, model, last_run_id, last_run_status, last_message_at, created_at, updated_at
       FROM uagent_sessions
       WHERE id = ?
     `).get(id) as UAgentSessionRow | undefined
@@ -141,6 +146,7 @@ export function getUAgentSessionById(id: string) {
 }
 
 export function createUAgentSession(input: {
+  projectId?: string
   id: string
   title: string
   featureKey: string
@@ -152,6 +158,7 @@ export function createUAgentSession(input: {
 
   db.prepare(`
       INSERT INTO uagent_sessions (
+        project_id,
         id,
         title,
         status,
@@ -166,6 +173,7 @@ export function createUAgentSession(input: {
         updated_at
       )
       VALUES (
+        @project_id,
         @id,
         @title,
         'active',
@@ -181,6 +189,7 @@ export function createUAgentSession(input: {
       )
     `).run({
     id: input.id,
+    project_id: input.projectId || null,
     title: input.title,
     feature_key: input.featureKey,
     template_id: input.templateId,
@@ -260,6 +269,9 @@ export function updateUAgentSession(id: string, input: {
 
 export function deleteUAgentSession(id: string) {
   const db = getDatabase()
+  db.prepare('DELETE FROM uagent_files WHERE scope = ?').run('session/' + id)
+  db.prepare('DELETE FROM uagent_file_versions WHERE scope = ?').run('session/' + id)
+  db.prepare('DELETE FROM uagent_read_grants WHERE scope = ?').run('session/' + id)
   const result = db.prepare('DELETE FROM uagent_sessions WHERE id = ?').run(id)
 
   return result.changes > 0
@@ -508,6 +520,8 @@ function countUAgentRunsBySessionId(sessionId: string) {
 function mapUAgentSessionRow(row: UAgentSessionRow, runCount: number): UAgentSessionRecord {
   return {
     id: row.id,
+    projectId: row.project_id ?? '',
+    approvalMode: row.approval_mode,
     title: row.title,
     status: row.status,
     featureKey: row.feature_key,

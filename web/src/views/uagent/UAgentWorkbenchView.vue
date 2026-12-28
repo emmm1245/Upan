@@ -1,101 +1,21 @@
 <!-- 这个文件用于渲染 UAgent 沉浸式工作台，并通过 store 持有真实聊天流。 -->
 <template>
   <section class="uagent-page">
-    <header class="uagent-topbar">
-      <div class="topbar-left">
-        <n-button tertiary class="back-button" @click="handleBack">
-          返回工作台
-        </n-button>
-
-        <div class="title-block">
-          <h1 class="title">UAgent 工作台</h1>
-        </div>
-      </div>
-
-      <div class="topbar-right">
-        <AiContextMeter
-          v-if="contextStatus"
-          :model-id="displayModelId"
-          :used-percent="contextStatus.usedPercent"
-          :used-tokens-text="contextStatus.usedTokensText"
-          :total-tokens-text="contextStatus.windowTokensText"
-        />
-
-        <AppDayNightThemeSwitchLocal
-          :value="uiStore.isDarkMode"
-          aria-label="切换深色模式"
-          @update:value="uiStore.setDarkMode"
-        />
-
-        <n-button quaternary circle title="UAgent 设置" @click="handleOpenSettingsDrawer">
-          <template #icon>
-            <SettingsSharp />
-          </template>
-        </n-button>
-
-        <n-tag size="small" round :bordered="false" type="warning">
-          实验性
-        </n-tag>
-      </div>
-    </header>
-
-    <main class="uagent-body">
-      <aside class="session-panel">
-        <div class="session-head">
-          <n-button text type="primary" :disabled="Boolean(store.runtimeError)" @click="handleCreateSession">
-            <template #icon>
-              <AddOutline />
-            </template>
-          </n-button>
-        </div>
-
-        <div v-if="store.runtimeError" class="session-error">
-          <n-alert type="error" :show-icon="false">
-            {{ store.runtimeError }}
-          </n-alert>
-        </div>
-
-        <div v-else-if="store.loadingSessions" class="session-loading">
-          <n-spin size="small" />
-        </div>
-
-        <div v-else class="session-content">
-          <nav class="session-list" aria-label="UAgent 会话列表">
-            <button
-              v-for="session in store.sessions"
-              :key="session.id"
-              type="button"
-              class="session-item"
-              :class="{ 'session-item-active': session.id === store.currentSessionId }"
-              @click="handleSelectSession(session.id)"
-              @contextmenu.prevent="handleSessionContextMenu($event, session.id)"
-            >
-              <span class="session-title">{{ session.title || '新会话' }}</span>
-              <AiSessionStatus :status="session.lastRunStatus" :meta="formatDateTime(session.lastMessageAt)" />
-            </button>
-
-            <div v-if="store.sessions.length === 0" class="session-empty">
-              暂无会话
-            </div>
-          </nav>
-
-          <div class="session-foot">
-            <n-button quaternary block :disabled="Boolean(store.runtimeError)" @click="handleOpenTaskDrawer">
-              <template #icon>
-                <span aria-hidden="true" class="session-foot-icon" v-html="accessAlarmOutlinedIcon"></span>
-              </template>
-              定时任务
-            </n-button>
-          </div>
-        </div>
-      </aside>
-
+    <AgentWorkspace ref="workspace" @back="handleBack" @settings="handleOpenSettingsDrawer" @tasks="handleOpenTaskDrawer"
+      @select="handleSelectSession" @menu="handleSessionContextMenu" @send="handleChatRequestStart">
+      <template #project-controls>
+        <ApprovalPicker :mode="workspace?.mode" :project="workspace?.project" :busy="workspace?.changingMode" @change="workspace?.setMode($event)" />
+        <ModelBudget @settings="handleOpenSettingsDrawer" />
+      </template>
+      <template #theme>
+        <AppDayNightThemeSwitchLocal :value="uiStore.isDarkMode" aria-label="切换深色模式" @update:value="uiStore.setDarkMode" />
+      </template>
       <section class="workspace-panel">
         <n-spin v-if="store.loadingCurrent" size="small" class="workspace-loading" />
 
         <template v-else-if="store.currentDetail && store.currentChat">
           <div class="workspace-layout">
-            <div class="workspace-chat">
+            <div class="workspace-chat" :class="{ fresh: !store.currentChat.messages.length }">
               <AiChat
                 :key="store.currentDetail.session.id"
                 :chat-instance="store.currentChat"
@@ -108,7 +28,7 @@
                 :stop-request="store.stopCurrentRun"
                 :draft-storage-key="`upan.uagent.draft.${store.currentDetail.session.id}`"
                 empty-text="请输入你的任务。"
-                input-placeholder="把任务交给 UAgent~"
+                input-placeholder="描述任务，或添加资料一起分析…"
                 assistant-empty-text="UAgent正在工作~"
                 assistant-title=""
                 user-title=""
@@ -120,30 +40,37 @@
                 @request-start="handleChatRequestStart"
                 @persisted="handleSessionPersisted"
               >
+                <template #welcome="{ setDraft }">
+                  <div class="welcome">
+                    <svg width="46" height="42" viewBox="0 0 46 42" fill="none" aria-hidden="true">
+                      <path d="M2 11 20 18V40L2 32Z" fill="currentColor"/>
+                      <path d="M24 18 43 10V31L24 40Z" fill="currentColor" opacity=".55"/>
+                      <path d="M24 14V7L37 2V9Z" fill="currentColor"/>
+                    </svg>
+                    <h1>今天想完成什么？</h1>
+                    <div class="starters">
+                      <button @click="setDraft('请使用梳理资料技能，阅读工作文件，梳理核心概念与它们之间的关系，保存为一份复习提纲。')"><DocumentsOutline />梳理资料</button>
+                      <button @click="setDraft('请使用制定计划技能，根据我的学习目标和可用时间制定复习计划。开始前先询问我还缺哪些信息。')"><CalendarOutline />制定计划</button>
+                      <button @click="setDraft('请使用专项练习技能，围绕以下知识点出一组由浅入深的练习，作答后再给解析：')"><PencilOutline />专项练习</button>
+                    </div>
+                    <n-button v-if="store.runtimeError" @click="handleOpenSettingsDrawer">设置模型</n-button>
+                  </div>
+                </template>
                 <template #assistant-results="{ message, send, busy, streaming }">
                   <UAgentGenerativeUI :message="message" :busy="busy" :streaming="streaming" @reply="send" />
+                  <WorkspaceFiles v-if="workspace?.scope" :result="message" :scope="workspace.scope" :folder="workspace.project?.folder || ''" />
+                </template>
+                <template #composer-toolbar>
+                  <div v-if="store.currentSession?.lastRunStatus === 'failed'" class="resume">
+                    <span>任务中断 · 已保留 {{ store.currentDetail.runs[0]?.stepCount || 0 }} 个步骤</span>
+                    <n-button size="small" round @click="resume">继续任务</n-button>
+                  </div>
+                </template>
+                <template #input-leading>
+                  <ApprovalPicker :mode="workspace?.mode" :project="workspace?.project" :busy="workspace?.changingMode" @change="workspace?.setMode($event)" />
                 </template>
                 <template #input-secondary>
-                  <button
-                    v-if="reasoningControl.mode === 'toggle'"
-                    type="button"
-                    class="reasoning-chip"
-                    :class="{ 'reasoning-chip-active': reasoningEnabled }"
-                    @click="handleToggleReasoning"
-                  >
-                    思考
-                  </button>
-
-                  <n-select
-                    v-else-if="reasoningControl.mode === 'effort'"
-                    class="reasoning-select"
-                    size="small"
-                    :value="selectedReasoningEffort"
-                    :options="reasoningEffortOptions"
-                    :consistent-menu-width="false"
-                    :fallback-option="false"
-                    @update:value="handleSelectReasoningEffort"
-                  />
+                  <ModelBudget :context="contextStatus" @settings="handleOpenSettingsDrawer" />
                 </template>
               </AiChat>
             </div>
@@ -151,10 +78,10 @@
         </template>
 
         <div v-else class="workspace-placeholder">
-          <p>新建一个会话开始工作。</p>
+          <n-button @click="workspace?.create('')">新建会话</n-button>
         </div>
       </section>
-    </main>
+    </AgentWorkspace>
 
     <AppSingleFieldModal
       :show="showRenameModal"
@@ -185,12 +112,15 @@
       :content-style="{ padding: '0', borderRadius: '18px', overflow: 'hidden' }"
     >
       <template #trigger>
-        <div
+        <button
           class="todo-edge-zone"
-          aria-label="任务清单触发区"
+          aria-label="任务清单"
+          @click="showTodoPanel"
+          @focus="showTodoPanel"
+          @blur="scheduleHideTodoPanel"
           @mouseenter="showTodoPanel"
           @mouseleave="scheduleHideTodoPanel"
-        />
+        >任务 {{ displayTodos.filter(item => item.status === 'completed').length }}/{{ displayTodos.length }}</button>
       </template>
 
       <section
@@ -224,7 +154,7 @@
       </section>
     </n-popover>
 
-    <n-drawer v-model:show="showTaskDrawer" placement="right" :width="600">
+    <n-drawer v-model:show="showTaskDrawer" placement="right" width="min(600px, 96vw)">
       <n-drawer-content title="定时任务" closable>
         <div class="task-drawer">
           <div class="task-toolbar">
@@ -331,7 +261,7 @@
       </n-drawer-content>
     </n-drawer>
 
-    <n-drawer v-model:show="showSettingsDrawer" placement="right" :width="820" @after-leave="handleSettingsDrawerAfterLeave">
+    <n-drawer v-model:show="showSettingsDrawer" placement="right" width="min(820px, 96vw)" @after-leave="handleSettingsDrawerAfterLeave">
       <n-drawer-content title="UAgent 设置" closable>
         <div class="settings-layout">
           <aside class="settings-sidebar">
@@ -504,8 +434,12 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { NAlert, NButton, NDrawer, NDrawerContent, NForm, NFormItem, NInput, NPopover, NSelect, NSpin, NSwitch, NTag, type SelectOption, useDialog, useMessage } from 'naive-ui'
-import { AddOutline, SettingsSharp } from '@vicons/ionicons5'
+import { NAlert, NButton, NDrawer, NDrawerContent, NForm, NFormItem, NInput, NPopover, NSelect, NSpin, NSwitch, type SelectOption, useDialog, useMessage } from 'naive-ui'
+import { CalendarOutline, DocumentsOutline, PencilOutline } from '@vicons/ionicons5'
+import ModelBudget from './ModelBudget.vue'
+import ApprovalPicker from './ApprovalPicker.vue'
+import AgentWorkspace from './AgentWorkspace.vue'
+import WorkspaceFiles from './WorkspaceFiles.vue'
 import { useRouter } from 'vue-router'
 
 import type { UAgentScheduleTaskRecord, UAgentSessionRecord } from '../../app/api/uagent'
@@ -527,19 +461,18 @@ import {
   updateUAgentScheduleTask,
   uploadUAgentFile,
 } from '../../app/api/uagent'
-import { formatDateTime } from '../../app/utils/date'
 import { getErrorMessage } from '../../app/utils/error'
 import { useUiStore } from '../../app/store/ui'
 import { useUAgentStore } from '../../app/store/uagent'
 import AppContextMenu, { type AppContextMenuItem } from '../../components/AppContextMenu.vue'
 import AppDayNightThemeSwitchLocal from '../../components/AppDayNightThemeSwitchLocal.vue'
 import AppSingleFieldModal from '../../components/AppSingleFieldModal.vue'
-import { AiChat, AiContextMeter, AiSessionStatus } from '../../components/ai'
+import { AiChat } from '../../components/ai'
 import UAgentGenerativeUI from '../../modules/uagent/generative-ui/UAgentGenerativeUI.vue'
 import { isPresentationPart } from '../../modules/uagent/generative-ui/registry'
-import accessAlarmOutlinedIcon from '../../assets/AccessAlarmOutlined.svg?raw'
+const workspace = ref<InstanceType<typeof AgentWorkspace>>()
 
-type ContextMenuAction = 'rename' | 'delete'
+type ContextMenuAction = 'rename' | 'delete' | 'move'
 type ContextMenuState = {
   visible: boolean
   x: number
@@ -645,24 +578,12 @@ const weekdayOptions: SelectOption[] = [
   { label: '周六', value: 6 },
 ]
 const toolDisplayNames = computed(() =>
-  Object.fromEntries(
-    (store.runtime?.tools ?? []).map((tool) => [tool.name, tool.displayName]),
-  ) as Record<string, string>,
-)
-const reasoningEffortLabels = {
-  minimal: '不思考',
-  low: '低',
-  medium: '中',
-  high: '高',
-} as const
-const reasoningControl = computed(() => store.runtime?.reasoningControl ?? { mode: 'none' as const })
-const reasoningEnabled = computed(() => Boolean(store.composerReasoning.enabled))
-const selectedReasoningEffort = computed(() => store.composerReasoning.effort ?? reasoningControl.value.defaultEffort ?? 'medium')
-const reasoningEffortOptions = computed(() =>
-  (reasoningControl.value.efforts ?? []).map((effort) => ({
-    label: reasoningEffortLabels[effort],
-    value: effort,
-  })),
+  ({
+    ...Object.fromEntries((store.runtime?.tools ?? []).map((tool) => [tool.name, tool.displayName])),
+    list_directory: '浏览目录', skill: '加载技能', read_file: '阅读文件', grep: '检索文本', glob: '查找文件', write_file: '写入文件',
+    edit_file: '编辑文件', shell: '运行终端命令', run_python: '运行 Python', ask_user: '询问信息',
+    get_task_output: '读取任务输出', stop_task: '停止任务', search_session: '查找历史问题', update_project_memory: '更新项目记忆',
+  }),
 )
 const selectedModelTemplate = computed(() =>
   modelTemplates.value.find((template) => template.id === modelDraft.value.templateId) ?? null,
@@ -716,6 +637,7 @@ const currentModelBindingText = computed(() => {
 const sessionMap = computed(() => new Map(store.sessions.map((session) => [session.id, session])))
 const contextMenuItems = computed<AppContextMenuItem[]>(() => ([
   { key: 'rename', label: '重命名' },
+  { key: 'move', label: '移动会话' },
   { key: 'delete', label: '删除' },
 ]))
 const selectedTaskMeta = computed(() =>
@@ -772,7 +694,6 @@ const todoSummary = computed(() => {
 
   return `${inProgressCount} 进行中 · ${pendingCount} 待处理 · ${completedCount} 已完成`
 })
-const displayModelId = computed(() => store.runtime?.model ?? store.currentDetail?.session.model ?? '')
 const displayInputTokens = computed(() => {
   const liveInputTokens = store.currentDetail?.contextUsage.inputTokens
 
@@ -923,14 +844,6 @@ async function initializePage() {
     await store.initialize()
   } catch (error) {
     message.error(getErrorMessage(error, '初始化 UAgent 失败。'))
-  }
-}
-
-async function handleCreateSession() {
-  try {
-    await store.createSessionAndSelect()
-  } catch (error) {
-    message.error(getErrorMessage(error, '创建 UAgent 会话失败。'))
   }
 }
 
@@ -1366,22 +1279,6 @@ async function handleRunTaskNow() {
   }
 }
 
-function handleToggleReasoning() {
-  store.setComposerReasoning({
-    enabled: !reasoningEnabled.value,
-  })
-}
-
-function handleSelectReasoningEffort(value: string | null) {
-  if (value !== 'minimal' && value !== 'low' && value !== 'medium' && value !== 'high') {
-    return
-  }
-
-  store.setComposerReasoning({
-    effort: value,
-  })
-}
-
 async function handleSelectSession(sessionId: string) {
   hideContextMenu()
 
@@ -1389,6 +1286,12 @@ async function handleSelectSession(sessionId: string) {
     await store.selectSession(sessionId)
   } catch (error) {
     message.error(getErrorMessage(error, '读取 UAgent 会话失败。'))
+  }
+}
+
+function resume() {
+  if (store.currentChat && store.currentSession?.lastRunStatus === 'failed') {
+    handleChatRequestStart(store.currentChat.sendMessage({ text: '从上次中断处继续原任务。请结合已记录的步骤，核对实际状态，不要重复已完成的操作。' }))
   }
 }
 
@@ -1424,8 +1327,8 @@ async function handleSessionPersisted() {
 function handleSessionContextMenu(event: MouseEvent, sessionId: string) {
   contextMenu.value = {
     visible: true,
-    x: event.clientX,
-    y: event.clientY,
+    x: Math.min(event.clientX, window.innerWidth - 170),
+    y: Math.min(event.clientY, window.innerHeight - 154),
     sessionId,
   }
 }
@@ -1438,6 +1341,10 @@ function handleContextMenuAction(action: ContextMenuAction) {
     return
   }
 
+  if (action === 'move') {
+    workspace.value?.moveSession(session)
+    return
+  }
   if (action === 'rename') {
     openRenameModal(session)
     return
@@ -1447,7 +1354,7 @@ function handleContextMenuAction(action: ContextMenuAction) {
 }
 
 function handleContextMenuSelect(key: string) {
-  if (key !== 'rename' && key !== 'delete') {
+  if (key !== 'move' && key !== 'rename' && key !== 'delete') {
     return
   }
 
@@ -1514,7 +1421,7 @@ async function handleRenameSession() {
 async function confirmDeleteSession(session: UAgentSessionRecord) {
   dialog.warning({
     title: '删除会话',
-    content: `确定删除“${session.title || '新会话'}”吗？会话中的运行记录也会一起删除。`,
+    content: `确定删除“${session.title || '新会话'}”吗？会话记录和私人文件将永久删除，项目文件不受影响。`,
     positiveText: '删除',
     negativeText: '取消',
     onPositiveClick: () => {
@@ -1791,220 +1698,51 @@ async function resumeCurrentTaskStream(sessionId: string) {
 </script>
 
 <style scoped>
-.uagent-page {
-  min-height: var(--upan-app-viewport-height);
-  height: var(--upan-app-viewport-height);
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 22px;
-  padding: 24px 28px 22px;
-  background:
-    radial-gradient(circle at top left, rgba(188, 164, 119, 0.12), transparent 28%),
-    radial-gradient(circle at top right, rgba(120, 136, 164, 0.08), transparent 24%),
-    var(--n-body-color);
+.uagent-page { position:relative; height:var(--upan-app-viewport-height); min-height:0; overflow:hidden }
+.workspace-panel { height:100%; min-height:0; padding:0 clamp(12px,3vw,44px) 20px }
+.workspace-layout,.workspace-chat { min-height:0; height:100%; max-width:820px; margin:auto }
+.resume { display:flex; gap:12px; align-items:center; justify-content:space-between; margin:0 0 8px; padding:8px 12px; background:color-mix(in srgb,currentColor 5%,transparent); border-radius:14px; font-size:13px }
+.workspace-chat :deep(.chat-panel) { display:flex; flex-direction:column; gap:6px }
+.workspace-chat :deep(.workspace-shell) { flex:1; display:flex; flex-direction:column }
+.workspace-chat :deep(.workspace-controls) { position:relative; flex:none; padding-top:8px }
+.workspace-chat :deep(.workspace-thread) { flex:1; padding:14px 0; background:transparent; border:0; border-radius:0; box-shadow:none }
+.workspace-chat :deep(.ai-message-user) { border-radius:18px; padding:10px 16px; box-shadow:none }
+.workspace-chat :deep(.ai-prompt-input) { padding:15px 16px 10px; border-radius:19px; box-shadow:0 3px 16px #1715090a }
+.workspace-chat :deep(.ai-prompt-input-bar) { display:grid; grid-template-columns:1fr auto; gap:12px 4px }
+.workspace-chat :deep(.ai-prompt-input-field) { grid-row:1; grid-column:1/-1; min-height:45px; width:100%; font-size:15px }
+.workspace-chat :deep(.ai-prompt-input-leading) { min-width:0; overflow:auto }
+.workspace-chat :deep(.ai-prompt-input-trailing) { gap:3px }
+.workspace-chat :deep(.ai-prompt-input-leading) { gap:2px }
+.workspace-chat :deep(.ai-attachment-trigger) { background:none; border:0 }
+.fresh :deep(.workspace-shell) { justify-content:center; max-width:710px; width:100%; margin:0 auto; padding-bottom:10vh; overflow:auto }
+.welcome { text-align:center; margin:0 0 25px; color:#408877 }
+.welcome h1 { font-size:26px; font-weight:550; letter-spacing:.02em; margin:12px auto 24px; color:var(--upan-strong-text) }
+.starters,.starters button { display:flex; align-items:center; justify-content:center; gap:8px }
+.starters { flex-wrap:wrap }
+.starters button { color:var(--upan-muted-text); background:none; font-size:13px; cursor:pointer; border:1px solid color-mix(in srgb,currentColor 20%,transparent); padding:7px 12px; border-radius:22px }
+.starters button:hover { background:color-mix(in srgb,currentColor 7%,transparent) }
+.starters svg { width:16px; flex:none }
+@media(max-height:540px) {
+  .welcome svg,.starters { display:none }
+  .fresh :deep(.workspace-shell) { padding:0; justify-content:safe center }
+}
+@media(max-width:550px) {
+  .workspace-chat :deep(.ai-prompt-input) { padding-inline:9px }
+  .starters button { padding:5px 8px; font-size:12px }
 }
 
-.uagent-topbar {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.topbar-left {
-  display: flex;
-  align-items: flex-start;
-  gap: 18px;
-}
-
-.topbar-right {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.back-button {
-  margin-top: 6px;
-}
-
-.title-block {
-  min-width: 0;
-}
-
-.title {
-  margin: 8px 0 0;
-  font-size: 34px;
-  line-height: 1.02;
-  color: var(--upan-strong-text);
-}
-
-.uagent-body {
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 26px;
-}
-
-.session-panel {
-  height: 100%;
-  min-height: 0;
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  gap: 14px;
-  padding-top: 8px;
-  overflow: hidden;
-}
-
-.session-content {
-  min-height: 0;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: 12px;
-  overflow: hidden;
-}
-
-.session-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.session-head h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--upan-strong-text);
-}
-
-.session-error,
-.session-loading {
-  padding-right: 8px;
-}
-
-.session-loading {
-  display: flex;
-  align-items: center;
-  min-height: 48px;
-}
-
-.session-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-height: 0;
-  overflow: auto;
-  padding-right: 6px;
-}
-
-.session-foot {
-  padding-right: 8px;
-}
-
-.session-foot-icon {
-  display: inline-block;
-  width: 15px;
-  height: 15px;
-  line-height: 0;
-}
-
-.session-foot-icon :deep(svg) {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.session-item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  padding: 8px 12px;
-  border: none;
-  border-left: 2px solid transparent;
-  border-radius: 0 14px 14px 0;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 0.18s ease, border-color 0.18s ease;
-}
-
-.session-item:hover {
-  background: color-mix(in srgb, var(--upan-strong-text) 4%, transparent);
-}
-
-.session-item-active {
-  border-left-color: var(--n-primary-color);
-  background: color-mix(in srgb, var(--n-primary-color) 10%, transparent);
-}
-
-.session-title {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--upan-strong-text);
-  line-height: 1.45;
-}
-
-.session-empty {
-  font-size: 12px;
-  color: var(--upan-muted-text);
-}
-
-.session-empty {
-  padding: 10px 14px;
-}
-
-.workspace-panel {
-  min-height: 0;
-  display: block;
-  padding: 8px 0 0;
-}
-
-.workspace-layout {
-  min-height: 0;
-  height: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-}
-
-.workspace-chat {
-  min-height: 0;
-  height: 100%;
-}
-
-.reasoning-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 60px;
-  height: 32px;
-  padding: 0 14px;
-  border: 1px solid color-mix(in srgb, var(--n-border-color) 86%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--n-card-color) 92%, black);
-  color: var(--upan-muted-text);
-  cursor: pointer;
-  transition: border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease;
-}
-
-.reasoning-chip-active {
-  border-color: color-mix(in srgb, var(--n-primary-color) 72%, transparent);
-  background: color-mix(in srgb, var(--n-primary-color) 14%, transparent);
-  color: var(--n-primary-color);
-}
-
-.reasoning-select {
-  width: 136px;
-}
 
 .todo-edge-zone {
   position: fixed;
-  top: 122px;
-  right: 0;
-  bottom: 28px;
-  z-index: 20;
-  width: 10px;
-  background: transparent;
+  top: 112px;
+  right: 14px;
+  z-index: 4;
+  border: 1px solid var(--upan-ai-input-border);
+  border-radius: 14px;
+  color: var(--upan-muted-text);
+  background: var(--upan-ai-input-bg);
+  padding: 5px 10px;
+  cursor: pointer;
 }
 
 .todo-hover-panel {
@@ -2389,4 +2127,10 @@ async function resumeCurrentTaskStream(sessionId: string) {
   line-height: 1.55;
 }
 
+@media (max-width:650px) {
+  .settings-layout,.task-layout { grid-template-columns:minmax(0,1fr); height:auto }
+  .settings-sidebar,.task-list { flex-direction:row; overflow:auto; border:0 }
+  .settings-nav-item { min-width:90px }
+  .setting-row { align-items:flex-start; flex-direction:column; gap:8px }
+}
 </style>

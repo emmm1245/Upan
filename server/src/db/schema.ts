@@ -327,8 +327,54 @@ export function createCoreTables(db: Database.Database) {
       FOREIGN KEY (message_id) REFERENCES math_solver_messages(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS uagent_projects (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      instructions TEXT NOT NULL DEFAULT '',
+      memory TEXT NOT NULL DEFAULT '',
+      mode TEXT NOT NULL DEFAULT 'review',
+      external INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS uagent_project_folders (
+      project_id TEXT PRIMARY KEY REFERENCES uagent_projects(id) ON DELETE CASCADE,
+      root TEXT NOT NULL,
+      identity TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS uagent_file_versions (
+      id INTEGER PRIMARY KEY,
+      scope TEXT NOT NULL,
+      path TEXT NOT NULL,
+      content BLOB NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_uagent_versions ON uagent_file_versions(scope, path, id);
+
+    CREATE TABLE IF NOT EXISTS uagent_read_grants (
+      id TEXT PRIMARY KEY,
+      scope TEXT NOT NULL,
+      target TEXT NOT NULL,
+      directory INTEGER NOT NULL,
+      identity TEXT NOT NULL,
+      UNIQUE(scope,target)
+    );
+
+    CREATE TABLE IF NOT EXISTS uagent_files (
+      scope TEXT NOT NULL,
+      path TEXT NOT NULL,
+      content BLOB NOT NULL,
+      media TEXT NOT NULL,
+      revision TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (scope, path)
+    );
+
     CREATE TABLE IF NOT EXISTS uagent_sessions (
       id TEXT PRIMARY KEY,
+      project_id TEXT REFERENCES uagent_projects(id) ON DELETE SET NULL,
+      approval_mode TEXT NOT NULL DEFAULT 'review',
       title TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'active',
       feature_key TEXT NOT NULL,

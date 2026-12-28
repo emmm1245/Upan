@@ -60,6 +60,9 @@
       "package.json"
     ],
     "asarUnpack": [
+      "app-bundle/server/sandbox.cjs",
+      "app-bundle/server/node_modules/@microsoft/mxc-sdk/**/*",
+      "app-bundle/server/node_modules/node-win-x64/**/*",
       "app-bundle/server/node_modules/better-sqlite3/build/Release/*.node"
     ],
     "extraResources": [

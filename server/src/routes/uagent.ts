@@ -49,6 +49,7 @@ import {
 } from '../modules/uagent/task-events'
 import { buildUiMessageStreamHeaders } from './math/helpers'
 import { writeSseEvent } from './shared/sse'
+import { registerWorkspaceRoutes } from './uagent-workspace'
 
 const errorSchema = {
   type: 'object',
@@ -64,6 +65,8 @@ const uagentSessionSchema = {
     id: { type: 'string' },
     title: { type: 'string' },
     status: { type: 'string' },
+    projectId: { type: 'string' },
+    approvalMode: { type: 'string' },
     featureKey: { type: 'string' },
     todos: {
       type: 'array',
@@ -170,10 +173,10 @@ const uagentRuntimeSchema = {
       properties: {
         mode: { type: 'string', enum: ['none', 'toggle', 'effort'] },
         defaultEnabled: { type: 'boolean' },
-        defaultEffort: { type: 'string', enum: ['minimal', 'low', 'medium', 'high'] },
+        defaultEffort: { type: 'string', enum: ['minimal', 'low', 'medium', 'high', 'max'] },
         efforts: {
           type: 'array',
-          items: { type: 'string', enum: ['minimal', 'low', 'medium', 'high'] },
+          items: { type: 'string', enum: ['minimal', 'low', 'medium', 'high', 'max'] },
         },
       },
       required: ['mode'],
@@ -244,6 +247,8 @@ const uagentSettingsSchema = {
 export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = async (app, options) => {
   const runtimeMode = options.runtimeMode ?? 'legacy-web'
   const runtimePaths = getRuntimePaths()
+
+  registerWorkspaceRoutes(app)
 
   app.post('/uploads', {
     schema: {
@@ -540,6 +545,7 @@ export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = as
       body: {
         type: 'object',
         properties: {
+          projectId: { type: 'string' },
           title: { type: 'string' },
         },
       },
@@ -916,6 +922,10 @@ export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = as
           const summary = { type: part.type, toolName, toolCallId: part.toolCallId, state: part.state }
           if (part.state !== 'output-available' || part.preliminary) return summary
           const output = part.output
+          if ((toolName === 'write_file' || toolName === 'edit_file') && output && typeof output === 'object') {
+            const { scope, path, size } = output as { scope?: string; path?: string; size?: number }
+            if (scope && path) return { ...summary, output: { scope, path, size } }
+          }
           if (!output || typeof output !== 'object' || !('display' in output) || output.display !== true) return summary
           if (Object.hasOwn(uiSchemas, toolName)) return { ...summary, input: part.input, output }
           if (['get_english_words', 'search_calendar_events', 'read_bookshelf_note_lines'].includes(toolName)) {
@@ -1073,7 +1083,7 @@ export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = as
             type: 'object',
             properties: {
               enabled: { type: 'boolean' },
-              effort: { type: 'string', enum: ['minimal', 'low', 'medium', 'high'] },
+              effort: { type: 'string', enum: ['minimal', 'low', 'medium', 'high', 'max'] },
             },
           },
         },
@@ -1105,6 +1115,8 @@ export const uagentRoutes: FastifyPluginAsync<{ runtimeMode: RuntimeMode }> = as
         originalMessages: prepared.originalMessages,
         generateMessageId: () => randomUUID(),
         sendReasoning: true,
+        // 工具报错留给模型继续处理，只有流错误才能终止整轮。
+        redactToolErrors: false,
         onFinish: prepared.onFinish,
         onError: prepared.onError,
       })

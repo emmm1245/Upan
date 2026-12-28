@@ -38,6 +38,14 @@ fs.cpSync(path.join(workspaceRoot, 'server', '考研英语.sql'), path.join(bund
 fs.cpSync(webDistDir, bundleWebDir, { recursive: true })
 copyRuntimeDependencies()
 copyMainProcessRuntimeDependencies()
+const serverRoot = path.join(workspaceRoot, 'server')
+fs.copyFileSync(path.join(serverRoot, 'sandbox.cjs'), path.join(bundleServerDir, 'sandbox.cjs'))
+const serverPackage = readPackageJson(serverRoot)
+if (process.platform === 'win32' && process.arch === 'x64') {
+  for (const name of ['@microsoft/mxc-sdk', 'node-win-x64']) {
+    copyDependencyTree(name, serverPackage.dependencies[name] ?? serverPackage.optionalDependencies[name], bundleServerNodeModulesDir, serverRoot, new Set())
+  }
+}
 
 function assertExists(targetPath, message) {
   if (!fs.existsSync(targetPath)) {
@@ -83,6 +91,12 @@ function copyDependencyTree(dependencyName, versionRange, targetNodeModulesDir, 
   copiedDependencies.add(packageKey)
 
   copyDependencyDirectory(resolvedSourcePath, targetPath)
+
+  // Koffi 按相对路径加载同级的可选原生模块。
+  if (dependencyName === 'koffi') {
+    const binding = '@koromix/koffi-win32-x64'
+    copyDependencyTree(binding, packageJson.optionalDependencies[binding], targetNodeModulesDir, resolvedSourcePath, copiedDependencies)
+  }
 
   for (const [childDependencyName, childVersionRange] of Object.entries(packageJson?.dependencies ?? {})) {
     copyDependencyTree(
@@ -269,6 +283,11 @@ function copyDependencyDirectory(sourceDir, targetDir) {
   fs.mkdirSync(targetDir, { recursive: true })
 
   for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
+    // Windows x64 进程隔离需要同时保留运行库与能力探测程序。
+    if (sourceDir.endsWith(path.join('@microsoft', 'mxc-sdk', 'bin')) && entry.name !== 'x64') continue
+    if (sourceDir.endsWith(path.join('@microsoft', 'mxc-sdk', 'bin', 'x64')) && !['mxc_ffi.dll', 'wxc-exec.exe', '_manifest'].includes(entry.name)) continue
+    if (sourceDir.endsWith(path.join('node-pty', 'prebuilds')) && entry.name !== 'win32-x64') continue
+    if (sourceDir.includes(path.join('node-pty', 'prebuilds')) && entry.name.endsWith('.pdb')) continue
     if (shouldSkipDependencyEntry(entry.name)) {
       continue
     }

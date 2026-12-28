@@ -3,6 +3,7 @@ import { validateUIMessages, type UIMessage } from 'ai'
 import type { AiReasoningEffort } from '../ai/reasoning-controls'
 
 export type UAgentSessionCreateInput = {
+  projectId?: string
   title?: string
 }
 
@@ -20,6 +21,7 @@ export type UAgentScheduleTaskInput = {
 }
 
 export type UAgentChatInput = {
+  scheduled?: boolean
   id: string
   message: UIMessage
   reasoning: {
@@ -36,7 +38,7 @@ export function normalizeUAgentSessionCreateInput(input: unknown): UAgentSession
   const record = input as Record<string, unknown>
   const title = typeof record.title === 'string' ? record.title.trim() : ''
 
-  return title ? { title } : {}
+  return { title, projectId: typeof record.projectId === 'string' ? record.projectId : '' }
 }
 
 export async function normalizeUAgentChatInput(input: unknown): Promise<UAgentChatInput> {
@@ -185,7 +187,7 @@ function normalizeReasoning(input: unknown): UAgentChatInput['reasoning'] {
   }
 
   const record = input as Record<string, unknown>
-  const effort = record.effort === 'minimal' || record.effort === 'low' || record.effort === 'medium' || record.effort === 'high'
+  const effort = record.effort === 'minimal' || record.effort === 'low' || record.effort === 'medium' || record.effort === 'high' || record.effort === 'max'
     ? record.effort
     : null
 

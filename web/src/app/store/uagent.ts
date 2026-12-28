@@ -65,9 +65,7 @@ export const useUAgentStore = defineStore('uagent', () => {
       return
     }
 
-    if (!runtimeError.value) {
-      await createSessionAndSelect()
-    }
+    await createSessionAndSelect()
   }
 
   async function loadRuntime() {
@@ -96,32 +94,39 @@ export const useUAgentStore = defineStore('uagent', () => {
     }
   }
 
+  let loadNumber = 0
   async function loadSession(sessionId: string) {
+    const number = ++loadNumber
     loadingCurrent.value = true
 
     try {
       const detail = await fetchUAgentSession(sessionId)
+      if (number !== loadNumber) return
       currentDetail.value = detail
       currentSessionId.value = sessionId
       writeCachedSessionId(sessionId)
       currentChat.value = ensureChat(detail)
     } catch (error) {
+      if (number !== loadNumber) return
       currentDetail.value = null
       currentSessionId.value = ''
       currentChat.value = null
       writeCachedSessionId('')
       throw error
     } finally {
-      loadingCurrent.value = false
+      if (number === loadNumber) loadingCurrent.value = false
     }
   }
 
-  async function createSessionAndSelect() {
-    if (runtimeError.value || isCurrentSessionEmpty()) {
-      return null
+  async function createSessionAndSelect(projectId = '') {
+    const empty = sessions.value.find(item => item.projectId === projectId && item.title === '新会话' &&
+      !item.runCount && item.lastRunStatus !== 'running' && !readStorageValue('upan.uagent.draft.' + item.id))
+    if (empty && (projectId || !(await apiClient.get<unknown[]>('/uagent/files/session/' + empty.id)).data.length)) {
+      await selectSession(empty.id)
+      return empty
     }
 
-    const created = await createUAgentSession()
+    const created = await createUAgentSession({ projectId })
     await refreshSessions()
     await loadSession(created.id)
 
@@ -143,7 +148,9 @@ export const useUAgentStore = defineStore('uagent', () => {
       return
     }
 
-    const latestDetail = await fetchUAgentSession(currentSessionId.value)
+    const sessionId = currentSessionId.value
+    const latestDetail = await fetchUAgentSession(sessionId)
+    if (currentSessionId.value !== sessionId) return
     const matched = sessions.value.find((item) => item.id === currentSessionId.value)
 
     currentDetail.value = {
@@ -272,16 +279,6 @@ export const useUAgentStore = defineStore('uagent', () => {
     }
 
     writeStorageValue(ACTIVE_SESSION_STORAGE_KEY, value)
-  }
-
-  function isCurrentSessionEmpty() {
-    const detail = currentDetail.value
-
-    if (!detail) {
-      return false
-    }
-
-    return detail.messages.length === 0 && detail.runs.length === 0
   }
 
   function setComposerReasoning(value: UAgentReasoningInput) {

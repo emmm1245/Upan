@@ -12,6 +12,9 @@ contextBridge.exposeInMainWorld('upanDesktop', {
     chrome: process.versions.chrome,
     node: process.versions.node,
   },
+  chooseProjectFolder: () => ipcRenderer.invoke('upan:choose-project-folder'),
+  locateProjectFile: (id: string, name: string) => ipcRenderer.invoke('upan:locate-project-file', id, name),
+  openProjectFolder: (id: string) => ipcRenderer.invoke('upan:open-project-folder', id),
   openLogsDirectory: () => ipcRenderer.invoke('upan:open-logs-directory') as Promise<{
     ok: boolean
     message?: string

@@ -3,6 +3,9 @@ import type { FastifyInstance } from 'fastify'
 
 import { buildApp, type BuildAppOptions } from './app'
 import { closeDatabase } from './db/database'
+import { prepareProjectFolder, getProjectFolder } from './modules/uagent/project-folder'
+import { filePath, readFile } from './modules/uagent/workspace'
+import path from 'node:path'
 import { aiDevTools } from './modules/ai/provider'
 
 const DEFAULT_PORT = 42713
@@ -30,6 +33,13 @@ export async function startServer(options: StartServerOptions = {}) {
   return {
     app,
     aiDevTools,
+    prepareProjectFolder,
+    getProjectFolder,
+    projectFile(id: string, name: string) {
+      const root = getProjectFolder(id)
+      if (!root || !readFile('project/' + id, name)) throw new Error('找不到项目文件。')
+      return path.join(root, filePath(name))
+    },
     host,
     port: resolvedPort,
     async close() {

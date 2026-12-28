@@ -43,6 +43,9 @@ const aiRecordsPath = path.join(process.cwd(), '.devtools', 'generations.json')
 const clearRecordsMarker = aiRecordsPath + '.clear'
 
 type LocalServerHandle = {
+  prepareProjectFolder: (path: string) => { ticket: string; path: string; name: string }
+  getProjectFolder: (id: string) => string
+  projectFile: (id: string, name: string) => string
   aiDevTools: { enabled: boolean; used: boolean }
   app: {
     log: {
@@ -498,6 +501,24 @@ function registerDesktopIpc() {
       }
     })
   }
+
+  ipcMain.handle('upan:choose-project-folder', async event => {
+    if (!mainWindow || event.sender !== mainWindow.webContents || !localServer) return
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: '选择项目文件夹', buttonLabel: '选择文件夹', properties: ['openDirectory', 'createDirectory'],
+    })
+    if (!result.canceled && result.filePaths[0]) return localServer.prepareProjectFolder(result.filePaths[0])
+  })
+
+  ipcMain.handle('upan:locate-project-file', (event, id: string, name: string) => {
+    if (mainWindow && event.sender === mainWindow.webContents && localServer) shell.showItemInFolder(localServer.projectFile(id, name))
+  })
+
+  ipcMain.handle('upan:open-project-folder', async (event, id: string) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents || !localServer) return
+    const root = localServer.getProjectFolder(id)
+    if (root && await shell.openPath(root)) throw new Error('无法打开项目文件夹。')
+  })
 
   ipcMain.handle('upan:open-logs-directory', async () => {
     if (!isDevelopment) return { ok: false, message: '仅开发环境可用。' }

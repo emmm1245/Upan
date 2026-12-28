@@ -20,8 +20,6 @@ import {
 import { createGetCurrentTimeTool } from './get-current-time'
 import { createGetEnglishWordsTool } from './get-english-words'
 import type { UAgentToolDefinition } from './types'
-import { createWebFetchTool } from './web-fetch-tool'
-import { createWebSearchTool } from './web-search-tool'
 
 const UAGENT_FEATURE_KEY = 'uagent.main'
 const SUBAGENT_TOOL_PREVIEW_MAX_CHARS = 600
@@ -81,7 +79,7 @@ const subagentBatchInputSchema = z.object({
 })
 
 export function createSubagentTool(input: {
-  tavilyApiKey: string
+  sharedTools: ToolSet
   appendRunEvent?: (type: 'subagent-started' | 'subagent-finished' | 'subagent-failed', payload: Record<string, unknown>) => void
   tryStartSubagent?: () => boolean
 }) {
@@ -114,7 +112,7 @@ export function createSubagentTool(input: {
       }
 
       yield* runSubagentInvocation({
-        tavilyApiKey: input.tavilyApiKey,
+        sharedTools: input.sharedTools,
         ...(input.appendRunEvent === undefined ? {} : { appendRunEvent: input.appendRunEvent }),
         role,
         task,
@@ -131,7 +129,7 @@ export function createSubagentTool(input: {
 }
 
 export function createSubagentBatchTool(input: {
-  tavilyApiKey: string
+  sharedTools: ToolSet
   appendRunEvent?: (type: 'subagent-started' | 'subagent-finished' | 'subagent-failed', payload: Record<string, unknown>) => void
   tryStartSubagent?: () => boolean
 }) {
@@ -195,7 +193,7 @@ export function createSubagentBatchTool(input: {
         void (async () => {
           try {
             for await (const output of runSubagentInvocation({
-              tavilyApiKey: input.tavilyApiKey,
+              sharedTools: input.sharedTools,
               ...(input.appendRunEvent === undefined ? {} : { appendRunEvent: input.appendRunEvent }),
               role: item.role,
               task: item.task,
@@ -236,7 +234,7 @@ export function createSubagentBatchTool(input: {
 }
 
 async function* runSubagentInvocation(input: {
-  tavilyApiKey: string
+  sharedTools: ToolSet
   appendRunEvent?: (type: 'subagent-started' | 'subagent-finished' | 'subagent-failed', payload: Record<string, unknown>) => void
   role: z.infer<typeof subagentInputSchema>['role']
   task: string
@@ -265,7 +263,7 @@ async function* runSubagentInvocation(input: {
       model: createAiChatModel(template, binding.model),
       instructions: buildSubagentSystemPrompt(input.role),
       tools: buildSubagentTools({
-        tavilyApiKey: input.tavilyApiKey,
+        sharedTools: input.sharedTools,
         toolNames,
         toolCalls,
       }),
@@ -389,7 +387,7 @@ async function* runSubagentInvocation(input: {
 }
 
 function buildSubagentTools(input: {
-  tavilyApiKey: string
+  sharedTools: ToolSet
   toolNames: string[]
   toolCalls: SubagentToolCallRecord[]
 }) {
@@ -400,9 +398,8 @@ function buildSubagentTools(input: {
     get_english_words: wrapToolUse('get_english_words', createGetEnglishWordsTool(), input.toolNames, input.toolCalls),
   }
 
-  if (input.tavilyApiKey) {
-    tools.web_search_tool = wrapToolUse('web_search_tool', createWebSearchTool({ tavilyApiKey: input.tavilyApiKey }), input.toolNames, input.toolCalls)
-    tools.web_fetch_tool = wrapToolUse('web_fetch_tool', createWebFetchTool({ tavilyApiKey: input.tavilyApiKey }), input.toolNames, input.toolCalls)
+  for (const [name, definition] of Object.entries(input.sharedTools)) {
+    tools[name] = wrapToolUse(name, definition, input.toolNames, input.toolCalls)
   }
 
   return tools
@@ -718,7 +715,7 @@ export const subagentToolDefinition = {
     'subAgent 的结果只是依据来源之一；最终面向用户的结论仍由你整合与负责。',
   ],
   createTool: (context) => createSubagentTool({
-    tavilyApiKey: context.tavilyApiKey,
+    sharedTools: context.subagentTools ?? {},
     ...(context.appendRunEvent ? { appendRunEvent: context.appendRunEvent } : {}),
     ...(context.tryStartSubagent ? { tryStartSubagent: context.tryStartSubagent } : {}),
   }),
@@ -734,7 +731,7 @@ export const subagentBatchToolDefinition = {
     '不要把彼此强依赖、必须等待前一个结果才能定义后一个任务的工作放进同一个批量调用。',
   ],
   createTool: (context) => createSubagentBatchTool({
-    tavilyApiKey: context.tavilyApiKey,
+    sharedTools: context.subagentTools ?? {},
     ...(context.appendRunEvent ? { appendRunEvent: context.appendRunEvent } : {}),
     ...(context.tryStartSubagent ? { tryStartSubagent: context.tryStartSubagent } : {}),
   }),

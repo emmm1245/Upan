@@ -100,14 +100,14 @@ function buildResponseSection() {
   ].join('\n')
 }
 
-function buildToolPolicySection(input?: { tavilyApiKey?: string, memoryEnabled?: boolean, visualRepliesEnabled?: boolean }) {
+function buildToolPolicySection(input?: { runtimeToolSnapshot?: UAgentRuntimeToolSnapshot, tavilyApiKey?: string, memoryEnabled?: boolean, visualRepliesEnabled?: boolean }) {
   const policies = getUAgentToolPolicies({
     getTodos: () => [],
     setTodos: () => undefined,
     tavilyApiKey: input?.tavilyApiKey?.trim() ?? '',
     memoryEnabled: input?.memoryEnabled ?? false,
     visualRepliesEnabled: input?.visualRepliesEnabled ?? true,
-  })
+  }, input?.runtimeToolSnapshot?.localTools.map(item => item.name))
 
   return [
     '工具使用要求：',

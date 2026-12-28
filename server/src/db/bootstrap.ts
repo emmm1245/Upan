@@ -496,6 +496,14 @@ export function ensureUAgentColumns(db: Database.Database) {
   const sessionColumns = db.prepare('PRAGMA table_info(uagent_sessions)').all() as Array<{ name: string }>
   const sessionColumnNames = new Set(sessionColumns.map((column) => column.name))
 
+  if (!sessionColumnNames.has('approval_mode')) {
+    db.exec("ALTER TABLE uagent_sessions ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'review'")
+  }
+
+  if (!sessionColumnNames.has('project_id')) {
+    db.exec('ALTER TABLE uagent_sessions ADD COLUMN project_id TEXT REFERENCES uagent_projects(id) ON DELETE SET NULL')
+  }
+
   if (!sessionColumnNames.has('todo_json')) {
     db.exec("ALTER TABLE uagent_sessions ADD COLUMN todo_json TEXT NOT NULL DEFAULT '[]'")
   }

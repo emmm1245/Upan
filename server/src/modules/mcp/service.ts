@@ -89,8 +89,8 @@ export async function testAiMcpServerConnection(config: AiMcpServerConfigInput) 
   }
 }
 
-export async function resolveEnabledMcpTools(abortSignal?: AbortSignal) {
-  return resolveMcpToolsFromServers(listEnabledAiMcpServers(), abortSignal)
+export async function resolveEnabledMcpTools(abortSignal?: AbortSignal, enabled = true) {
+  return resolveMcpToolsFromServers(enabled ? listEnabledAiMcpServers() : [], abortSignal)
 }
 
 async function resolveMcpToolsFromServers(

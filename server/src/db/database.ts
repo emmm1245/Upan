@@ -53,6 +53,11 @@ function createDatabase() {
   ensureMathDefaultTags(db)
   ensureMathSolverColumns(db)
   ensureUAgentColumns(db)
+  // 仅在打开数据库时恢复上次进程退出后遗留的任务。
+  db.exec(`
+    UPDATE uagent_runs SET status='failed', error_message='上次运行中断' WHERE status='running';
+    UPDATE uagent_sessions SET last_run_status='failed' WHERE last_run_status='running';
+  `)
   ensureBookshelfBookColumns(db)
   ensureBookshelfBookReadingSessionsTable(db)
   ensureBookshelfReaderAssistantSessionsTable(db)

@@ -4,6 +4,7 @@ import type { UIMessage } from 'ai'
 import { getServerOrigin } from '../config/runtime'
 import { getSseErrorMessage, readSseEvents, type ParsedSseEvent } from './sse'
 import { apiClient } from './client'
+import type { AiReasoningControl, AiReasoningPreference } from '../composables/use-ai-reasoning-preference'
 
 export type UAgentRuntimeRecord = {
   featureKey: string
@@ -12,12 +13,7 @@ export type UAgentRuntimeRecord = {
   model: string
   contextWindowTokens: number
   providerType: string
-  reasoningControl: {
-    mode: 'none' | 'toggle' | 'effort'
-    defaultEnabled?: boolean
-    defaultEffort?: 'minimal' | 'low' | 'medium' | 'high'
-    efforts?: Array<'minimal' | 'low' | 'medium' | 'high'>
-  }
+  reasoningControl: AiReasoningControl
   tools: Array<{
     name: string
     displayName: string
@@ -26,6 +22,8 @@ export type UAgentRuntimeRecord = {
 }
 
 export type UAgentSessionRecord = {
+  projectId: string
+  approvalMode: string
   id: string
   title: string
   status: 'active' | 'archived'
@@ -144,10 +142,7 @@ export async function resetUAgentMemory() {
   return response.data.item
 }
 
-export type UAgentReasoningInput = {
-  enabled?: boolean
-  effort?: 'minimal' | 'low' | 'medium' | 'high'
-}
+export type UAgentReasoningInput = AiReasoningPreference
 
 export async function fetchUAgentSessions() {
   const response = await apiClient.get<{ items: UAgentSessionRecord[] }>('/uagent/sessions')
@@ -155,7 +150,7 @@ export async function fetchUAgentSessions() {
   return response.data.items
 }
 
-export async function createUAgentSession(input: { title?: string } = {}) {
+export async function createUAgentSession(input: { title?: string; projectId?: string } = {}) {
   const response = await apiClient.post<{ item: UAgentSessionRecord }>('/uagent/sessions', input)
 
   return response.data.item

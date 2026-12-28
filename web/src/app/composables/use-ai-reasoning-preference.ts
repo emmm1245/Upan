@@ -1,20 +1,21 @@
 // 这个文件用于复用 AI 思考控制偏好的本地读取、校验与保存逻辑。
 import { readStorageValue, removeStorageValue, writeStorageValue } from '../utils/storage'
 
-export type AiReasoningEffort = 'minimal' | 'low' | 'medium' | 'high'
+export type AiReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'max'
 
-export type AiReasoningControl = {
+export type AiReasoningControl<T extends AiReasoningEffort = AiReasoningEffort> = {
   mode: 'none' | 'toggle' | 'effort'
   defaultEnabled?: boolean
-  defaultEffort?: AiReasoningEffort
-  efforts?: AiReasoningEffort[]
+  defaultEffort?: T
+  efforts?: T[]
 }
 
-export type AiReasoningPreference = {
+export type AiReasoningPreference<T extends AiReasoningEffort = AiReasoningEffort> = {
   enabled?: boolean
-  effort?: AiReasoningEffort
+  effort?: T
 }
 
+export function readAiReasoningPreference<T extends AiReasoningEffort>(storageKey: string, control: AiReasoningControl<T>): AiReasoningPreference<T>
 export function readAiReasoningPreference(storageKey: string, control: AiReasoningControl): AiReasoningPreference {
   const fallback = buildDefaultAiReasoningPreference(control)
   const rawValue = readStorageValue(storageKey)
@@ -31,6 +32,7 @@ export function readAiReasoningPreference(storageKey: string, control: AiReasoni
   }
 }
 
+export function writeAiReasoningPreference<T extends AiReasoningEffort>(storageKey: string, control: AiReasoningControl<T>, preference: AiReasoningPreference<T>): AiReasoningPreference<T>
 export function writeAiReasoningPreference(
   storageKey: string,
   control: AiReasoningControl,
@@ -101,5 +103,5 @@ function resolveDefaultEffort(control: AiReasoningControl) {
 }
 
 function isAiReasoningEffort(value: unknown): value is AiReasoningEffort {
-  return value === 'minimal' || value === 'low' || value === 'medium' || value === 'high'
+  return value === 'minimal' || value === 'low' || value === 'medium' || value === 'high' || value === 'max'
 }

@@ -6,7 +6,9 @@
     </n-alert>
 
     <div class="workspace-shell">
+      <slot v-if="!visibleMessages.length && $slots.welcome" name="welcome" :set-draft="(text: string) => inputValue = text" />
       <AiThread
+        v-else
         ref="conversationRef"
         class="workspace-thread"
         :class="{ 'workspace-thread--no-composer': !showComposer }"
@@ -74,6 +76,7 @@
               @remove="removePendingFile"
               @trigger="handlePickFiles"
             />
+            <slot name="input-leading" />
           </template>
 
           <template #secondary>

@@ -54,9 +54,9 @@ export function listUAgentToolMetas(context: UAgentToolContext) {
   }))
 }
 
-export function getUAgentToolPolicies(context: UAgentToolContext) {
+export function getUAgentToolPolicies(context: UAgentToolContext, actualNames?: string[]) {
   const definitions = getUAgentToolDefinitions(context)
-  const toolNameList = definitions.map((definition) => definition.name).join('、')
+  const toolNameList = (actualNames ?? definitions.map((definition) => definition.name)).join('、')
 
   return [
     `当前已接入的工具有：${toolNameList}。`,
