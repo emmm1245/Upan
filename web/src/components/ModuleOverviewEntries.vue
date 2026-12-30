@@ -2,10 +2,7 @@
 <template>
   <div class="entry-grid" :class="`entry-grid--${columns}`">
     <article v-for="entry in entries" :key="entry.title" class="entry-card">
-      <div class="entry-copy">
-        <h3 class="entry-title">{{ entry.title }}</h3>
-        <p class="entry-description">{{ entry.description }}</p>
-      </div>
+      <h3 class="entry-title">{{ entry.title }}</h3>
 
       <div class="entry-meta">
         <div class="meta-row">
@@ -30,7 +27,6 @@ import { NButton } from 'naive-ui'
 
 export type ModuleOverviewEntry = {
   title: string
-  description: string
   count: string
   updatedAt: string
   path: string
@@ -77,12 +73,6 @@ defineEmits<{
   margin: 0;
   font-size: 22px;
   font-weight: 600;
-}
-
-.entry-description {
-  margin: 12px 0 0;
-  color: var(--upan-muted-text);
-  line-height: 1.7;
 }
 
 .entry-meta {

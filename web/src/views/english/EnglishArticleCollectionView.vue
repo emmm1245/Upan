@@ -11,7 +11,7 @@
       <div class="filter-settings">
         <div class="setting-copy">
           <label class="setting-label">加粗文中生词</label>
-          <p class="setting-tip">这里的设置会同步影响文章详情页和生成后的阅读页。</p>
+          <p class="setting-tip">同时应用于文章详情页和生成后的阅读页。</p>
         </div>
         <n-switch v-model:value="highlightWords" />
       </div>

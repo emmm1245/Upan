@@ -36,14 +36,12 @@ const stats = ref<EnglishOverviewStats>({
 const entries = computed(() => [
   {
     title: '生词本',
-    description: '按日期查看你记录下来的所有生词。',
     count: String(stats.value.wordCount),
     updatedAt: formatDateTime(stats.value.wordUpdatedAt),
     path: '/english/notebook?tab=overview',
   },
   {
     title: '文章集',
-    description: '集中查看你手动收藏的 AI 双语文章。',
     count: String(stats.value.articleCount),
     updatedAt: formatDateTime(stats.value.articleUpdatedAt),
     path: '/english/articles?tab=overview',

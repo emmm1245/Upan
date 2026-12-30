@@ -66,7 +66,7 @@
           <div class="upload-dragger-content">
             <div class="upload-title">拖入或点击选择 `.md` / `.txt` 文件</div>
             <p class="upload-description">
-              文件内容会先在前端按 `---` 切块，只有你确认后才会开始逐条导入。
+              用单独一行的 <code>---</code> 分隔多条内容。
             </p>
             <p v-if="selectedFileName" class="upload-file-name">当前文件：{{ selectedFileName }}</p>
           </div>
@@ -87,7 +87,7 @@
         :placeholder="inputPlaceholder"
       />
       <p class="input-hint">
-        仍然使用 `---` 分隔多条内容。先解析预览，再决定是否批量导入。
+        用单独一行的 <code>---</code> 分隔多条内容。
       </p>
     </section>
 
@@ -248,7 +248,7 @@
     >
       <n-tabs type="line" animated>
         <n-tab-pane name="point" tab="知识点导入">
-          <p class="guide-text">每条知识点直接写正文内容，用单独一行的 `---` 分隔多条。</p>
+          <p class="guide-text">知识点直接写正文。</p>
           <pre class="guide-code"># 导数定义
 
 函数在一点的导数表示瞬时变化率。
@@ -258,7 +258,7 @@
 若函数满足连续与可导条件，则存在某个 ξ ...</pre>
         </n-tab-pane>
         <n-tab-pane name="mistake" tab="错题导入">
-          <p class="guide-text">每个 chunk 都必须包含 `题目：` 和 `答案：`。中英文冒号都支持。</p>
+          <p class="guide-text">每条须包含“题目：”和“答案：”，冒号可用中英文。</p>
           <pre class="guide-code">题目：
 设函数 f(x)=x^2e^{-x}，求其极值点。
 

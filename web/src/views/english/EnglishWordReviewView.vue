@@ -93,7 +93,7 @@
             </div>
 
             <div v-else class="example-empty">
-              当前单词出现后，这里会显示两行极简例句。
+              暂无例句
             </div>
           </section>
         </div>

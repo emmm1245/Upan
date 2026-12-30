@@ -73,14 +73,14 @@
         <section class="preview-block">
           <header class="preview-title">{{ mode === 'mistake' ? '题目' : '正文预览' }}</header>
           <div class="preview-body">
-            <app-markdown-renderer :content="draftContent" empty-text="这里会显示正文预览。" />
+            <app-markdown-renderer :content="draftContent" empty-text="暂无内容" />
           </div>
         </section>
 
         <section v-if="mode === 'mistake'" class="preview-block">
           <header class="preview-title">答案</header>
           <div class="preview-body">
-            <app-markdown-renderer :content="draftAnswer" empty-text="未填写答案时，这里会显示占位。" />
+            <app-markdown-renderer :content="draftAnswer" empty-text="暂无答案" />
           </div>
         </section>
 

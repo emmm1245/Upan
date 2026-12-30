@@ -9,7 +9,7 @@
       <div class="setting-row">
         <div>
           <h3>准点气泡提醒</h3>
-          <p>每小时整点让智能伙伴提示“xx点到了~”，5 秒后自动关闭。</p>
+          <p>每小时整点显示 5 秒。</p>
         </div>
 
         <n-switch v-model:value="petSettingsStore.hourlyReminderEnabled" />
@@ -20,7 +20,7 @@
       <div class="setting-row">
         <div>
           <h3>高频生词气泡</h3>
-          <p>不定时让智能伙伴显示高频生词，开启时会立刻显示一次当前词。</p>
+          <p>开启时立即显示一次，之后不定时显示。</p>
         </div>
 
         <div class="setting-actions">
@@ -39,7 +39,7 @@
       <div class="setting-row">
         <div>
           <h3>UAgent 直连</h3>
-          <p>开启后，智能伙伴右键菜单会显示 UAgent 的继续上次和新会话入口。</p>
+          <p>右键点击智能伙伴可继续上次会话或新建会话。</p>
         </div>
 
         <n-switch v-model:value="petSettingsStore.uagentEnabled" />

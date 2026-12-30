@@ -5,7 +5,6 @@
       <div>
         <n-tag size="small" round>今日</n-tag>
         <h2>专注记录</h2>
-        <p>这里只保留轻量反馈，帮助你知道今天是否进入过稳定节奏。</p>
       </div>
 
       <div class="summary-grid">
@@ -111,19 +110,14 @@ const lastCompletedText = computed(() => {
 }
 
 .summary-panel h2 {
-  margin: 14px 0 8px;
+  margin: 14px 0 24px;
   font-size: 28px;
 }
 
-.summary-panel p,
 .section-heading span,
 .summary-item span,
 .rhythm-list span {
   color: var(--upan-muted-text);
-}
-
-.summary-panel p {
-  margin: 0 0 24px;
 }
 
 .summary-grid {

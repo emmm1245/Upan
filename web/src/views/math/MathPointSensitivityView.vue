@@ -18,11 +18,7 @@
     </div>
 
     <section v-if="!isWorkspace" class="panel control-panel">
-      <header class="panel-header">选择内容</header>
-
-      <p class="panel-description">
-        先选一组知识点来源，再开始生成联想型问答卡片。
-      </p>
+      <header class="panel-header">选择知识点来源</header>
 
       <n-radio-group v-model:value="preset" class="preset-group">
         <div class="preset-grid">
@@ -515,12 +511,6 @@ watch(() => currentCard.value?.pointId ?? '', () => {
 
 .control-panel {
   max-width: 820px;
-}
-
-.panel-description {
-  margin: 0 0 18px;
-  color: var(--upan-soft-text);
-  line-height: 1.7;
 }
 
 .preset-group {

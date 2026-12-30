@@ -70,7 +70,7 @@
           <div class="preview-body">
             <app-markdown-renderer
               :content="draftContent"
-              empty-text="这里会显示知识点正文预览。"
+              empty-text="暂无内容"
             />
           </div>
         </section>

@@ -5,7 +5,7 @@
       <div class="toolbar-copy">
         <h2 class="section-title">笔记本</h2>
         <p class="section-description">
-          每个笔记本对应一个真实文件夹，目录和 Markdown 文件会按真实结构保存。
+          每个笔记本对应一个本地文件夹，笔记保存为 Markdown 文件。
         </p>
       </div>
 

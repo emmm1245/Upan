@@ -93,7 +93,6 @@
               <h3 class="editor-title">{{ editorTitle }}</h3>
               <span class="editor-provider">{{ readProviderLabel(draft.providerType) }}</span>
             </div>
-            <p class="editor-hint">{{ editorHint }}</p>
           </div>
           <div class="editor-state">
             <span class="state-pill" :class="{ 'state-pill-active': draft.stream }">流式</span>
@@ -453,15 +452,6 @@ const editorTitle = computed(() => {
   }
 
   return '新建 OpenAI Compatible 模板'
-})
-const editorHint = computed(() => {
-  if (!selectedTemplate.value) {
-    return '这里用于新增自定义兼容供应商。'
-  }
-
-  return selectedTemplate.value.isPreset
-    ? '这是系统预设供应商，直接维护 API 地址、密钥和模型列表即可。'
-    : '这是自定义兼容模板，可用于接入其他 OpenAI 兼容服务。'
 })
 const editingModel = computed(() =>
   editingModelIndex.value >= 0 ? draft.models[editingModelIndex.value] ?? null : null,
@@ -1135,7 +1125,6 @@ function normalizeCapabilityOverride(currentValue: unknown): AiCapabilityOverrid
   font-size: 18px;
 }
 
-.editor-hint,
 .form-section-copy {
   margin: 4px 0 0;
   font-size: 12px;

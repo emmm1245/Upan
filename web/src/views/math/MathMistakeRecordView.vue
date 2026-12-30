@@ -80,7 +80,7 @@
           <div class="preview-body">
             <app-markdown-renderer
               :content="draftContent"
-              empty-text="这里会显示题目正文预览。"
+              empty-text="暂无内容"
             />
           </div>
         </section>
@@ -90,7 +90,7 @@
           <div class="preview-body">
             <app-markdown-renderer
               :content="draftAnswer"
-              empty-text="未填写答案时，这里会显示占位。"
+              empty-text="暂无答案"
             />
           </div>
         </section>

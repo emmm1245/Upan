@@ -5,7 +5,6 @@
       <article class="panel create-panel">
         <div class="panel-header">
           <h3 class="panel-title">新增标签</h3>
-          <span class="panel-tip">尽量短一点，后面筛选更好用</span>
         </div>
 
         <div class="field-group">
@@ -33,7 +32,6 @@
         <div class="panel-header panel-header-wrap">
           <div>
             <h3 class="panel-title">标签列表</h3>
-            <p class="panel-description">支持搜索、区分预设标签，并直接删除。</p>
           </div>
           <n-input
             v-model:value="keyword"
@@ -254,14 +252,6 @@ function isPresetTag(id: string) {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
-}
-
-.panel-tip,
-.panel-description {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: var(--upan-soft-text);
-  line-height: 1.6;
 }
 
 .field-group {

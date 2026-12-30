@@ -4,8 +4,7 @@
     <n-card class="settings-panel" :bordered="false">
       <div class="panel-header">
         <div>
-          <h2>模块显示</h2>
-          <p>关闭后会从左侧导航隐藏。</p>
+          <h2>左侧导航模块</h2>
         </div>
       </div>
 
@@ -101,15 +100,14 @@
       <div class="panel-header">
         <div>
           <h2>窗口行为</h2>
-          <p>控制桌面窗口右上角关闭按钮的默认动作。</p>
         </div>
       </div>
 
       <div class="preference-list">
         <div class="preference-list-item">
           <div class="preference-title">
-            <span>点击关闭按钮时隐藏到托盘菜单</span>
-            <small>关闭后，点击右上角 × 会直接退出应用。</small>
+            <span>关闭窗口时最小化到托盘</span>
+            <small>未开启时，关闭窗口将退出应用。</small>
           </div>
           <n-switch
             :value="globalSettingsStore.settings.closeToMinimize"
@@ -123,7 +121,6 @@
       <div class="panel-header">
         <div>
           <h2>通用模块</h2>
-          <p>输入模块名称后，会在左侧导航生成一个可删除的 DIY 模块。</p>
         </div>
       </div>
 
