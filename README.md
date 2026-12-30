@@ -2,6 +2,62 @@
 
 Upan 是一个面向学科学习的本地桌面学习工作台。它把资料管理、复习训练、错题沉淀、专注计时和AI辅助学习整合到同一个应用里，这不是简单的工具集合，而是让学习资料、学习行为和AI能力形成闭环。
 
+## 项目截图
+
+截图使用本地演示数据。点击工作台截图下方的各组标题，查看更多学习场景。
+
+### UAgent · 项目工作台
+
+![高等数学复习项目中的任务输入、审批选项、会话列表、文件和项目记忆入口](./docs/screenshots/uagent.png)
+
+<details>
+<summary>书架与笔记 · PDF 阅读、笔记编辑与实时预览</summary>
+
+![在书架中阅读高等数学讲义，使用页码跳转、缩放和文字搜索](./docs/screenshots/reader.png)
+
+![在同一窗口管理笔记目录、编辑 Markdown 并实时预览排版](./docs/screenshots/notes.png)
+
+</details>
+
+<details>
+<summary>数学 · 错题录入与公式预览</summary>
+
+![输入函数最值题和解析，右侧实时预览公式与知识点标签](./docs/screenshots/math.png)
+
+</details>
+
+<details>
+<summary>英语 · 本地查词与单词背诵</summary>
+
+![从本地词典查询 approach 的释义，可直接加入生词本](./docs/screenshots/english.png)
+
+![用背诵卡片复习单词，按熟悉程度反馈并查看进度](./docs/screenshots/review.png)
+
+</details>
+
+<details>
+<summary>学习计划 · 日历与番茄钟</summary>
+
+![在月历上查看单词听写、数学专题和错题整理日程](./docs/screenshots/calendar.png)
+
+![深色模式下的专注计时器，可设置学习时长、休息时长和循环次数](./docs/screenshots/pomodoro.png)
+
+</details>
+
+<details>
+<summary>AI 设置 · 为不同学习功能绑定模型</summary>
+
+![按模块选择 AI 功能，设置模型、温度和超时时间](./docs/screenshots/ai-settings.png)
+
+</details>
+
+<details>
+<summary>智能伙伴 · 资源管理与动作预览</summary>
+
+![预览已导入的智能伙伴和不同动作状态](./docs/screenshots/pet.png)
+
+</details>
+
 ## 项目定位
 
 Upan 更关注真实学习场景中的效率问题：
